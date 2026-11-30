@@ -6,7 +6,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
-import { EMPTY_CHANNEL_COUNTS } from '@/lib/sadiCore';
+import { EMPTY_CHANNEL_COUNTS, OPENVOX_PORT_13 } from '@/lib/sadiCore';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
   PROGRAMAS_3280,
@@ -39,7 +39,7 @@ async function fetchTraceabilityEventsForReports(hospitalId) {
   try {
     let query = supabase
       .from('campaign_channel_traceability')
-      .select('id, hospital_id, campaign_id, campaign_name, patient_id, patient_name, patient_document, contact_destination, channel, response_status, response_text, sent_at, responded_at, created_at')
+      .select('id, hospital_id, campaign_id, campaign_name, patient_id, patient_name, patient_document, contact_destination, channel, response_status, response_raw, sent_at, responded_at, created_at')
       .order('sent_at', { ascending: false })
       .limit(200);
 
@@ -53,7 +53,11 @@ async function fetchTraceabilityEventsForReports(hospitalId) {
     }
 
     const { data, error } = await query;
-    if (error || !Array.isArray(data) || data.length === 0) return [];
+    if (error) {
+      console.warn('Error consultando campaign_channel_traceability:', error.message || error);
+      return [];
+    }
+    if (!Array.isArray(data) || data.length === 0) return [];
 
     // Enriquecer con datos clínicos reales del paciente (curso_vida, grupo_riesgo, ubicación)
     const patIds = [...new Set(data.map((r) => r.patient_id).filter(Boolean))];
@@ -108,6 +112,7 @@ async function fetchTraceabilityEventsForReports(hospitalId) {
           patient_document: row.patient_document || pat?.document || '',
           tipo_documento: pat?.tipo_documento || 'CC',
           ubicacion: ubicacion || row.contact_destination || '',
+          sender_address: canal === 'email' ? 'sadi@apropiatic.com.co' : `${OPENVOX_PORT_13.label} (${OPENVOX_PORT_13.callerNumber})`,
           contact_destination: row.contact_destination || '',
           zona: pat?.zona || '',
           curso_code: cv?.id || null,
@@ -118,7 +123,7 @@ async function fetchTraceabilityEventsForReports(hospitalId) {
           resultado: row.response_status || 'enviado',
           response_status: row.response_status || 'pendiente',
           response_label: responseLabel,
-          response_text: row.response_text || null,
+          response_text: row.response_raw || null,
           efectiva: true,
           duracion_segundos: 0,
           created_at: row.sent_at || row.created_at,
