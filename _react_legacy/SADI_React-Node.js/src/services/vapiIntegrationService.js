@@ -378,7 +378,7 @@ ${atencionesSummary}
 
     const minorFirstMessageOverride = isMinorABC
       ? {
-        firstMessage: `${minorOpening} Le habla el asistente clínico del ${hospitalNombre} para coordinar la atención preventiva de ${nombreCompleto} bajo la ${programaVoz}. Por favor marque 1 si confirma la asistencia o 2 si desea reagendar.`
+        firstMessage: `${minorOpening} Le habla el asistente clínico de SADI en convenio con ${hospitalNombre} para coordinar la atención preventiva de ${nombreCompleto} bajo la ${programaVoz}. ¿Me confirma si hablo con el acudiente responsable? Marque 1 para Sí, 2 para No, o 3 si desea cancelar.`
       }
       : {};
 

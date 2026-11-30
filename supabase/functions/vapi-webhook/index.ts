@@ -8,6 +8,17 @@ import {
 } from "../_shared/voicemailClassifier.ts";
 import { dispatchOpenVoxSmsWithFailover } from "../_shared/openvoxSms.ts";
 import { classifyAttendanceResponse } from "../_shared/attendanceClassifier.ts";
+import {
+  calculateAgeDetails,
+  evaluatePatientRes3280Plan,
+  resolveCursoVidaFromAge,
+} from "../_shared/res3280Catalog.ts";
+import {
+  bookRes3280Appointment,
+  loadPatientRes3280Memory,
+  recordRes3280Cancellation,
+  savePatientRes3280Memory,
+} from "../_shared/res3280Memory.ts";
 
 const requireEnv = (key: string) => {
   const v = Deno.env.get(key);
@@ -173,6 +184,200 @@ Deno.serve(async (req) => {
         fallbackSmsSent,
         action: rawBody.exhaustedTandas ? "caso_aislado_humano" : "requeue_next_tanda",
       });
+    }
+
+    // -------------------------------------------------------------------------
+    // CASO B0: Herramientas Server-Side en vivo de Vapi (tool-calls / function-call)
+    // - registrar_estado_procedimientos_3280: guarda Sí/No en Supabase + VPS
+    // - agendar_cita_res3280: agenda cita real con doctor asignado en public.appointments + VPS
+    // - cancelar_o_rechazar_cita_3280: registra opción 3 (cancelar) o 2 (no desea cita)
+    // -------------------------------------------------------------------------
+    if (msgType === "tool-calls" || msgType === "function-call") {
+      const callObj = msg?.call || rawBody?.call || {};
+      const callId = String(callObj?.id || "");
+      const metadata = (callObj?.metadata || msg?.metadata || {}) as Record<string, any>;
+
+      // Resolver contexto clínico real del paciente desde BD (para garantizar 100% precisión)
+      let patRow: Record<string, any> | null = null;
+      if (metadata?.patientId) {
+        const { data } = await supabaseAdmin
+          .from("patients")
+          .select("patient_id, hospital_id, doctor_id, name, document, sex, birthdate, curso_vida, phone")
+          .eq("patient_id", metadata.patientId)
+          .maybeSingle();
+        patRow = (data as Record<string, any> | null) || null;
+      }
+      if (!patRow && callObj?.customer?.number) {
+        const last10 = String(callObj.customer.number).replace(/\D/g, "").slice(-10);
+        if (last10.length === 10) {
+          const { data } = await supabaseAdmin
+            .from("patients")
+            .select("patient_id, hospital_id, doctor_id, name, document, sex, birthdate, curso_vida, phone")
+            .ilike("phone", `%${last10}%`)
+            .limit(1)
+            .maybeSingle();
+          patRow = (data as Record<string, any> | null) || null;
+        }
+      }
+
+      const resolvedPatientId = String(patRow?.patient_id || metadata?.patientId || "").trim() || null;
+      const resolvedHospitalId = String(patRow?.hospital_id || metadata?.hospitalId || "").trim() || null;
+      const resolvedDoctorId = String(patRow?.doctor_id || metadata?.doctorId || "").trim() || null;
+      const resolvedDoc = String(patRow?.document || metadata?.patientDocument || "").trim() || null;
+      const resolvedName = String(patRow?.name || callObj?.customer?.name || "Paciente").trim();
+
+      let hospitalName = String(metadata?.hospitalName || "EPS SADI Salud").trim();
+      if (resolvedHospitalId && hospitalName === "EPS SADI Salud") {
+        const { data: hRow } = await supabaseAdmin
+          .from("hospitals")
+          .select("name")
+          .eq("hospital_id", resolvedHospitalId)
+          .maybeSingle();
+        if (hRow?.name) hospitalName = String(hRow.name);
+      }
+
+      const ageInfo = calculateAgeDetails(patRow?.birthdate || metadata?.birthdate || null);
+      const cursoVida = resolveCursoVidaFromAge(ageInfo.ageYears, patRow?.curso_vida || metadata?.cursoVida);
+      const effectiveAge = ageInfo.ageYears ?? (cursoVida === "juventud" ? 24 : 30);
+
+      const rawToolList: Array<{ id: string; name: string; args: Record<string, any> }> = [];
+      if (Array.isArray(msg?.toolCallList) && msg.toolCallList.length > 0) {
+        for (const tc of msg.toolCallList) {
+          const fnName = String(tc?.function?.name || tc?.name || "").trim();
+          let fnArgs: Record<string, any> = {};
+          const rawA = tc?.function?.arguments ?? tc?.arguments ?? {};
+          if (typeof rawA === "string") {
+            try { fnArgs = JSON.parse(rawA); } catch { fnArgs = {}; }
+          } else if (rawA && typeof rawA === "object") {
+            fnArgs = rawA;
+          }
+          rawToolList.push({ id: String(tc?.id || `tc-${Date.now()}`), name: fnName, args: fnArgs });
+        }
+      } else if (msg?.functionCall?.name) {
+        const rawA = msg.functionCall.parameters || msg.functionCall.arguments || {};
+        rawToolList.push({
+          id: `fc-${Date.now()}`,
+          name: String(msg.functionCall.name),
+          args: typeof rawA === "string" ? (() => { try { return JSON.parse(rawA); } catch { return {}; } })() : rawA,
+        });
+      }
+
+      const results: Array<{ name: string; toolCallId: string; result: string }> = [];
+
+      for (const tc of rawToolList) {
+        if (tc.name === "registrar_estado_procedimientos_3280") {
+          const items = Array.isArray(tc.args?.items) ? tc.args.items : [];
+          const saveRes = await savePatientRes3280Memory(supabaseAdmin, {
+            patientId: resolvedPatientId,
+            hospitalId: resolvedHospitalId,
+            patientDocument: resolvedDoc,
+            cursoVida,
+            effectiveAge,
+            sourceCallId: callId || null,
+            items,
+          });
+          const updatedMemory = await loadPatientRes3280Memory(supabaseAdmin, {
+            patientId: resolvedPatientId,
+            patientDocument: resolvedDoc,
+          });
+          const planAfter = evaluatePatientRes3280Plan({
+            birthdate: patRow?.birthdate || metadata?.birthdate,
+            sex: patRow?.sex || metadata?.sex,
+            cursoVida,
+            memoryRows: updatedMemory,
+          });
+          const pendingList = planAfter.pendingMandatory.map((p) => ({
+            code: p.code,
+            name: p.spokenName,
+            frequency: p.frequencyLabel,
+          }));
+          results.push({
+            name: tc.name,
+            toolCallId: tc.id,
+            result: JSON.stringify({
+              ok: true,
+              guardadosSupabase: saveRes.savedSupabase,
+              guardadosVps: saveRes.savedVps,
+              pendientesRestantes: pendingList,
+              instruccion: pendingList.length > 0
+                ? "Pregunte al paciente cuál de estos procedimientos pendientes le interesa realizar y luego haga la pregunta IVR de agendamiento (1 para Sí, 2 para No, 3 para cancelar)."
+                : "El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo brevemente, despídase educadamente y ejecute endCall.",
+            }),
+          });
+          continue;
+        }
+
+        if (tc.name === "agendar_cita_res3280") {
+          if (!resolvedPatientId) {
+            results.push({
+              name: tc.name,
+              toolCallId: tc.id,
+              result: JSON.stringify({
+                ok: false,
+                error: "No se pudo identificar el patient_id en base de datos para crear la cita.",
+              }),
+            });
+            continue;
+          }
+          const procArg = String(
+            tc.args?.procedure_code ||
+              tc.args?.procedure_name ||
+              tc.args?.procedimiento ||
+              "Valoración Integral Resolución 3280",
+          ).trim();
+          const bookRes = await bookRes3280Appointment(supabaseAdmin, {
+            patientId: resolvedPatientId,
+            hospitalId: resolvedHospitalId,
+            hospitalName,
+            patientDocument: resolvedDoc,
+            patientName: resolvedName,
+            patientDoctorId: resolvedDoctorId,
+            cursoVida,
+            effectiveAge,
+            procedureCodeOrName: procArg,
+            preferredDoctor: tc.args?.preferred_doctor || tc.args?.doctor_id || null,
+            preferredPeriod: tc.args?.preferred_period || null,
+            sourceCallId: callId || null,
+          });
+          results.push({
+            name: tc.name,
+            toolCallId: tc.id,
+            result: JSON.stringify(bookRes),
+          });
+          continue;
+        }
+
+        if (tc.name === "cancelar_o_rechazar_cita_3280") {
+          const reason = String(tc.args?.reason || "presiono_3_cancelar").trim();
+          const notes = tc.args?.notes ? String(tc.args.notes).trim() : null;
+          await recordRes3280Cancellation(supabaseAdmin, {
+            patientId: resolvedPatientId,
+            patientDocument: resolvedDoc,
+            hospitalId: resolvedHospitalId,
+            sourceCallId: callId || null,
+            reason,
+            notes,
+          });
+          results.push({
+            name: tc.name,
+            toolCallId: tc.id,
+            result: JSON.stringify({
+              ok: true,
+              status: reason,
+              instruccion: "Despídase de forma breve y cordial, y ejecute endCall inmediatamente.",
+            }),
+          });
+          continue;
+        }
+
+        results.push({
+          name: tc.name,
+          toolCallId: tc.id,
+          result: JSON.stringify({ ok: false, error: `Herramienta desconocida: ${tc.name}` }),
+        });
+      }
+
+      return jsonResponse(req, 200, { results });
     }
 
     // -------------------------------------------------------------------------

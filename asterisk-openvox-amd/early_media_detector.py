@@ -22,6 +22,7 @@ import os
 import re
 import smtplib
 import socket
+import sqlite3
 import ssl
 import struct
 import threading
@@ -874,6 +875,241 @@ def run_bridge_http_server():
             return []
         return results
 
+    class Res3280MemoryStore:
+        """
+        Memoria persistente en SQLite en el VPS para el cumplimiento de la Resolución 3280
+        por paciente (procedimientos ya realizados por etapa o periódicos con next_due_at,
+        y registro local de citas/cancelaciones).
+        """
+
+        def __init__(self, db_path: str):
+            self.db_path = db_path
+            self._lock = threading.Lock()
+            parent = os.path.dirname(os.path.abspath(db_path))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            self._init_db()
+
+        def _connect(self):
+            conn = sqlite3.connect(self.db_path, timeout=10)
+            conn.row_factory = sqlite3.Row
+            return conn
+
+        def _init_db(self):
+            with self._lock:
+                with self._connect() as conn:
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS patient_res3280_memory (
+                            patient_key TEXT NOT NULL,
+                            patient_id TEXT,
+                            patient_document TEXT,
+                            hospital_id TEXT,
+                            curso_vida TEXT,
+                            stage_key TEXT NOT NULL,
+                            procedure_code TEXT NOT NULL,
+                            procedure_name TEXT,
+                            cups TEXT,
+                            recurrence_type TEXT,
+                            period_months INTEGER,
+                            status TEXT NOT NULL,
+                            completed_at TEXT,
+                            next_due_at TEXT,
+                            appointment_id TEXT,
+                            source_call_id TEXT,
+                            notes TEXT,
+                            updated_at TEXT NOT NULL,
+                            PRIMARY KEY (patient_key, procedure_code, stage_key)
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_res3280_mem_doc
+                        ON patient_res3280_memory(patient_document)
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS patient_res3280_appointments (
+                            appointment_id TEXT PRIMARY KEY,
+                            patient_id TEXT,
+                            patient_document TEXT,
+                            patient_name TEXT,
+                            hospital_id TEXT,
+                            doctor_id TEXT,
+                            doctor_name TEXT,
+                            doctor_specialty TEXT,
+                            procedure_code TEXT,
+                            procedure_name TEXT,
+                            start_at TEXT,
+                            end_at TEXT,
+                            date_spoken TEXT,
+                            time_spoken TEXT,
+                            source_call_id TEXT,
+                            status TEXT,
+                            created_at TEXT NOT NULL
+                        )
+                        """
+                    )
+                    conn.commit()
+
+        def get_patient_memory(self, patient_id: str = "", patient_document: str = "") -> dict:
+            pid = str(patient_id or "").strip()
+            doc = str(patient_document or "").strip()
+            if not pid and not doc:
+                return {"records": [], "appointments": []}
+            with self._lock:
+                with self._connect() as conn:
+                    if pid and doc:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_memory WHERE patient_id = ? OR patient_document = ? ORDER BY updated_at DESC",
+                            (pid, doc),
+                        ).fetchall()
+                        appts = conn.execute(
+                            "SELECT * FROM patient_res3280_appointments WHERE patient_id = ? OR patient_document = ? ORDER BY created_at DESC LIMIT 30",
+                            (pid, doc),
+                        ).fetchall()
+                    elif pid:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_memory WHERE patient_id = ? OR patient_key = ? ORDER BY updated_at DESC",
+                            (pid, pid),
+                        ).fetchall()
+                        appts = conn.execute(
+                            "SELECT * FROM patient_res3280_appointments WHERE patient_id = ? ORDER BY created_at DESC LIMIT 30",
+                            (pid,),
+                        ).fetchall()
+                    else:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_memory WHERE patient_document = ? OR patient_key = ? ORDER BY updated_at DESC",
+                            (doc, f"doc:{doc}"),
+                        ).fetchall()
+                        appts = conn.execute(
+                            "SELECT * FROM patient_res3280_appointments WHERE patient_document = ? ORDER BY created_at DESC LIMIT 30",
+                            (doc,),
+                        ).fetchall()
+            return {
+                "records": [dict(r) for r in rows],
+                "appointments": [dict(a) for a in appts],
+            }
+
+        def upsert_records(self, payload: dict) -> int:
+            pid = str(payload.get("patientId") or "").strip()
+            doc = str(payload.get("patientDocument") or "").strip()
+            hosp = str(payload.get("hospitalId") or "").strip() or None
+            records = payload.get("records") or []
+            if not isinstance(records, list) or not records:
+                return 0
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            saved = 0
+            with self._lock:
+                with self._connect() as conn:
+                    for rec in records:
+                        if not isinstance(rec, dict):
+                            continue
+                        r_pid = str(rec.get("patient_id") or pid or "").strip() or None
+                        r_doc = str(rec.get("patient_document") or doc or "").strip() or None
+                        pkey = r_pid or (f"doc:{r_doc}" if r_doc else "")
+                        code = str(rec.get("procedure_code") or "").strip()
+                        stage = str(rec.get("stage_key") or "default").strip()
+                        if not pkey or not code:
+                            continue
+                        conn.execute(
+                            """
+                            INSERT INTO patient_res3280_memory (
+                                patient_key, patient_id, patient_document, hospital_id, curso_vida,
+                                stage_key, procedure_code, procedure_name, cups, recurrence_type,
+                                period_months, status, completed_at, next_due_at, appointment_id,
+                                source_call_id, notes, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(patient_key, procedure_code, stage_key) DO UPDATE SET
+                                patient_id = COALESCE(excluded.patient_id, patient_res3280_memory.patient_id),
+                                patient_document = COALESCE(excluded.patient_document, patient_res3280_memory.patient_document),
+                                hospital_id = COALESCE(excluded.hospital_id, patient_res3280_memory.hospital_id),
+                                curso_vida = COALESCE(excluded.curso_vida, patient_res3280_memory.curso_vida),
+                                procedure_name = COALESCE(excluded.procedure_name, patient_res3280_memory.procedure_name),
+                                cups = COALESCE(excluded.cups, patient_res3280_memory.cups),
+                                recurrence_type = COALESCE(excluded.recurrence_type, patient_res3280_memory.recurrence_type),
+                                period_months = COALESCE(excluded.period_months, patient_res3280_memory.period_months),
+                                status = excluded.status,
+                                completed_at = COALESCE(excluded.completed_at, patient_res3280_memory.completed_at),
+                                next_due_at = excluded.next_due_at,
+                                appointment_id = COALESCE(excluded.appointment_id, patient_res3280_memory.appointment_id),
+                                source_call_id = COALESCE(excluded.source_call_id, patient_res3280_memory.source_call_id),
+                                notes = COALESCE(excluded.notes, patient_res3280_memory.notes),
+                                updated_at = excluded.updated_at
+                            """,
+                            (
+                                pkey,
+                                r_pid,
+                                r_doc,
+                                hosp,
+                                rec.get("curso_vida"),
+                                stage,
+                                code,
+                                rec.get("procedure_name"),
+                                rec.get("cups"),
+                                rec.get("recurrence_type"),
+                                rec.get("period_months"),
+                                str(rec.get("status") or "pending"),
+                                rec.get("completed_at"),
+                                rec.get("next_due_at"),
+                                rec.get("appointment_id"),
+                                rec.get("source_call_id"),
+                                rec.get("notes"),
+                                str(rec.get("updated_at") or now_iso),
+                            ),
+                        )
+                        saved += 1
+                    conn.commit()
+            return saved
+
+        def save_appointment(self, payload: dict) -> str:
+            appt_id = str(payload.get("appointmentId") or f"appt-{int(time.time() * 1000)}").strip()
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            with self._lock:
+                with self._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO patient_res3280_appointments (
+                            appointment_id, patient_id, patient_document, patient_name, hospital_id,
+                            doctor_id, doctor_name, doctor_specialty, procedure_code, procedure_name,
+                            start_at, end_at, date_spoken, time_spoken, source_call_id, status, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            appt_id,
+                            payload.get("patientId"),
+                            payload.get("patientDocument"),
+                            payload.get("patientName"),
+                            payload.get("hospitalId"),
+                            payload.get("doctorId"),
+                            payload.get("doctorName"),
+                            payload.get("doctorSpecialty"),
+                            payload.get("procedureCode"),
+                            payload.get("procedureName"),
+                            payload.get("startAt"),
+                            payload.get("endAt"),
+                            payload.get("dateSpoken"),
+                            payload.get("timeSpoken"),
+                            payload.get("sourceCallId"),
+                            payload.get("status") or "confirmada",
+                            now_iso,
+                        ),
+                    )
+                    conn.commit()
+            return appt_id
+
+        def stats(self) -> dict:
+            with self._lock:
+                with self._connect() as conn:
+                    mem_cnt = conn.execute("SELECT COUNT(*) FROM patient_res3280_memory").fetchone()[0]
+                    appt_cnt = conn.execute("SELECT COUNT(*) FROM patient_res3280_appointments").fetchone()[0]
+            return {"memoryRecords": int(mem_cnt), "appointments": int(appt_cnt), "dbPath": self.db_path}
+
+    default_mem_db = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sadi_res3280_memory.db")
+    res3280_memory_store = Res3280MemoryStore(os.environ.get("RES3280_MEMORY_DB_PATH") or default_mem_db)
+
     class BridgeHandler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: dict):
             raw = json.dumps(body).encode("utf-8")
@@ -907,6 +1143,9 @@ def run_bridge_http_server():
                     "fromEmail": (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "").strip() or None,
                 })
                 return
+            if self.path == "/sadi/res3280-memory/health" or self.path == "/sadi/res3280-memory/stats":
+                self._send(200, {"ok": True, **res3280_memory_store.stats()})
+                return
             self._send(404, {"error": "Not found"})
 
         def do_POST(self):
@@ -917,6 +1156,24 @@ def run_bridge_http_server():
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8", errors="ignore")
             data = json.loads(raw or "{}")
+
+            if self.path == "/sadi/res3280-memory/get":
+                res = res3280_memory_store.get_patient_memory(
+                    patient_id=str(data.get("patientId") or ""),
+                    patient_document=str(data.get("patientDocument") or ""),
+                )
+                self._send(200, {"ok": True, "count": len(res["records"]), **res})
+                return
+
+            if self.path == "/sadi/res3280-memory/upsert":
+                saved = res3280_memory_store.upsert_records(data)
+                self._send(200, {"ok": True, "saved": saved})
+                return
+
+            if self.path == "/sadi/res3280-memory/appointments":
+                appt_id = res3280_memory_store.save_appointment(data)
+                self._send(200, {"ok": True, "appointmentId": appt_id})
+                return
 
             if self.path == "/sadi/email-inbox":
                 limit = int(data.get("limit") or 40)
@@ -1082,6 +1339,9 @@ def run_bridge_http_server():
                     self._send(502, {"ok": False, "error": f"ARI origen falló: {exc}"})
                 return
 
+            if self.path == "/sadi/res3280-memory/health" or self.path == "/sadi/res3280-memory/stats":
+                self._send(200, {"ok": True, **res3280_memory_store.stats()})
+                return
             self._send(404, {"error": "Not found"})
 
     server = ThreadingHTTPServer(("0.0.0.0", port), BridgeHandler)
