@@ -6,6 +6,8 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { EMPTY_CHANNEL_COUNTS } from '@/lib/sadiCore';
+import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
   PROGRAMAS_3280,
   GRUPOS_RIESGO_PRIORIZADOS,
@@ -25,7 +27,133 @@ export const CANALES_CONFIG = [
   { id: 'sms', key: 'sms', label: 'SMS Enviados', color: '#0284C7', lightBg: 'bg-sky-50', textColor: 'text-sky-800' },
 ];
 
-const EMPTY_COUNTS = () => ({ sms: 0, email: 0, call: 0, whatsapp: 0 });
+const EMPTY_COUNTS = EMPTY_CHANNEL_COUNTS;
+
+const RESPONSE_STATUS_LABELS = {
+  confirma_asistencia: 'Confirma Asistencia',
+  no_puede_asistir: 'No Puede Asistir',
+  pendiente: 'Pendiente por Confirmación',
+};
+
+async function fetchTraceabilityEventsForReports(hospitalId) {
+  try {
+    let query = supabase
+      .from('campaign_channel_traceability')
+      .select('id, hospital_id, campaign_id, campaign_name, patient_id, patient_name, patient_document, contact_destination, channel, response_status, response_text, sent_at, responded_at, created_at')
+      .order('sent_at', { ascending: false })
+      .limit(200);
+
+    if (hospitalId) {
+      query = query.eq('hospital_id', hospitalId);
+    }
+
+    const singleDoc = getLocalSinglePatientDoc();
+    if (singleDoc) {
+      query = query.eq('patient_document', singleDoc);
+    }
+
+    const { data, error } = await query;
+    if (error || !Array.isArray(data) || data.length === 0) return [];
+
+    // Enriquecer con datos clínicos reales del paciente (curso_vida, grupo_riesgo, ubicación)
+    const patIds = [...new Set(data.map((r) => r.patient_id).filter(Boolean))];
+    const patDocs = [...new Set(data.map((r) => String(r.patient_document || '').trim()).filter(Boolean))];
+    const patientMap = new Map();
+
+    if (patIds.length > 0) {
+      const { data: pRows } = await supabase
+        .from('patients')
+        .select('patient_id, document, name, curso_vida, grupo_riesgo, grupos_riesgo, city, barrio, comuna, zona, tipo_documento')
+        .in('patient_id', patIds.slice(0, 100));
+      for (const p of pRows || []) {
+        if (p.patient_id) patientMap.set(String(p.patient_id), p);
+        if (p.document) patientMap.set(`doc:${String(p.document).trim()}`, p);
+      }
+    } else if (patDocs.length > 0) {
+      const { data: pRows } = await supabase
+        .from('patients')
+        .select('patient_id, document, name, curso_vida, grupo_riesgo, grupos_riesgo, city, barrio, comuna, zona, tipo_documento')
+        .in('document', patDocs.slice(0, 100));
+      for (const p of pRows || []) {
+        if (p.patient_id) patientMap.set(String(p.patient_id), p);
+        if (p.document) patientMap.set(`doc:${String(p.document).trim()}`, p);
+      }
+    }
+
+    return data
+      .map((row) => {
+        const canal = normalizeChannelKey(row.channel);
+        if (!canal) return null;
+        const pat =
+          (row.patient_id && patientMap.get(String(row.patient_id))) ||
+          (row.patient_document && patientMap.get(`doc:${String(row.patient_document).trim()}`)) ||
+          null;
+        const cv = pat ? getPatientCursoVida(pat) : null;
+        const responseLabel = RESPONSE_STATUS_LABELS[row.response_status] || 'Pendiente por Confirmación';
+        const ubicacion = pat
+          ? [pat.barrio, pat.comuna, pat.city].filter(Boolean).join(', ') || pat.city || ''
+          : '';
+        const grupos = Array.isArray(pat?.grupos_riesgo) && pat.grupos_riesgo.length > 0
+          ? pat.grupos_riesgo
+          : pat?.grupo_riesgo
+            ? [pat.grupo_riesgo]
+            : [];
+
+        return {
+          id: row.id,
+          source_table: 'campaign_channel_traceability',
+          canal,
+          patient_id: row.patient_id || pat?.patient_id || null,
+          patient_name: row.patient_name || pat?.name || 'Paciente',
+          patient_document: row.patient_document || pat?.document || '',
+          tipo_documento: pat?.tipo_documento || 'CC',
+          ubicacion: ubicacion || row.contact_destination || '',
+          contact_destination: row.contact_destination || '',
+          zona: pat?.zona || '',
+          curso_code: cv?.id || null,
+          curso_vida: pat?.curso_vida || null,
+          grupo_riesgo: pat?.grupo_riesgo || null,
+          grupos_riesgo: grupos,
+          motivo: row.campaign_name || 'Campaña SADI',
+          resultado: row.response_status || 'enviado',
+          response_status: row.response_status || 'pendiente',
+          response_label: responseLabel,
+          response_text: row.response_text || null,
+          efectiva: true,
+          duracion_segundos: 0,
+          created_at: row.sent_at || row.created_at,
+        };
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function mergeRecentCommunications(rpcRecent = [], traceEvents = []) {
+  const base = Array.isArray(rpcRecent) ? [...rpcRecent] : [];
+  const merged = [...base];
+
+  for (const ev of traceEvents || []) {
+    const evTime = new Date(ev.created_at || 0).getTime();
+    const isDuplicate = base.some((b) => {
+      if (b.canal !== ev.canal) return false;
+      if (b.id && ev.id && String(b.id) === String(ev.id)) return true;
+      const samePatient =
+        (b.patient_id && ev.patient_id && String(b.patient_id) === String(ev.patient_id)) ||
+        (b.patient_document && ev.patient_document && String(b.patient_document).trim() === String(ev.patient_document).trim());
+      if (!samePatient) return false;
+      const bTime = new Date(b.created_at || 0).getTime();
+      return Math.abs(bTime - evTime) <= 120000;
+    });
+    if (!isDuplicate) {
+      merged.push(ev);
+    }
+  }
+
+  merged.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  return merged;
+}
 
 const normalizeChannelKey = (rawChannel) => {
   const c = String(rawChannel || '').trim().toLowerCase();
@@ -130,29 +258,36 @@ export const reportsAnalysisService = {
 
   async getChannelMatrixHeader(hospitalId) {
     try {
-      const { data: rpcSummary, error: rpcErr } = await supabase.rpc('get_reports_demanda_summary', {
-        p_hospital_id: hospitalId || null,
-        p_curso_vida: 'todos',
-        p_grupo_riesgo: 'todos',
-        p_zona: 'todos',
-        p_comuna: 'todos',
-        p_barrio: 'todos',
-      });
+      const [{ data: rpcSummary, error: rpcErr }, traceEvents] = await Promise.all([
+        supabase.rpc('get_reports_demanda_summary', {
+          p_hospital_id: hospitalId || null,
+          p_curso_vida: 'todos',
+          p_grupo_riesgo: 'todos',
+          p_zona: 'todos',
+          p_comuna: 'todos',
+          p_barrio: 'todos',
+        }),
+        fetchTraceabilityEventsForReports(hospitalId),
+      ]);
 
       if (!rpcErr && rpcSummary && typeof rpcSummary === 'object') {
         const cursoMap = new Map((rpcSummary.por_curso || []).map((c) => [String(c.id), c]));
         const riesgoMap = new Map((rpcSummary.por_riesgo || []).map((r) => [Number(r.id), r]));
         const unlinked = rpcSummary.event_totals || EMPTY_COUNTS();
 
+        const mergedRecent = mergeRecentCommunications(rpcSummary.recent_communications, traceEvents);
+        const traceEmailEvents = mergedRecent.filter((e) => e.canal === 'email');
+
         const porCursoVida = PROGRAMAS_3280.map((prog) => {
           const hit = cursoMap.get(String(prog.id)) || {};
+          const traceEmailsInCurso = traceEmailEvents.filter((e) => String(e.curso_code || '') === String(prog.id)).length;
           return {
             id: prog.id,
             nombre: prog.nombre,
             color: prog.color,
             totalCenso: Number(hit.total_censo || 0),
             sms: Number(hit.sms || 0),
-            email: Number(hit.email || 0),
+            email: Math.max(Number(hit.email || 0), traceEmailsInCurso),
             call: Number(hit.call || 0),
             whatsapp: Number(hit.whatsapp || 0),
           };
@@ -174,7 +309,7 @@ export const reportsAnalysisService = {
 
         const chSum = (key) => porCursoVida.reduce((acc, c) => acc + Number(c[key] || 0), 0) + Number(unlinked[key] || 0);
         const totalSms = chSum('sms');
-        const totalEmail = chSum('email');
+        const totalEmail = Math.max(chSum('email'), traceEmailEvents.length);
         const totalCall = chSum('call');
         const totalWhatsapp = chSum('whatsapp');
 
@@ -186,8 +321,24 @@ export const reportsAnalysisService = {
           general: totalSms + totalEmail + totalCall + totalWhatsapp,
         };
 
+        // Reconciliar efectividad incluyendo correos reales de trazabilidad no incluidos en el RPC previo
+        const baseEff = rpcSummary.effectiveness || { total: 0, efectivas: 0, fallidas: 0, pct_efectivas: 0, pct_fallidas: 0 };
+        const rpcRecentCount = Array.isArray(rpcSummary.recent_communications) ? rpcSummary.recent_communications.length : 0;
+        const addedEffectiveEmails = Math.max(0, mergedRecent.length - rpcRecentCount);
+        const effTotal = Number(baseEff.total || 0) + addedEffectiveEmails;
+        const effOk = Number(baseEff.efectivas || 0) + addedEffectiveEmails;
+        const effFail = Number(baseEff.fallidas || 0);
+        const effectiveness = {
+          total: effTotal,
+          efectivas: effOk,
+          fallidas: effFail,
+          pct_efectivas: effTotal > 0 ? Number(((effOk / effTotal) * 100).toFixed(1)) : 0,
+          pct_fallidas: effTotal > 0 ? Number(((effFail / effTotal) * 100).toFixed(1)) : 0,
+        };
+
         const sortedComunas = Array.isArray(rpcSummary.comunas) ? [...rpcSummary.comunas] : [];
         const sortedBarrios = Array.isArray(rpcSummary.barrios) ? [...rpcSummary.barrios] : [];
+        const baseFiltered = rpcSummary.filtered_channels || EMPTY_COUNTS();
 
         return {
           totales,
@@ -202,23 +353,18 @@ export const reportsAnalysisService = {
             call: Number(unlinked.call || 0),
             whatsapp: Number(unlinked.whatsapp || 0),
           },
-          filteredChannelsBase: rpcSummary.filtered_channels || EMPTY_COUNTS(),
+          filteredChannelsBase: {
+            ...baseFiltered,
+            email: Math.max(Number(baseFiltered.email || 0), traceEmailEvents.length),
+          },
           filterOptions: {
             comunas: sortedComunas,
             barrios: sortedBarrios,
           },
           realPatientsCount: Number(rpcSummary.total_patients || 0),
           realInteractionsCount: totales.general,
-          effectiveness: rpcSummary.effectiveness || {
-            total: 0,
-            efectivas: 0,
-            fallidas: 0,
-            pct_efectivas: 0,
-            pct_fallidas: 0,
-          },
-          recentCommunications: Array.isArray(rpcSummary.recent_communications)
-            ? rpcSummary.recent_communications
-            : [],
+          effectiveness,
+          recentCommunications: mergedRecent,
         };
       }
     } catch (rpcException) {

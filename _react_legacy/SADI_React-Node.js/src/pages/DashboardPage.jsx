@@ -708,20 +708,24 @@ const DashboardPage = () => {
 
             <div className="px-6 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
               {[
-                { key: 'all', label: `Todos (${totalCommunications})` },
-                { key: 'whatsapp', label: `WhatsApp (${channelTotals.whatsapp})` },
-                { key: 'sms', label: `SMS (${channelTotals.sms})` },
-                { key: 'email', label: `E-Mails (${channelTotals.email})` },
-                { key: 'call', label: `Llamadas (${channelTotals.call})` },
+                { key: 'all', label: `Todos (${totalCommunications})`, disabled: false },
+                { key: 'whatsapp', label: whatsappUnavailable ? 'WhatsApp (N/D)' : `WhatsApp (${channelTotals.whatsapp})`, disabled: whatsappUnavailable },
+                { key: 'sms', label: `SMS (${channelTotals.sms})`, disabled: false },
+                { key: 'email', label: `E-Mails (${channelTotals.email})`, disabled: false },
+                { key: 'call', label: `Llamadas (${channelTotals.call})`, disabled: false },
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setTraceChannelFilter(tab.key)}
+                  disabled={tab.disabled}
+                  title={tab.disabled ? 'Canal WhatsApp aún no disponible en SADI' : tab.label}
+                  onClick={() => !tab.disabled && setTraceChannelFilter(tab.key)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    traceChannelFilter === tab.key
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    tab.disabled
+                      ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-60'
+                      : traceChannelFilter === tab.key
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   {tab.label}
@@ -781,8 +785,10 @@ const DashboardPage = () => {
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-700/60">
                           <span>
-                            Motivo: <strong className="text-slate-700 dark:text-slate-200">{ev.motivo || '—'}</strong> · Origen:{' '}
-                            <code className="font-mono text-[10px]">{ev.source_table}</code>
+                            Motivo: <strong className="text-slate-700 dark:text-slate-200">{ev.motivo || '—'}</strong>
+                            {ev.contact_destination ? <> · Destino: <strong className="text-slate-700 dark:text-slate-200">{ev.contact_destination}</strong></> : null}
+                            {ev.response_label ? <> · Estado: <strong className="text-emerald-700 dark:text-emerald-300">{ev.response_label}</strong></> : null}
+                            {' '}· Origen: <code className="font-mono text-[10px]">{ev.source_table}</code>
                             {Number(ev.duracion_segundos) > 0 ? ` · ${ev.duracion_segundos}s` : ''}
                           </span>
                           <span>{fechaStr}</span>
