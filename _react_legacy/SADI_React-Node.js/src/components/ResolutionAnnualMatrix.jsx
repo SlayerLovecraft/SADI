@@ -48,6 +48,12 @@ import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { campaignDispatchService } from '@/services/campaignDispatchService';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { supabase } from '@/lib/supabase';
+import {
+  CHANNEL_AVAILABILITY,
+  sanitizeUuid,
+  readLocalCampaigns,
+  writeLocalCampaigns,
+} from '@/lib/sadiCore';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getAllowedCursoKeysForUser,
@@ -74,11 +80,7 @@ import {
 
 // Hora fija oficial de lanzamiento para todas las campañas programadas por el personal
 const CAMPAIGN_LAUNCH_TIME = '08:30 AM';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const safeHospitalUuid = (userObj) => {
-  const raw = String(userObj?.hospitalId || userObj?.hospital_id || '').trim();
-  return UUID_REGEX.test(raw) ? raw : null;
-};
+const safeHospitalUuid = (userObj) => sanitizeUuid(userObj?.hospitalId || userObj?.hospital_id);
 
 function ResolutionAnnualMatrix({
   selectedYear = 2026,
@@ -303,8 +305,7 @@ function ResolutionAnnualMatrix({
           });
         }
 
-        const stored = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        setExistingCampaigns(Array.isArray(stored) ? stored : []);
+        setExistingCampaigns(readLocalCampaigns());
       } catch (err) {
         console.error('Error cargando datos para cronograma:', err);
       } finally {
@@ -314,10 +315,7 @@ function ResolutionAnnualMatrix({
     loadInitialData();
 
     const handleStorageChange = () => {
-      try {
-        const stored = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        setExistingCampaigns(Array.isArray(stored) ? stored : []);
-      } catch {}
+      setExistingCampaigns(readLocalCampaigns());
     };
     window.addEventListener('storage', handleStorageChange);
     return () => {
@@ -1052,14 +1050,9 @@ function ResolutionAnnualMatrix({
       fecha_programada: firstDate || null,
     };
 
-    try {
-      const updated = [newCampaign, ...existingCampaigns];
-      setExistingCampaigns(updated);
-      localStorage.setItem('sadi_campaigns_v2', JSON.stringify(updated));
-      window.dispatchEvent(new Event('sadi:campaigns-updated'));
-    } catch (e) {
-      console.error('Error guardando campaña:', e);
-    }
+    const updated = [newCampaign, ...existingCampaigns];
+    setExistingCampaigns(updated);
+    writeLocalCampaigns(updated);
 
     setIsModalOpen(false);
 
@@ -1076,11 +1069,8 @@ function ResolutionAnnualMatrix({
           force: false,
         });
 
-        // Refrescar campañas en memoria tras actualizar contadores en localStorage
-        try {
-          const refreshed = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-          if (Array.isArray(refreshed)) setExistingCampaigns(refreshed);
-        } catch { /* ignore */ }
+        // Refrescar campañas en memoria tras actualizar contadores en almacenamiento unificado
+        setExistingCampaigns(readLocalCampaigns());
 
         toast({
           title: dispatchReport?.allChannelsSucceeded
@@ -2074,26 +2064,37 @@ function ResolutionAnnualMatrix({
                       </label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {[
-                          { key: 'call', label: 'Llamada IA Vapi', sub: `Máx ${DAILY_CALL_CAPACITY}/día (P1-P5)`, icon: Phone },
-                          { key: 'whatsapp', label: 'WhatsApp', sub: 'Educación / R2', icon: MessageSquare },
-                          { key: 'sms', label: 'Mensaje SMS', sub: 'Recordatorio / Respaldo R1', icon: Send },
-                          { key: 'email', label: 'Correo E-mail', sub: 'Insistencia / Soporte', icon: Mail },
+                          { key: 'call', label: 'Llamada IA Vapi', sub: `Máx ${DAILY_CALL_CAPACITY}/día (P1-P5)`, icon: Phone, available: CHANNEL_AVAILABILITY.call },
+                          { key: 'sms', label: 'Mensaje SMS', sub: 'OpenVox Puerto 13', icon: Send, available: CHANNEL_AVAILABILITY.sms },
+                          { key: 'email', label: 'Correo E-mail', sub: 'SMTP Corporativo SADI', icon: Mail, available: CHANNEL_AVAILABILITY.email },
+                          { key: 'whatsapp', label: 'WhatsApp', sub: 'No disponible aún', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp },
                         ].map((c) => {
-                          const isAct = selectedChannels[c.key];
+                          const isAct = c.available && selectedChannels[c.key];
                           const Icon = c.icon;
                           return (
                             <button
                               key={c.key}
                               type="button"
-                              onClick={() => setSelectedChannels((prev) => ({ ...prev, [c.key]: !prev[c.key] }))}
+                              disabled={!c.available}
+                              title={!c.available ? 'Canal WhatsApp aún no disponible en SADI' : c.label}
+                              onClick={() => c.available && setSelectedChannels((prev) => ({ ...prev, [c.key]: !prev[c.key] }))}
                               className={`p-3 rounded-2xl border text-left transition-all ${
-                                isAct
-                                  ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-500 shadow-sm ring-1 ring-blue-500'
-                                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 opacity-65'
+                                !c.available
+                                  ? 'bg-slate-100 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed opacity-55'
+                                  : isAct
+                                    ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-500 shadow-sm ring-1 ring-blue-500'
+                                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
                               }`}
                             >
-                              <Icon className={`w-5 h-5 ${isAct ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`} />
-                              <div className="font-bold text-xs text-slate-800 dark:text-white mt-2">{c.label}</div>
+                              <div className="flex items-center justify-between gap-1">
+                                <Icon className={`w-5 h-5 ${!c.available ? 'text-slate-400' : isAct ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`} />
+                                {!c.available && (
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300">
+                                    Próx.
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`font-bold text-xs mt-2 ${!c.available ? 'text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-white'}`}>{c.label}</div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400">{c.sub}</div>
                             </button>
                           );

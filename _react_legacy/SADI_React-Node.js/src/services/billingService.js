@@ -94,7 +94,7 @@ export const billingService = {
       // Si la migración aún no se ejecuta en BD, continúa con fallback determinista
     }
 
-    // Consultar despachos SMS reales en OpenVox SIMs (Puertos 1..32, sin Twilio)
+    // Consultar despachos SMS reales en OpenVox SIMs (Puertos 1..32, Puerto 13 activo)
     const smsByPatient = new Map();
     try {
       const startIso = `${year}-${String(safeMonth).padStart(2, '0')}-01T00:00:00.000Z`;

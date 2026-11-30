@@ -11,6 +11,7 @@
 
 import * as XLSX from 'xlsx';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_HOSPITAL_ID } from '@/lib/sadiCore';
 import { IVR_TIME_SLOTS } from './ivrScheduleService';
 import { CURSOS_DE_VIDA_3280, PROGRAMAS_Y_TAMIZAJES_3280 } from './rias3280Catalog';
 import { getCursoVida3280 } from './rias3280Engine';
@@ -35,7 +36,7 @@ export const MESES_DEL_ANIO = [
   { id: 12, nombre: 'Diciembre' }
 ];
 
-export const DEFAULT_HOSPITAL_ID = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
+export { DEFAULT_HOSPITAL_ID };
 
 export const roadmapService = {
   /**

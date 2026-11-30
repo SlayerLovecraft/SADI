@@ -14,13 +14,14 @@ import {
 } from '@/components/ui/dialog';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
 import LiveCallButton from '@/components/LiveCallButton';
+import { CHANNEL_AVAILABILITY, EMPTY_CHANNEL_COUNTS } from '@/lib/sadiCore';
 
-// Canales disponibles
+// Canales de consulta ordenados por disponibilidad real (WhatsApp marcado no disponible)
 const CHANNELS = [
-  { id: 'whatsapp', name: 'WhatsApp', icon: MessageSquare, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
-  { id: 'email', name: 'E-mail', icon: Mail, color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
-  { id: 'call', name: 'Llamada (Call)', icon: Phone, color: 'text-blue-600 bg-blue-50 border-blue-200' },
-  { id: 'sms', name: 'SMS', icon: Smartphone, color: 'text-amber-600 bg-amber-50 border-amber-200' }
+  { id: 'call', name: 'Llamada (P. 13)', icon: Phone, available: CHANNEL_AVAILABILITY.call, color: 'text-blue-600 bg-blue-50 border-blue-200' },
+  { id: 'sms', name: 'SMS (P. 13)', icon: Smartphone, available: CHANNEL_AVAILABILITY.sms, color: 'text-amber-600 bg-amber-50 border-amber-200' },
+  { id: 'email', name: 'E-mail', icon: Mail, available: CHANNEL_AVAILABILITY.email, color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
+  { id: 'whatsapp', name: 'WhatsApp (N/D)', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp, color: 'text-slate-400 bg-slate-100 border-slate-200' },
 ];
 
 export default function PatientTelemetryTable({
@@ -35,7 +36,7 @@ export default function PatientTelemetryTable({
   staffName = null,
   emptyMessage = "No hay pacientes asignados para este criterio."
 }) {
-  // Canal activo seleccionado por cada paciente (por defecto 'whatsapp')
+  // Canal activo seleccionado por cada paciente (por defecto 'call', canal real activo)
   const [selectedChannels, setSelectedChannels] = useState({});
 
   // Modales
@@ -43,7 +44,7 @@ export default function PatientTelemetryTable({
   const [criticalPatient, setCriticalPatient] = useState(null);
 
   const getActiveChannel = (patientId) => {
-    return selectedChannels[patientId] || 'whatsapp';
+    return selectedChannels[patientId] || 'call';
   };
 
   const handleChannelChange = (patientId, channel) => {
@@ -89,7 +90,7 @@ export default function PatientTelemetryTable({
                 const activeChannelId = getActiveChannel(patient.id);
                 const activeChannelObj = CHANNELS.find(c => c.id === activeChannelId) || CHANNELS[0];
                 
-                const conteo = patient.conteo_canales || { whatsapp: 0, email: 0, call: 0, sms: 0 };
+                const conteo = patient.conteo_canales || EMPTY_CHANNEL_COUNTS();
                 const interaccionesCount = conteo[activeChannelId] ?? 0;
 
                 const dispositivos = Array.isArray(patient.dispositivos) && patient.dispositivos.length > 0
@@ -229,7 +230,7 @@ export default function PatientTelemetryTable({
                           className="text-[10px] font-bold bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 text-gray-700 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                         >
                           {CHANNELS.map(ch => (
-                            <option key={ch.id} value={ch.id}>
+                            <option key={ch.id} value={ch.id} disabled={!ch.available}>
                               {ch.name}
                             </option>
                           ))}

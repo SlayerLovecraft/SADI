@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_HOSPITAL_ID, STORAGE_KEYS } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from './cursoVidaConfig';
 import { SEED_DOCTORS_3280 } from './telemonitoringService';
@@ -38,7 +39,7 @@ const updateSnapshotAndActiveDoctor = (updatedStaff) => {
       saveStaffSnapshot(next);
     }
 
-    const rawUser = localStorage.getItem('sadi_user');
+    const rawUser = localStorage.getItem(STORAGE_KEYS.USER);
     if (rawUser) {
       const parsedUser = JSON.parse(rawUser);
       const isSameDoctor =
@@ -61,7 +62,7 @@ const updateSnapshotAndActiveDoctor = (updatedStaff) => {
           puede_crear_campanas: updatedStaff.puede_crear_campanas,
           puede_editar_pacientes: updatedStaff.puede_editar_pacientes,
         };
-        localStorage.setItem('sadi_user', JSON.stringify(merged));
+        localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(merged));
       }
     }
   } catch {
@@ -109,7 +110,7 @@ const mapSupabaseToFrontend = (doctor) => ({
 
 const getCurrentUserContext = () => {
   try {
-    const raw = localStorage.getItem('sadi_user');
+    const raw = localStorage.getItem(STORAGE_KEYS.USER);
     if (!raw) return { role: null, hospitalId: null };
     const user = JSON.parse(raw);
     return { role: user?.role || null, hospitalId: user?.hospitalId || null };
@@ -181,7 +182,7 @@ export const staffService = {
         success: false,
         fromFallback: true,
         error: allErr?.message || 'Base de datos no disponible',
-        data: SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8')),
+        data: SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || DEFAULT_HOSPITAL_ID)),
       };
     } catch (error) {
       const snapshot = loadStaffSnapshot();
@@ -189,7 +190,7 @@ export const staffService = {
         success: false,
         fromFallback: true,
         error: error?.message || 'Error al consultar personal',
-        data: snapshot || SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8')),
+        data: snapshot || SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || DEFAULT_HOSPITAL_ID)),
       };
     }
   },
@@ -442,7 +443,7 @@ export const staffService = {
   async getAssignmentStats(overrideHospitalId = null) {
     try {
       const { role, hospitalId } = getCurrentUserContext();
-      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
+      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || DEFAULT_HOSPITAL_ID;
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>
@@ -477,7 +478,7 @@ export const staffService = {
   } = {}) {
     try {
       const { role, hospitalId } = getCurrentUserContext();
-      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
+      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || DEFAULT_HOSPITAL_ID;
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>

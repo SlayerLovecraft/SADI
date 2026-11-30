@@ -7,6 +7,7 @@ import {
   PRICING_CONSTANTS,
   MESES_ANO
 } from '@/services/billingService';
+import { DEFAULT_HOSPITAL_ID, CHANNEL_AVAILABILITY, sanitizeUuid } from '@/lib/sadiCore';
 import {
   Receipt,
   Download,
@@ -65,7 +66,7 @@ const BillingPage = () => {
         const rawId = user?.hospitalId || user?.hospital_id || user?.Hospital_ID;
         const hospitalId = user?.role === 'super_admin'
           ? null
-          : (!rawId || rawId === 'hosp-001' ? 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8' : rawId);
+          : (sanitizeUuid(rawId) || DEFAULT_HOSPITAL_ID);
         const data = await billingService.getMonthlyBillingData(selectedYear, selectedMonth, hospitalId);
         if (isMounted) {
           setMonthData(data);
@@ -366,29 +367,44 @@ const BillingPage = () => {
               )}
             </div>
 
-            {/* WhatsApp */}
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">WhatsApp Verificado</span>
+            {/* WhatsApp (mostrado en gris cuando no está integrado ni registra consumo) */}
+            {(() => {
+              const waInactive = !CHANNEL_AVAILABILITY.whatsapp && Number(monthData.desgloseCanales.whatsapp.exitosos || 0) === 0;
+              return (
+                <div className={`p-4 rounded-xl border ${
+                  waInactive
+                    ? 'bg-slate-100/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 opacity-65'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/80'
+                }`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className={`h-4 w-4 ${waInactive ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                      <span className={`text-xs font-bold ${waInactive ? 'text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>
+                        {waInactive ? 'WhatsApp (No disponible)' : 'WhatsApp Verificado'}
+                      </span>
+                    </div>
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                      waInactive
+                        ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                    }`}>
+                      {waInactive ? 'No integrado' : monthData.desgloseCanales.whatsapp.tarifa}
+                    </span>
+                  </div>
+                  <div className={`text-xl font-black ${waInactive ? 'text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'}`}>
+                    {monthData.desgloseCanales.whatsapp.exitosos.toLocaleString('es-CO')} mensajes entregados
+                  </div>
+                  <div className="mt-2 text-xs flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {waInactive ? 'Pendiente de integración' : `Efectividad: ${monthData.desgloseCanales.whatsapp.tasaExito}%`}
+                    </span>
+                    <span className={`font-bold ${waInactive ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      ${monthData.desgloseCanales.whatsapp.facturado.toLocaleString('es-CO')} COP
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded">
-                  {monthData.desgloseCanales.whatsapp.tarifa}
-                </span>
-              </div>
-              <div className="text-xl font-black text-slate-900 dark:text-white">
-                {monthData.desgloseCanales.whatsapp.exitosos.toLocaleString('es-CO')} mensajes entregados
-              </div>
-              <div className="mt-2 text-xs flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
-                <span className="text-slate-500 dark:text-slate-400">
-                  Efectividad: {monthData.desgloseCanales.whatsapp.tasaExito}%
-                </span>
-                <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                  ${monthData.desgloseCanales.whatsapp.facturado.toLocaleString('es-CO')} COP
-                </span>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* SMS */}
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">

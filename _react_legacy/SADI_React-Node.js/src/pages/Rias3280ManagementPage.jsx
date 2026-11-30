@@ -12,7 +12,7 @@ import {
 } from '@/services/cursoVidaConfig';
 import { isPatientAssignedToDoctor } from '@/pages/doctor/doctorUtils';
 import { 
-  ShieldCheck, Send, PhoneCall, MessageSquare, Users, 
+  ShieldCheck, Send, PhoneCall, MessageSquare, Mail, Users, 
   Sparkles, CheckCircle2, Calendar, FileText, ArrowRight, HeartPulse,
   Filter, Search, User, Baby, Activity, BookOpen, Stethoscope,
   Clock, CheckCircle, AlertCircle, Eye, PhoneForwarded, History,
@@ -33,6 +33,7 @@ import { staffService } from '@/services/staffService';
 import { CURSOS_DE_VIDA_3280, PROGRAMAS_Y_TAMIZAJES_3280 } from '@/services/rias3280Catalog';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { campaignDispatchService } from '@/services/campaignDispatchService';
+import { CHANNEL_AVAILABILITY } from '@/lib/sadiCore';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { roadmapService } from '@/services/roadmapService';
 import MonthlyInteractionsListTable from '@/components/MonthlyInteractionsListTable';
@@ -328,10 +329,18 @@ export default function Rias3280ManagementPage() {
       return;
     }
 
-    // Canales de mensajería (SMS Real Puerto 13 / WhatsApp)
+    // Canales de mensajería reales (SMS Puerto 13 / Correo E-mail). WhatsApp no disponible aún -> bloqueado.
+    if (selectedChannel === 'whatsapp' && !CHANNEL_AVAILABILITY.whatsapp) {
+      toast({
+        title: 'Canal WhatsApp no disponible',
+        description: 'La integración de WhatsApp aún no está habilitada. Usa Llamada IA (Puerto 13), SMS o Correo E-mail.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setSending(true);
     try {
-      const channelLabel = selectedChannel === 'whatsapp' ? 'WhatsApp' : 'SMS';
       const compiledMsg = compileDynamicScript();
 
       if (selectedChannel === 'sms') {
@@ -371,25 +380,48 @@ export default function Rias3280ManagementPage() {
         return;
       }
 
-      await roadmapService.registerIndividualCall({
-        patientId: selectedPatient.id,
-        pacienteNombre: selectedPatient.nombre,
-        documento: selectedPatient.documento,
-        telefono: selectedPatient.telefono,
-        canal: channelLabel,
-        motivoContacto: `${selectedProgram.id} - ${selectedProgram.nombre}`,
-        resultado: 'Enviado',
-        duracionSegundos: 0,
-        aceptoCita: false,
-        resumenClinico: `Mensaje ${channelLabel} despachado a ${selectedPatient.nombre} para ${selectedProgram.nombre}.`,
-        transcripcion: compiledMsg
-      });
+      if (selectedChannel === 'email') {
+        const targetEmail = String(selectedPatient.email || '').trim();
+        if (!targetEmail || !targetEmail.includes('@')) {
+          throw new Error(`El paciente ${selectedPatient.nombre} no tiene un correo electrónico válido registrado.`);
+        }
 
-      toast({
-        title: `✅ Mensaje ${channelLabel} Registrado`,
-        description: `Se programó el envío por ${channelLabel} para ${selectedPatient.nombre}.`
-      });
-      await loadLogs();
+        const emailRes = await campaignDispatchService.sendIndividualEmail({
+          patientId: selectedPatient.id,
+          name: selectedPatient.nombre,
+          document: selectedPatient.documento,
+          email: targetEmail,
+          subject: `Demanda Inducida Res. 3280 · ${selectedProgram.nombre}`,
+          textBody: compiledMsg,
+          sede: 'Hospital Central SADI',
+          hospitalId: user?.hospitalId || user?.hospital_id || null,
+        });
+
+        if (!emailRes.success) {
+          throw new Error(emailRes.error || 'No se pudo enviar el correo electrónico corporativo');
+        }
+
+        await roadmapService.registerIndividualCall({
+          patientId: selectedPatient.id,
+          pacienteNombre: selectedPatient.nombre,
+          documento: selectedPatient.documento,
+          telefono: selectedPatient.telefono,
+          canal: 'Correo E-mail (sadi@apropiatic.com.co)',
+          motivoContacto: `${selectedProgram.id} - ${selectedProgram.nombre}`,
+          resultado: 'Enviado',
+          duracionSegundos: 0,
+          aceptoCita: false,
+          resumenClinico: `Correo E-mail REAL enviado a ${selectedPatient.nombre} (${targetEmail}). Proveedor: ${emailRes.provider || 'SMTP Corporativo'}.`,
+          transcripcion: compiledMsg
+        });
+
+        toast({
+          title: '✅ Correo E-mail Enviado',
+          description: `Correo entregado a ${selectedPatient.nombre} (${targetEmail}).`
+        });
+        await loadLogs();
+        return;
+      }
     } catch (e) {
       console.error('Error al despachar:', e);
       toast({
@@ -682,11 +714,12 @@ export default function Rias3280ManagementPage() {
                       <label className="block text-xs font-bold text-gray-700 dark:text-slate-300 mb-1">
                         Canal Automatizado:
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'call_ia', label: 'Llamada IA (Puerto 13)', icon: PhoneCall },
-                          { id: 'whatsapp', label: 'WhatsApp', icon: MessageSquare },
-                          { id: 'sms', label: 'SMS', icon: Send }
+                          { id: 'call_ia', label: 'Llamada IA (P. 13)', icon: PhoneCall, available: CHANNEL_AVAILABILITY.call },
+                          { id: 'sms', label: 'SMS (P. 13)', icon: Send, available: CHANNEL_AVAILABILITY.sms },
+                          { id: 'email', label: 'Correo E-mail', icon: Mail, available: CHANNEL_AVAILABILITY.email },
+                          { id: 'whatsapp', label: 'WhatsApp (N/D)', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp },
                         ].map(ch => {
                           const Icon = ch.icon;
                           const isSel = selectedChannel === ch.id;
@@ -694,11 +727,15 @@ export default function Rias3280ManagementPage() {
                             <button
                               key={ch.id}
                               type="button"
-                              onClick={() => setSelectedChannel(ch.id)}
+                              disabled={!ch.available}
+                              title={!ch.available ? 'Canal aún no disponible en esta versión de SADI' : ch.label}
+                              onClick={() => ch.available && setSelectedChannel(ch.id)}
                               className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                                isSel 
-                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' 
-                                  : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 border-gray-200 dark:border-slate-700'
+                                !ch.available
+                                  ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 cursor-not-allowed opacity-60'
+                                  : isSel 
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' 
+                                    : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 border-gray-200 dark:border-slate-700'
                               }`}
                             >
                               <Icon className="h-3.5 w-3.5" />
@@ -740,13 +777,22 @@ export default function Rias3280ManagementPage() {
                     ) : (
                       <Button
                         onClick={handleDispatch}
-                        disabled={sending || !selectedProgram || !selectedPatient}
-                        className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 gap-2 shadow-md transition-all"
+                        disabled={
+                          sending ||
+                          !selectedProgram ||
+                          !selectedPatient ||
+                          (selectedChannel === 'email' && !String(selectedPatient?.email || '').includes('@'))
+                        }
+                        className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 gap-2 shadow-md transition-all disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                       >
-                        {selectedChannel === 'whatsapp' ? <MessageSquare className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                        {selectedChannel === 'email' ? <Mail className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                         {sending
                           ? 'Enviando mensaje...'
-                          : `Enviar ${selectedChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`}
+                          : selectedChannel === 'email'
+                            ? (!String(selectedPatient?.email || '').includes('@')
+                                ? 'Paciente sin correo electrónico registrado'
+                                : `Enviar Correo E-mail a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`)
+                            : `Enviar SMS (Puerto 13) a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`}
                       </Button>
                     )}
 

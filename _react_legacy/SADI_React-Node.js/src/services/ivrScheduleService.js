@@ -12,6 +12,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_HOSPITAL_ID, STORAGE_KEYS, sanitizeUuid, getColombiaTodayIso } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import {
   classifyPatientCursoVidaKey,
@@ -55,14 +56,13 @@ export const IVR_TIME_SLOTS = [
 export const MAX_PATIENTS_PER_BATCH = 25; // 20 tandas × 25 llamadas = 500 llamadas IA/día
 
 const STORAGE_KEY_SCHEDULE = 'sadi_ivr_daily_schedule';
-const STORAGE_KEY_CONFIG = 'sadi_ivr_config';
+const STORAGE_KEY_CONFIG = STORAGE_KEYS.IVR_CONFIG;
 const SCHEDULE_SCHEMA_VERSION = 'res3280_prio_v5';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sanitizeHospitalUuid = (rawId) => {
   const s = String(rawId || '').trim();
-  if (!s || s === 'hosp-001' || !UUID_REGEX.test(s)) return null;
-  return s;
+  if (!s || s === 'hosp-001') return null;
+  return sanitizeUuid(s);
 };
 
 /**
@@ -511,7 +511,7 @@ export const ivrScheduleService = {
           canalAsignado: p.canal_asignado || 'Llamada IA (Voz)',
           globalRank: Number(p.global_rank || idx + 1),
           script: callScript,
-          hospitalId: p.hospital_id || targetHospId || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8',
+          hospitalId: p.hospital_id || targetHospId || DEFAULT_HOSPITAL_ID,
           estado: 'programada',
           intentos: 0,
           historialIntentos: [],
@@ -586,7 +586,7 @@ export const ivrScheduleService = {
       schemaVersion: SCHEDULE_SCHEMA_VERSION,
       fecha: opDateISO,
       dailyCap: DAILY_CALL_CAPACITY,
-      hospitalId: targetHospId || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8',
+      hospitalId: targetHospId || DEFAULT_HOSPITAL_ID,
       totalUniversoBD: totalUniversoBD || normalizedAll.length,
       dayTotalAll: dayTotalAll || normalizedAll.length,
       llamadasIaCount: llamadasIaCount || scheduleItems.length,
@@ -615,23 +615,46 @@ export const ivrScheduleService = {
   },
 
   /**
-   * Ejecuta una tanda específica en orden P1 -> P5 (invocado automáticamente por el
-   * motor continuo de la Resolución cuando llega la hora de la tanda).
+   * Reconcilia los estados reales de una tanda contra las sesiones REALES de
+   * `public.vapi_agent_sessions` de hoy (sin simulaciones aleatorias ni datos inventados).
    */
   async simulateBatchExecution(slotId, itemPredicate = null) {
     const currentSchedule = await this.getDailySchedule();
     const slotIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === slotId);
-    if (slotIdx === -1) return { schedule: currentSchedule, stats: { processed: 0, reassigned: 0, sentToHuman: 0, voicemailCuts: 0, preAnswerSaved: 0 } };
+    if (slotIdx === -1) {
+      return {
+        schedule: currentSchedule,
+        stats: { processed: 0, reassigned: 0, sentToHuman: 0, voicemailCuts: 0, preAnswerSaved: 0 },
+      };
+    }
 
     const currentSlot = IVR_TIME_SLOTS[slotIdx];
     const nextSlot = IVR_TIME_SLOTS[slotIdx + 1] || null;
+    const todayIso = getColombiaTodayIso();
+    const cfg = this.getConfig();
+
+    // Consultar únicamente sesiones REALES del día en Supabase (cero simulaciones hash % 10)
+    const sessionsByPatient = new Map();
+    try {
+      const { data: rows } = await supabase
+        .from('vapi_agent_sessions')
+        .select('patient_id, estado_llamada, duracion_segundos, deteccion_buzon, capa_deteccion, cobro_carrier_evitado, updated_at')
+        .gte('created_at', `${todayIso}T00:00:00-05:00`)
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      for (const s of rows || []) {
+        if (!s?.patient_id) continue;
+        const pid = String(s.patient_id);
+        if (!sessionsByPatient.has(pid)) sessionsByPatient.set(pid, s);
+      }
+    } catch { /* sin sesiones nuevas */ }
 
     let updatedCount = 0;
     let reassignedCount = 0;
     let failedToHumanCount = 0;
     let voicemailCutCount = 0;
     let preAnswerSavedCount = 0;
-    const cfg = this.getConfig();
 
     currentSchedule.items = currentSchedule.items.map((item) => {
       if (
@@ -639,90 +662,58 @@ export const ivrScheduleService = {
         (item.estado === 'programada' || item.estado === 'en_reintento') &&
         (!itemPredicate || itemPredicate(item))
       ) {
+        const realSess = sessionsByPatient.get(String(item.patientId || item.pacienteId || ''));
+        if (!realSess) {
+          return item; // Sin llamada real registrada aún: permanece honestamente en 'programada'
+        }
+
         updatedCount++;
-        item.intentos = (item.intentos || 0) + 1;
-        const nowStr = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+        const nowStr = new Date(realSess.updated_at || Date.now()).toLocaleTimeString('es-CO', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const est = String(realSess.estado_llamada || '').toLowerCase();
 
-        const hash = item.id.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) + item.intentos;
-        const randomRoll = hash % 10;
-
-        if (randomRoll <= 5) {
+        if (est === 'completada' && !realSess.deteccion_buzon && Number(realSess.duracion_segundos || 0) > 0) {
+          item.intentos = (item.intentos || 0) + 1;
           item.estado = 'confirmada';
           item.resultadoDTMF = '1_confirmo';
           item.cobroEvitado = false;
-          item.capaDeteccion = 'dtmf_human';
-          item.costoFacturaCop = null;
-          item.ultimaInteraccion = `${nowStr} - Confirmó asistencia pulsando tecla 1`;
+          item.capaDeteccion = realSess.capa_deteccion || 'dtmf_human';
+          item.ultimaInteraccion = `${nowStr} - Llamada real completada (${realSess.duracion_segundos}s)`;
           item.historialIntentos.push({
             tanda: currentSlot.hora,
             hora: nowStr,
-            resultado: 'Llamada exitosa: Marcó 1 (Confirma asistencia)',
+            resultado: `Llamada real completada (${realSess.duracion_segundos}s)`,
           });
-        } else if (randomRoll <= 7) {
-          item.estado = 'reagendada';
-          item.resultadoDTMF = '2_reagendo';
-          item.cobroEvitado = false;
-          item.capaDeteccion = 'dtmf_human';
-          item.costoFacturaCop = null;
-          item.ultimaInteraccion = `${nowStr} - Solicitó reagendamiento pulsando tecla 2`;
-          item.historialIntentos.push({
-            tanda: currentSlot.hora,
-            hora: nowStr,
-            resultado: 'Llamada exitosa: Marcó 2 (Reagenda)',
-          });
-        } else {
-          const esBuzon = randomRoll === 8;
-          const esPreAnswer183 = esBuzon && Boolean(cfg.earlyMediaPreAnswer);
-          const capa = esPreAnswer183
-            ? 'pre_answer_sip_183'
-            : esBuzon
-            ? 'vapi_amd_post_answer'
-            : 'ring_timeout_pre_answer';
-          if (esBuzon) {
-            voicemailCutCount++;
-            if (esPreAnswer183) preAnswerSavedCount++;
-          } else if (cfg.earlyMediaPreAnswer) {
-            preAnswerSavedCount++;
-          }
-
-          const causaFallo = esPreAnswer183
-            ? 'Corte SIP 183 Early Media previo a 200 OK ($0 carrier)'
-            : esBuzon
-            ? 'Corte Vapi AMD al detectar buzón ($0 factura)'
-            : `Timeout previo a buzón (${cfg.preAnswerRingTimeoutSec || 19}s · SIP CANCEL)`;
-
-          item.resultadoDTMF = 'buzon';
-          item.deteccionBuzon = esBuzon;
-          item.cobroEvitado = Boolean(esPreAnswer183 || cfg.earlyMediaPreAnswer);
-          item.capaDeteccion = capa;
-          item.costoFacturaCop = 0;
-
-          item.historialIntentos.push({
-            tanda: currentSlot.hora,
-            hora: nowStr,
-            capa,
-            costoCop: 0,
-            resultado: `Intento ${item.intentos}: ${causaFallo}`,
-          });
+        } else if (realSess.deteccion_buzon || est === 'buzon_cortado' || est === 'cancelada_pre_cobro' || est === 'fallida' || est === 'no_contesta') {
+          item.intentos = (item.intentos || 0) + 1;
+          const isBuzon = Boolean(realSess.deteccion_buzon || est === 'buzon_cortado' || est === 'cancelada_pre_cobro');
+          if (isBuzon) voicemailCutCount++;
+          if (realSess.cobro_carrier_evitado) preAnswerSavedCount++;
 
           const autoRetryEnabled = cfg.retryUntilAnswered || cfg.autoRequeueNextTanda;
           const shouldRetry = autoRetryEnabled
             ? Boolean(nextSlot)
             : Boolean(nextSlot) && item.intentos < (cfg.maxRetriesPerDay || 3);
 
+          item.deteccionBuzon = isBuzon;
+          item.cobroEvitado = Boolean(realSess.cobro_carrier_evitado);
+          item.capaDeteccion = realSess.capa_deteccion || 'none';
+          item.costoFacturaCop = 0;
+
           if (shouldRetry) {
             item.estado = 'en_reintento';
             item.slotId = nextSlot.id;
             item.slotHora = nextSlot.hora;
             item.slotIndex = slotIdx + 1;
-            item.ultimaInteraccion = `${nowStr} - ${causaFallo}. Reasignado a tanda ${nextSlot.hora} ($0 COP)`;
+            item.ultimaInteraccion = `${nowStr} - Sin contacto (${est}). Reasignado a tanda ${nextSlot.hora}`;
             reassignedCount++;
           } else {
             item.estado = 'caso_aislado_humano';
             item.gestionHumana.requerida = true;
             item.gestionHumana.atendido = false;
-            item.fallbackSmsPendiente = Boolean(cfg.autoSmsFallbackOnExhausted);
-            item.ultimaInteraccion = `${nowStr} - Agotó tandas (${causaFallo}). Derivado a Gestión Humana${cfg.autoSmsFallbackOnExhausted ? ' + Respaldo SMS/WA' : ''}`;
+            item.ultimaInteraccion = `${nowStr} - Sin contacto tras reintentos (${est}). Derivado a Gestión Humana`;
             failedToHumanCount++;
           }
         }

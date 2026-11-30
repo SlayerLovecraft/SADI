@@ -18,6 +18,7 @@ import {
   summarizeTraceabilityByChannel,
   exportChannelTraceabilityExcel,
 } from '@/services/campaignTraceabilityService';
+import { CHANNEL_AVAILABILITY } from '@/lib/sadiCore';
 
 const PANEL_CONFIGS = [
   {
@@ -25,6 +26,7 @@ const PANEL_CONFIGS = [
     title: 'Trazabilidad SMS',
     subtitle: 'OpenVox GSM Puerto 13 · Respuestas entrantes reales',
     icon: Send,
+    available: CHANNEL_AVAILABILITY.sms,
     accentBorder: 'border-emerald-200 dark:border-emerald-900/70',
     accentHeader: 'bg-emerald-50/70 dark:bg-emerald-950/40',
     accentIcon: 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300',
@@ -35,6 +37,7 @@ const PANEL_CONFIGS = [
     title: 'Trazabilidad Llamadas IA',
     subtitle: 'Vapi · Puerto 13 · Confirmación por voz / teclado',
     icon: PhoneCall,
+    available: CHANNEL_AVAILABILITY.call,
     accentBorder: 'border-indigo-200 dark:border-indigo-900/70',
     accentHeader: 'bg-indigo-50/70 dark:bg-indigo-950/40',
     accentIcon: 'bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300',
@@ -45,6 +48,7 @@ const PANEL_CONFIGS = [
     title: 'Trazabilidad Correos E-mail',
     subtitle: 'Envíos de campaña y confirmaciones de correo',
     icon: Mail,
+    available: CHANNEL_AVAILABILITY.email,
     accentBorder: 'border-blue-200 dark:border-blue-900/70',
     accentHeader: 'bg-blue-50/70 dark:bg-blue-950/40',
     accentIcon: 'bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300',
@@ -53,12 +57,13 @@ const PANEL_CONFIGS = [
   {
     key: 'whatsapp',
     title: 'Trazabilidad WhatsApp',
-    subtitle: 'Estado de mensajes y respuestas de asistencia',
+    subtitle: 'Canal aún no integrado — pendiente de habilitación',
     icon: MessageSquare,
-    accentBorder: 'border-teal-200 dark:border-teal-900/70',
-    accentHeader: 'bg-teal-50/70 dark:bg-teal-950/40',
-    accentIcon: 'bg-teal-100 dark:bg-teal-900/70 text-teal-700 dark:text-teal-300',
-    btnClass: 'border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950/60',
+    available: CHANNEL_AVAILABILITY.whatsapp,
+    accentBorder: 'border-slate-200 dark:border-slate-800',
+    accentHeader: 'bg-slate-100/80 dark:bg-slate-900/70',
+    accentIcon: 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400',
+    btnClass: 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500',
   },
 ];
 
@@ -174,8 +179,14 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
             type="button"
             size="sm"
             data-testid="btn-excel-trace-all"
+            disabled={records.length === 0}
+            title={records.length === 0 ? 'No hay envíos registrados para exportar' : 'Descargar Excel consolidado'}
             onClick={() => handleExport('all')}
-            className="bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-bold rounded-xl gap-1.5"
+            className={`text-xs font-bold rounded-xl gap-1.5 ${
+              records.length === 0
+                ? 'bg-slate-200 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed'
+                : 'bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white'
+            }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Excel Consolidado
@@ -197,11 +208,16 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
           const pctDecline = stats.total > 0 ? Math.round((stats.no_puede_asistir / stats.total) * 100) : 0;
           const pctPending = stats.total > 0 ? Math.max(0, 100 - pctConfirm - pctDecline) : 0;
 
+          const isUnavailable = cfg.available === false && stats.total === 0;
+          const exportDisabled = isUnavailable || stats.total === 0;
+
           return (
             <div
               key={cfg.key}
               data-testid={`traceability-panel-${cfg.key}`}
-              className={`rounded-2xl border ${cfg.accentBorder} bg-white dark:bg-slate-950/40 overflow-hidden flex flex-col justify-between`}
+              className={`rounded-2xl border ${cfg.accentBorder} ${
+                isUnavailable ? 'bg-slate-50/70 dark:bg-slate-900/40 opacity-75' : 'bg-white dark:bg-slate-950/40'
+              } overflow-hidden flex flex-col justify-between`}
             >
               {/* Encabezado del Panel */}
               <div className={`${cfg.accentHeader} px-4 py-3 flex items-center justify-between gap-2 border-b ${cfg.accentBorder}`}>
@@ -210,7 +226,7 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
                     <Icon className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                    <h4 className={`text-xs font-extrabold truncate ${isUnavailable ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                       {cfg.title}
                     </h4>
                     <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
@@ -218,48 +234,54 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
                     </p>
                   </div>
                 </div>
-                <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 shrink-0">
-                  {stats.total} envíos
-                </span>
+                {isUnavailable ? (
+                  <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 shrink-0">
+                    No disponible aún
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 shrink-0">
+                    {stats.total} envíos
+                  </span>
+                )}
               </div>
 
               {/* 3 Contadores Exactos (Anónimos) */}
               <div className="p-4 space-y-3">
                 <div className="grid grid-cols-3 gap-2.5">
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60 text-center">
-                    <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                  <div className={`p-2.5 rounded-xl border text-center ${isUnavailable ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800' : 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-900/60'}`}>
+                    <div className={`flex items-center justify-center gap-1 text-[10px] font-bold ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-800 dark:text-emerald-300'}`}>
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Confirma Asistencia</span>
                     </div>
                     <div
                       data-testid={`count-${cfg.key}-confirma`}
-                      className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-1"
+                      className={`text-xl font-black mt-1 ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-700 dark:text-emerald-300'}`}
                     >
                       +{stats.confirma_asistencia}
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-900/60 text-center">
-                    <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-rose-800 dark:text-rose-300">
+                  <div className={`p-2.5 rounded-xl border text-center ${isUnavailable ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800' : 'bg-rose-50/70 dark:bg-rose-950/35 border-rose-200/80 dark:border-rose-900/60'}`}>
+                    <div className={`flex items-center justify-center gap-1 text-[10px] font-bold ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-rose-800 dark:text-rose-300'}`}>
                       <XCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>No Puede Asistir</span>
                     </div>
                     <div
                       data-testid={`count-${cfg.key}-rechaza`}
-                      className="text-xl font-black text-rose-700 dark:text-rose-300 mt-1"
+                      className={`text-xl font-black mt-1 ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-rose-700 dark:text-rose-300'}`}
                     >
                       +{stats.no_puede_asistir}
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-900/60 text-center">
-                    <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                  <div className={`p-2.5 rounded-xl border text-center ${isUnavailable ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800' : 'bg-amber-50/70 dark:bg-amber-950/35 border-amber-200/80 dark:border-amber-900/60'}`}>
+                    <div className={`flex items-center justify-center gap-1 text-[10px] font-bold ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-amber-800 dark:text-amber-300'}`}>
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>Pendiente por Confirmación</span>
                     </div>
                     <div
                       data-testid={`count-${cfg.key}-pendiente`}
-                      className="text-xl font-black text-amber-700 dark:text-amber-300 mt-1"
+                      className={`text-xl font-black mt-1 ${isUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-amber-700 dark:text-amber-300'}`}
                     >
                       +{stats.pendiente}
                     </div>
@@ -280,17 +302,33 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
                     )}
                   </div>
                   <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
-                    <span>Confirmación: <strong className="text-emerald-700 dark:text-emerald-400">{pctConfirm}%</strong></span>
+                    <span>
+                      {isUnavailable
+                        ? 'Canal en gris hasta integrar WhatsApp Business'
+                        : <>Confirmación: <strong className="text-emerald-700 dark:text-emerald-400">{pctConfirm}%</strong></>}
+                    </span>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={exportDisabled}
+                      title={
+                        isUnavailable
+                          ? 'Canal WhatsApp aún no disponible'
+                          : stats.total === 0
+                            ? 'Sin envíos registrados para descargar'
+                            : `Descargar Excel de ${cfg.title}`
+                      }
                       data-testid={`btn-excel-trace-${cfg.key}`}
                       onClick={() => handleExport(cfg.key)}
-                      className={`h-7 px-2.5 text-[11px] font-bold rounded-lg gap-1.5 bg-white dark:bg-slate-900 ${cfg.btnClass}`}
+                      className={`h-7 px-2.5 text-[11px] font-bold rounded-lg gap-1.5 ${
+                        exportDisabled
+                          ? 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          : `bg-white dark:bg-slate-900 ${cfg.btnClass}`
+                      }`}
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Descargar Excel
+                      {exportDisabled ? 'Sin datos' : 'Descargar Excel'}
                     </Button>
                   </div>
                 </div>

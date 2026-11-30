@@ -9,6 +9,8 @@
 //   Dashboard y Reportes) opere exclusivamente con ese 1 paciente real.
 // ==============================================================================
 
+import { getColombiaTodayIso } from '@/lib/sadiCore';
+
 const LOCAL_SINGLE_DOC = String(import.meta.env?.VITE_LOCAL_SINGLE_PATIENT_DOC || '').trim();
 
 export function getLocalSinglePatientDoc() {
@@ -47,22 +49,6 @@ const RIESGO_NAME_TO_ID = {
   'Vacunación PAI': '10',
   'Salud Oral': '11',
 };
-
-function getColombiaTodayIso() {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Bogota',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(new Date());
-    const y = parts.find((p) => p.type === 'year')?.value;
-    const m = parts.find((p) => p.type === 'month')?.value;
-    const d = parts.find((p) => p.type === 'day')?.value;
-    if (y && m && d) return `${y}-${m}-${d}`;
-  } catch { /* fallback */ }
-  return new Date().toISOString().slice(0, 10);
-}
 
 function calcAge(birthdate) {
   if (!birthdate) return 24;

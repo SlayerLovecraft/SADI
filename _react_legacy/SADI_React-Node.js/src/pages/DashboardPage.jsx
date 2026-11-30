@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_HOSPITAL_ID, CHANNEL_AVAILABILITY, sanitizeUuid } from '@/lib/sadiCore';
 import { useAuth } from '@/contexts/AuthContext';
 import { withTimeout } from '@/lib/utils';
 import { reportsAnalysisService } from '@/services/reportsAnalysisService';
@@ -105,10 +106,7 @@ const DashboardPage = () => {
     if (!user) return null;
     if (user.role === 'super_admin') return null;
     const rawId = user.hospitalId || user.hospital_id || user.Hospital_ID;
-    if (!rawId || rawId === 'hosp-001') {
-      return 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
-    }
-    return rawId;
+    return sanitizeUuid(rawId) || DEFAULT_HOSPITAL_ID;
   }, [user]);
 
   const fetchPatientsSummary = useCallback(async (hospital_id) => {
@@ -325,16 +323,20 @@ const DashboardPage = () => {
     return () => clearInterval(intervalId);
   }, [hospitalIdForQueries, loadDashboardData, user]);
 
+  const whatsappUnavailable = !CHANNEL_AVAILABILITY.whatsapp && channelTotals.whatsapp === 0;
   const channelCards = [
     {
       key: 'whatsapp',
-      label: 'WhatsApp',
+      label: whatsappUnavailable ? 'WhatsApp (No disponible)' : 'WhatsApp',
       value: channelTotals.whatsapp,
-      caption: 'Mensajes enviados',
+      caption: whatsappUnavailable ? 'Canal pendiente de integración' : 'Mensajes enviados',
       icon: MessageCircle,
-      iconBg: 'bg-emerald-500',
-      cardBg: 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60',
-      valueColor: 'text-emerald-700 dark:text-emerald-300',
+      disabled: whatsappUnavailable,
+      iconBg: whatsappUnavailable ? 'bg-slate-400 dark:bg-slate-600' : 'bg-emerald-500',
+      cardBg: whatsappUnavailable
+        ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 opacity-65 cursor-not-allowed'
+        : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60',
+      valueColor: whatsappUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-700 dark:text-emerald-300',
     },
     {
       key: 'sms',
@@ -552,8 +554,12 @@ const DashboardPage = () => {
                     <button
                       type="button"
                       key={channel.key}
-                      onClick={() => setTraceChannelFilter(channel.key)}
-                      className={`text-left rounded-xl border p-5 transition-all hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${channel.cardBg}`}
+                      disabled={Boolean(channel.disabled)}
+                      title={channel.disabled ? 'Canal WhatsApp aún no disponible en SADI' : `Ver trazabilidad de ${channel.label}`}
+                      onClick={() => !channel.disabled && setTraceChannelFilter(channel.key)}
+                      className={`text-left rounded-xl border p-5 transition-all ${
+                        channel.disabled ? '' : 'hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500'
+                      } ${channel.cardBg}`}
                     >
                       <div className="flex items-center justify-between mb-3">
                         <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">

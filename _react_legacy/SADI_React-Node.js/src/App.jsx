@@ -21,15 +21,12 @@ const ConfirmAttendancePage = lazy(() => import('@/pages/ConfirmAttendancePage')
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const TelemonitoringDashboardPage = lazy(() => import('@/pages/TelemonitoringDashboardPage'));
 const Rias3280ManagementPage = lazy(() => import('@/pages/Rias3280ManagementPage'));
-const VapiIntegrationPage = lazy(() => import('@/pages/VapiIntegrationPage'));
 const IvrSchedulePage = lazy(() => import('@/pages/IvrSchedulePage'));
 const PatientsPage = lazy(() => import('@/pages/PatientsPage'));
 const DoctorsPage = lazy(() => import('@/pages/DoctorsPage'));
 const SegmentationPage = lazy(() => import('@/pages/SegmentationPage'));
-const TemplatesPage = lazy(() => import('@/pages/TemplatesPage'));
 const CampaignsPage = lazy(() => import('@/pages/CampaignsPage'));
 const CampaignDetailsPage = lazy(() => import('@/pages/CampaignDetailsPage'));
-const InteractionsPage = lazy(() => import('@/pages/InteractionsPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
 const BillingPage = lazy(() => import('@/pages/BillingPage'));
 

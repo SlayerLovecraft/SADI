@@ -1,23 +1,16 @@
 import { supabase } from '@/lib/supabase';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
+import { DEFAULT_HOSPITAL_ID, sanitizeUuid, getStoredUser } from '@/lib/sadiCore';
 import { roadmapService } from '@/services/roadmapService';
 import { CURSOS_DE_VIDA_3280, PROGRAMAS_Y_TAMIZAJES_3280 } from '@/services/rias3280Catalog';
 import { IVR_TIME_SLOTS } from '@/services/ivrScheduleService';
 
-const DEFAULT_HOSPITAL_ID = 'hosp-001';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function resolveSafeHospitalUuid(hospitalId) {
-  const direct = String(hospitalId || '').trim();
-  if (UUID_REGEX.test(direct)) return direct;
-  if (direct && direct !== 'hosp-001') return null;
-  try {
-    const stored = JSON.parse(localStorage.getItem('sadi_user') || '{}');
-    const candidate = String(stored?.hospitalId || stored?.hospital_id || '').trim();
-    return UUID_REGEX.test(candidate) ? candidate : null;
-  } catch {
-    return null;
-  }
+  const direct = sanitizeUuid(hospitalId);
+  if (direct) return direct;
+  if (hospitalId && String(hospitalId).trim() !== 'hosp-001') return null;
+  const stored = getStoredUser();
+  return sanitizeUuid(stored?.hospitalId || stored?.hospital_id) || DEFAULT_HOSPITAL_ID;
 }
 
 export const GRUPOS_RIESGO_3280 = [

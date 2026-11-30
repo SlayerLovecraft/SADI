@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { staffService } from '@/services/staffService';
+import { DEFAULT_HOSPITAL_ID, sanitizeUuid } from '@/lib/sadiCore';
 import { patientService } from '@/services/patientService';
 import { telemonitoringService } from '@/services/telemonitoringService';
 import StaffPatientInteractionsTable from '@/components/StaffPatientInteractionsTable';
@@ -231,7 +232,7 @@ export default function DoctorsPage() {
         puede_enviar_mensajes: newStaff.puede_enviar_mensajes,
         puede_crear_campanas: newStaff.puede_crear_campanas,
         puede_editar_pacientes: newStaff.puede_editar_pacientes,
-        hospitalId: user?.hospitalId || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8'
+        hospitalId: sanitizeUuid(user?.hospitalId || user?.hospital_id) || DEFAULT_HOSPITAL_ID
       });
 
       if (res.success) {
@@ -1341,7 +1342,7 @@ export default function DoctorsPage() {
                       <MessageSquare className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Envío de Mensajes (SMS, WhatsApp, Email)</span>
+                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Envío de Mensajes (SMS y Correo E-mail)</span>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal block leading-tight mt-0.5">
                         Autoriza el despacho de notificaciones y recordatorios preventivos a los pacientes.
                       </span>

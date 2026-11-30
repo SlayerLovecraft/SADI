@@ -9,6 +9,7 @@ import {
   formatDispatchSummary,
   isLocalCampaignAutoLaunchAllowed,
 } from '@/services/campaignDispatchService';
+import { readLocalCampaigns } from '@/lib/sadiCore';
 import { useToast } from '@/components/ui/use-toast';
 
 export default function LocalSandboxBanner() {
@@ -46,8 +47,7 @@ export default function LocalSandboxBanner() {
     runningRef.current = true;
     if (manualTrigger) setLaunching(true);
     try {
-      const raw = localStorage.getItem('sadi_campaigns_v2');
-      const localList = raw ? JSON.parse(raw) : [];
+      const localList = readLocalCampaigns();
       if (!Array.isArray(localList) || localList.length === 0) {
         if (manualTrigger) {
           toast({

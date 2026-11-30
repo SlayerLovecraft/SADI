@@ -1,6 +1,7 @@
 // src/services/campaignService.js
 import { supabase } from '@/lib/supabase.js';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
+import { DEFAULT_HOSPITAL_ID } from '@/lib/sadiCore';
 import { segmentService } from './segmentService.js';
 import { isSupabaseAuthError, withTimeout } from '@/lib/utils';
 
@@ -89,7 +90,7 @@ export const campaignService = {
       
       // Validar datos requeridos
       if (!campaignData.hospitalId) {
-        campaignData.hospitalId = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
+        campaignData.hospitalId = DEFAULT_HOSPITAL_ID;
       }
       if (!campaignData.nombre) {
         throw new Error('nombre es requerido');

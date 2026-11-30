@@ -4,6 +4,7 @@
 // Con 35 Pacientes Reales (5 por cada caso/curso de vida) y 8 Doctores Especialistas
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
+import { getStoredUser } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from './cursoVidaConfig';
 import { evaluateVitalSigns3280, generateAIAgentScript, getCursoVida3280 } from './rias3280Engine';
@@ -1255,12 +1256,8 @@ export const telemonitoringService = {
   async getPatients(hospitalId = null) {
     try {
       const targetHospitalId = hospitalId || (() => {
-        try {
-          const stored = JSON.parse(localStorage.getItem('sadi_user') || '{}');
-          return stored?.hospitalId || stored?.hospital_id || null;
-        } catch {
-          return null;
-        }
+        const stored = getStoredUser();
+        return stored?.hospitalId || stored?.hospital_id || null;
       })();
 
       let cursor = null;

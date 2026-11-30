@@ -6,43 +6,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
-
-// Nombres y apellidos colombianos para síntesis determinista
-const NOMBRES_MASCULINOS = [
-  'Carlos Alberto', 'Juan David', 'Andrés Felipe', 'Santiago', 'Mateo',
-  'Alejandro', 'Diego Fernando', 'Luis Eduardo', 'Julián David', 'Sebastián',
-  'Daniel Esteban', 'Gabriel José', 'Nicolás', 'Felipe', 'Jimmy', 'José Manuel',
-  'Álvaro', 'Jorge Iván', 'Víctor Hugo', 'Leonardo', 'Fernando', 'Mauricio',
-  'Óscar', 'Héctor', 'Mario', 'Gonzalo', 'Camilo Andrés', 'Samuel', 'Martín'
-];
-
-const NOMBRES_FEMENINOS = [
-  'María Camila', 'Valentina', 'Sofía', 'Daniela', 'Mariana',
-  'Paula Andrea', 'Laura Marcela', 'Catalina', 'Ana María', 'Diana Carolina',
-  'Natalia', 'Valeria', 'Juliana', 'Andrea', 'Lina María', 'Adriana Lucía',
-  'Gloria Inés', 'Claudia Patricia', 'Sandra Milena', 'Luz Marina', 'Esperanza',
-  'Camila', 'Luciana', 'Salomé', 'Isabella', 'Gabriela', 'Carmen Rosa'
-];
-
-const APELLIDOS = [
-  'Rodríguez', 'González', 'Martínez', 'García', 'López',
-  'Hernández', 'Pérez', 'Sánchez', 'Ramírez', 'Torres',
-  'Flores', 'Díaz', 'Vásquez', 'Castro', 'Romero',
-  'Morales', 'Gómez', 'Herrera', 'Medina', 'Ríos',
-  'Cardona', 'Gutiérrez', 'Jaramillo', 'Ospina', 'Restrepo',
-  'Montoya', 'Bedoya', 'Duque', 'Ceballos', 'Quintero'
-];
-
-const EPS_LIST = [
-  'EPS Sanitas', 'SURA EPS', 'Nueva EPS', 'Salud Total EPS',
-  'Compensar EPS', 'Famisanar EPS', 'Savia Salud', 'Capital Salud EPS',
-  'Asmet Salud', 'Coosalud'
-];
-
-const CIUDADES = [
-  'Bogotá D.C.', 'Medellín', 'Cali', 'Barranquilla', 'Manizales',
-  'Pereira', 'Bucaramanga', 'Armenia', 'Ibagué', 'Cartagena'
-];
+import { DEFAULT_HOSPITAL_ID } from '@/lib/sadiCore';
 
 const ESTADOS_TRATAMIENTO = [
   { id: 'en_tratamiento', label: 'En Tratamiento Activo', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
@@ -467,7 +431,7 @@ export const census400kService = {
 
   // Guarda una nueva campaña en Supabase y crea registros de trazabilidad
   async createCampaignInSupabase({
-    hospitalId = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8',
+    hospitalId = DEFAULT_HOSPITAL_ID,
     nombre,
     grupoRiesgo,
     canales,
@@ -577,15 +541,15 @@ export const census400kService = {
           id: p.id,
           isReal: true,
           nombre: `${p.nombre || 'Paciente'} ${p.apellido || ''}`.trim(),
-          documento: p.cedula || '1234567890',
-          telefono: p.telefono || '+573057120876',
-          email: p.email || `${(p.nombre || 'paciente').toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-          direccion: p.direccion || 'Calle 100 # 15-20, Consultorio SADI',
+          documento: p.cedula || p.documento || 'Sin documento',
+          telefono: p.telefono || '',
+          email: p.email || '',
+          direccion: p.direccion || 'Santiago de Cali',
           edad: edad,
           edadTexto: programa.id === 'A' ? `${Math.max(1, Math.min(11, monthIndex))} meses` : `${edad} años`,
           genero: isFemale ? 'Femenino' : 'Masculino',
-          eps: p.eps || 'EPS Sanitas',
-          ciudad: CIUDADES[Math.floor(Math.random() * CIUDADES.length)],
+          eps: p.eps || 'SADI Salud',
+          ciudad: p.ciudad || 'Santiago de Cali',
           programaActual: programa,
           milestoneActual: milestone,
           grupos: grupos,
@@ -596,68 +560,8 @@ export const census400kService = {
         };
       });
 
-    // Generar pacientes sintéticos deterministas para este mes y programa
-    const simulatedCount = Math.min(200, totalInCell);
-    const rng = pseudoRandom(programId.charCodeAt(0) * 1000 + monthIndex * 77);
-
-    const simulatedPatients = [];
-    for (let i = 0; i < simulatedCount; i++) {
-      const isFemale = programa.genero === 'femenino' ? true : rng() > 0.48;
-      const nombreList = isFemale ? NOMBRES_FEMENINOS : NOMBRES_MASCULINOS;
-      const nombre = nombreList[Math.floor(rng() * nombreList.length)];
-      const apellido1 = APELLIDOS[Math.floor(rng() * APELLIDOS.length)];
-      const apellido2 = APELLIDOS[Math.floor(rng() * APELLIDOS.length)];
-
-      const edadSpan = Math.max(1, programa.edadMax - programa.edadMin);
-      const edad = programa.edadMin + Math.floor(rng() * (edadSpan + 1));
-
-      // Texto de edad fiel a la Resolución
-      let edadTexto = `${edad} años`;
-      if (programa.id === 'A') {
-        const mesesNac = Math.max(1, (monthIndex % 12));
-        edadTexto = `${mesesNac} meses de nacido`;
-      }
-
-      const docNum = 1000000000 + Math.floor(rng() * 900000000);
-      const telNum = `+573${Math.floor(100000000 + rng() * 899999999)}`;
-      const eps = EPS_LIST[Math.floor(rng() * EPS_LIST.length)];
-      const ciudad = CIUDADES[Math.floor(rng() * CIUDADES.length)];
-      const estadoIdx = Math.floor(rng() * ESTADOS_TRATAMIENTO.length);
-      const estadoTratamiento = ESTADOS_TRATAMIENTO[estadoIdx];
-
-      const dia = 1 + Math.floor(rng() * 28);
-      const horaH = 7 + Math.floor(rng() * 11);
-      const horaM = rng() > 0.5 ? '30' : '00';
-      const ampm = horaH >= 12 ? 'PM' : 'AM';
-      const hora12 = horaH > 12 ? horaH - 12 : horaH;
-
-      const grupos = this.calculatePatientGroups(edad, isFemale);
-
-      simulatedPatients.push({
-        id: `sim-${programId}-${monthIndex}-${i}`,
-        isReal: false,
-        nombre: `${nombre} ${apellido1} ${apellido2}`,
-        documento: docNum.toString(),
-        telefono: telNum,
-        email: `${nombre.toLowerCase().replace(/\s+/g, '')}.${apellido1.toLowerCase()}@hospital.gov.co`,
-        direccion: `Carrera ${10 + Math.floor(rng() * 80)} #${Math.floor(rng() * 100)}-${Math.floor(rng() * 90)}`,
-        edad: edad,
-        edadTexto: edadTexto,
-        genero: isFemale ? 'Femenino' : 'Masculino',
-        eps: eps,
-        ciudad: ciudad,
-        programaActual: programa,
-        milestoneActual: milestone,
-        grupos: grupos,
-        estadoTratamiento: estadoTratamiento,
-        fechaProgramada: `2026-${String(monthIndex).padStart(2, '0')}-${String(dia).padStart(2, '0')}`,
-        horaProgramada: `${String(hora12).padStart(2, '0')}:${horaM} ${ampm}`,
-        historiaClinica: this.generateClinicalHistory(nombre, edad, isFemale, programa, estadoTratamiento, milestone)
-      });
-    }
-
-    // Combinar reales y sintéticos
-    let combined = [...realPatients, ...simulatedPatients];
+    // Retornar exclusivamente pacientes REALES desde Supabase (cero pacientes sintéticos de cartón)
+    let combined = [...realPatients];
 
     // Filtros de búsqueda
     if (search && search.trim() !== '') {

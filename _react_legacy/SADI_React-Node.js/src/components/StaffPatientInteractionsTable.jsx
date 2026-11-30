@@ -1,11 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Phone, MessageSquare, Mail, Smartphone, Volume2, VolumeX, Play, Pause, 
-  FileText, Clock, Calendar, CheckCircle2, AlertTriangle, User, Search,
-  Download, Copy, Check, Headphones, Sparkles, ChevronLeft, ChevronRight
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Phone, MessageSquare, Mail, Smartphone, Play, Pause,
+  FileText, User, Search, Copy, Check, Headphones,
+  ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CURSO_VIDA_CONFIG, isMinorCursoVidaABC, buildMinorAcudienteOpening } from '@/services/cursoVidaConfig';
+import { supabase } from '@/lib/supabase';
+import {
+  CHANNEL_AVAILABILITY,
+  EMPTY_CHANNEL_COUNTS,
+  OPENVOX_PORT_13,
+  formatColombiaDateTime,
+} from '@/lib/sadiCore';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
 import {
   Dialog,
@@ -15,71 +21,51 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 
-// Helper para generar una transcripción clínica realista según el paciente y la enfermera
-const generateTranscriptForPatient = (patient, staffName) => {
-  const pName = patient.nombre || 'Paciente';
-  const cVida = patient.grupo_vida || patient.curso_vida || 'Primera Infancia';
-  const phone = patient.telefono || '+57 300 000 0000';
-  const dateStr = '2026-11-08 10:15 AM';
-
-  if (isMinorCursoVidaABC(patient)) {
-    const saludoAcudiente = buildMinorAcudienteOpening(pName);
-    return {
-      duracion: '2m 14s',
-      duracionSegundos: 134,
-      fechaHora: dateStr,
-      enfermera: staffName || 'Enfermera Asistencial SADI',
-      resultado: 'Llamada Exitosa · Cita Confirmada',
-      resumen: `Llamada preventiva de Demanda Inducida (Res. 3280). Se verificó estado de salud del menor, esquema PAI y se concertó cita presencial con pediatría.`,
-      dialogo: [
-        { emisor: 'Agente IA SADI', tiempo: '00:03', texto: `${saludoAcudiente} Le hablamos del Hospital Central.` },
-        { emisor: 'Acudiente', tiempo: '00:08', texto: `Buenos días, sí señorita, habla la mamá. ¿En qué le puedo servir?` },
-        { emisor: 'Agente IA SADI', tiempo: '00:13', texto: `Le habla el Asistente Clínico de Demanda Inducida coordinado por la ${staffName || 'Enfermera a cargo'}. En el marco de la Ruta de Primera Infancia de la Resolución 3280, verificamos que ${pName} tiene programado su control de crecimiento y desarrollo. ¿Ha presentado algún malestar en estos días?` },
-        { emisor: 'Acudiente', tiempo: '00:26', texto: `Tuvo un poco de congestión nasal el fin de semana pero ya está mucho mejor comiendo bien y activo.` },
-        { emisor: 'Agente IA SADI', tiempo: '00:34', texto: `Excelente. Hemos apartado su cita para este jueves a las 9:30 AM en el consultorio 4. Le enviaremos confirmación con código de acceso por WhatsApp y SMS.` },
-        { emisor: 'Acudiente', tiempo: '00:45', texto: `Perfecto, muchísimas gracias. Allá estaremos muy cumplidos.` },
-        { emisor: 'Agente IA SADI', tiempo: '00:52', texto: `Con gusto. Que tengan un excelente día.` }
-      ]
-    };
+/**
+ * Normaliza la transcripción real proveniente de Supabase (`vapi_agent_sessions`)
+ * a una lista homogénea de turnos `{ emisor, tiempo, texto }`.
+ * Nunca inventa ni fabrica diálogos ficticios.
+ */
+function parseRealTranscriptTurns(session) {
+  if (!session) return [];
+  const raw = session.transcripcion_dialogo;
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item, idx) => ({
+        emisor: item?.emisor || item?.speaker || item?.role || `Turno ${idx + 1}`,
+        tiempo: item?.tiempo || item?.time || '',
+        texto: String(item?.texto || item?.text || item?.message || '').trim(),
+      }))
+      .filter((t) => t.texto.length > 0);
   }
-
-  if (cVida.toLowerCase().includes('mujer') || cVida.toLowerCase().includes('materno') || cVida.toLowerCase().includes('planificac')) {
-    return {
-      duracion: '1m 58s',
-      duracionSegundos: 118,
-      fechaHora: dateStr,
-      enfermera: staffName || 'Enfermera Asistencial SADI',
-      resultado: 'Llamada Exitosa · Tamizaje Validado',
-      resumen: `Control de Ruta Materno-Perinatal / RIAMP. Verificación de signos de alarma obstétrica y monitoreo de presión arterial domiciliaria.`,
-      dialogo: [
-        { emisor: 'Agente IA SADI', tiempo: '00:04', texto: `Hola ${pName}, te habla el Agente de Telemonitoreo de SADI y de tu IPS.` },
-        { emisor: 'Paciente', tiempo: '00:09', texto: `Hola, buenos días.` },
-        { emisor: 'Agente IA SADI', tiempo: '00:14', texto: `Nos comunicamos bajo la supervisión de ${staffName || 'Enfermería Jefe'} para verificar tu control prenatal y las tomas de presión de esta semana. ¿Has sentido dolores de cabeza intensos o zumbidos en los oídos?` },
-        { emisor: 'Paciente', tiempo: '00:27', texto: `No señorita, la presión ha estado en 118/76 y me he sentido muy tranquila.` },
-        { emisor: 'Agente IA SADI', tiempo: '00:36', texto: `Excelente noticia. Tu registro ya quedó actualizado en la historia clínica. Recuerda tu ecografía programada para la próxima semana.` },
-        { emisor: 'Paciente', tiempo: '00:46', texto: `Listo, muchas gracias por estar tan pendientes.` }
-      ]
-    };
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parseRealTranscriptTurns({ transcripcion_dialogo: parsed });
+      }
+    } catch { /* texto plano */ }
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const match = line.match(/^([^:]{2,30}):\s*(.+)$/);
+        if (match) {
+          return { emisor: match[1].trim(), tiempo: '', texto: match[2].trim() };
+        }
+        return { emisor: 'Registro', tiempo: '', texto: line };
+      });
   }
+  return [];
+}
 
-  // Adulto / Vejez / Crónicos
-  return {
-    duracion: '2m 05s',
-    duracionSegundos: 125,
-    fechaHora: dateStr,
-    enfermera: staffName || 'Enfermera Asistencial SADI',
-    resultado: 'Llamada Exitosa · Adherencia Farmacológica',
-    resumen: `Seguimiento de riesgo cardiovascular y metabólico. Confirmación de adherencia a tratamiento y agendamiento de laboratorio de control.`,
-    dialogo: [
-      { emisor: 'Agente IA SADI', tiempo: '00:03', texto: `Buenos días don/doña ${pName}, le saluda el Agente Clínico de SADI por solicitud de ${staffName || 'el equipo asistencial'}.` },
-      { emisor: 'Paciente', tiempo: '00:09', texto: `Buenos días señorita, dígame.` },
-      { emisor: 'Agente IA SADI', tiempo: '00:15', texto: `Le llamamos para hacer seguimiento a sus medicamentos para la tensión y el azúcar. ¿Ha podido tomar sus dosis sin inconvenientes esta semana?` },
-      { emisor: 'Paciente', tiempo: '00:28', texto: `Sí señora, me tomo el losartán en la mañana y la metformina con el almuerzo como me indicó el doctor.` },
-      { emisor: 'Agente IA SADI', tiempo: '00:38', texto: `Muy bien. Tenemos programada su orden de perfil lipídico y glicemia para el próximo martes en el laboratorio central. Le compartimos la preparación vía mensaje.` },
-      { emisor: 'Paciente', tiempo: '00:50', texto: `Ah caray, muchas gracias. Ya lo anoto en el calendario.` }
-    ]
-  };
-};
+function formatDurationSeconds(sec) {
+  const total = Math.max(0, Number(sec) || 0);
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+}
 
 export default function StaffPatientInteractionsTable({
   patients = [],
@@ -96,72 +82,102 @@ export default function StaffPatientInteractionsTable({
   const [selectedTranscript, setSelectedTranscript] = useState(null);
   const [activeAudioPatient, setActiveAudioPatient] = useState(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [audioProgress, setAudioProgress] = useState(0);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
   const [internalSearchTerm, setInternalSearchTerm] = useState('');
+  const [realSessionsByPatient, setRealSessionsByPatient] = useState({});
+  const audioRef = useRef(null);
+
   const isServerControlled = typeof onSearchChange === 'function' && typeof onPageChange === 'function';
   const searchTerm = isServerControlled ? (controlledSearch ?? '') : internalSearchTerm;
-
   const staffName = staff?.nombre || 'Enfermera Asistencial';
 
-  // Manejador de Reproducción de Audio
-  const handleToggleAudio = (patient) => {
+  // Consultar sesiones REALES de Vapi en Supabase para los pacientes visibles (cero diálogos de cartón)
+  useEffect(() => {
+    let active = true;
+    const ids = (patients || [])
+      .map((p) => p?.patient_id || p?.id)
+      .filter(Boolean);
+
+    if (ids.length === 0) {
+      setRealSessionsByPatient({});
+      return () => { active = false; };
+    }
+
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('vapi_agent_sessions')
+          .select('id, patient_id, created_at, duracion_segundos, resultado_llamada, resumen_clinico_ia, transcripcion_dialogo, grabacion_audio_url, telefono_destino')
+          .in('patient_id', ids.slice(0, 100))
+          .order('created_at', { ascending: false })
+          .limit(300);
+
+        if (!active || error || !Array.isArray(data)) return;
+
+        const map = {};
+        for (const row of data) {
+          const pid = row.patient_id;
+          if (!pid) continue;
+          if (!map[pid]) {
+            map[pid] = { count: 0, latest: row, latestWithTranscript: null, latestWithAudio: null };
+          }
+          map[pid].count += 1;
+          const hasTrans = parseRealTranscriptTurns(row).length > 0 || Boolean(String(row.resumen_clinico_ia || '').trim());
+          if (hasTrans && !map[pid].latestWithTranscript) {
+            map[pid].latestWithTranscript = row;
+          }
+          if (row.grabacion_audio_url && !map[pid].latestWithAudio) {
+            map[pid].latestWithAudio = row;
+          }
+        }
+        setRealSessionsByPatient(map);
+      } catch {
+        /* mantener estado vacío si falla consulta */
+      }
+    })();
+
+    return () => { active = false; };
+  }, [patients]);
+
+  // Reproducción exclusiva de grabaciones REALES (sin window.speechSynthesis)
+  const stopCurrentAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    setIsPlayingAudio(false);
+    setActiveAudioPatient(null);
+  };
+
+  const handleToggleAudio = (patient, audioUrl) => {
+    if (!audioUrl) return;
     if (activeAudioPatient?.id === patient.id && isPlayingAudio) {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      setIsPlayingAudio(false);
+      stopCurrentAudio();
       return;
     }
 
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    stopCurrentAudio();
+    const audio = new Audio(audioUrl);
+    audioRef.current = audio;
     setActiveAudioPatient(patient);
     setIsPlayingAudio(true);
-    setAudioProgress(0);
 
-    const transcriptData = generateTranscriptForPatient(patient, staffName);
-    const textToSpeak = transcriptData.dialogo
-      .map(d => `${d.emisor}: ${d.texto}`)
-      .join('. ');
-
-    if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      utterance.lang = 'es-CO';
-      utterance.rate = 1.05;
-      utterance.pitch = 1.0;
-
-      utterance.onstart = () => {
-        setIsPlayingAudio(true);
-      };
-      utterance.onend = () => {
-        setIsPlayingAudio(false);
-        setAudioProgress(100);
-      };
-      utterance.onerror = () => {
-        setIsPlayingAudio(false);
-      };
-
-      window.speechSynthesis.speak(utterance);
-    } else {
-      // Simulación visual
-      let p = 0;
-      const interval = setInterval(() => {
-        p += 5;
-        setAudioProgress(p);
-        if (p >= 100) {
-          clearInterval(interval);
-          setIsPlayingAudio(false);
-        }
-      }, 500);
-    }
+    audio.onended = () => {
+      setIsPlayingAudio(false);
+      setActiveAudioPatient(null);
+    };
+    audio.onerror = () => {
+      setIsPlayingAudio(false);
+      setActiveAudioPatient(null);
+    };
+    audio.play().catch(() => {
+      setIsPlayingAudio(false);
+      setActiveAudioPatient(null);
+    });
   };
 
-  // Detener audio al desmontar
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
+  useEffect(() => () => stopCurrentAudio(), []);
 
   const handleCopyTranscript = (text) => {
     navigator.clipboard.writeText(text);
@@ -202,7 +218,7 @@ export default function StaffPatientInteractionsTable({
         </div>
       </div>
 
-      {/* TABLA PRINCIPAL DE LLAMADAS Y MENSAJES */}
+      {/* TABLA PRINCIPAL DE LLAMADAS Y MENSAJES REALES */}
       <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
         <table className="w-full text-left text-xs border-collapse">
           <thead className="bg-slate-900 dark:bg-slate-950 text-white font-bold text-[11px] tracking-wider uppercase border-b dark:border-slate-800">
@@ -210,7 +226,7 @@ export default function StaffPatientInteractionsTable({
               <th className="p-3.5 whitespace-nowrap">Nombre del Paciente</th>
               <th className="p-3.5 whitespace-nowrap">Curso de Vida</th>
               <th className="p-3.5 whitespace-nowrap">Grupos de Riesgo</th>
-              <th className="p-3.5 whitespace-nowrap">Mensajes Enviados (SMS, E-mails, Whatsapps)</th>
+              <th className="p-3.5 whitespace-nowrap">Mensajes Enviados (SMS · E-mail · WhatsApp)</th>
               <th className="p-3.5 text-center whitespace-nowrap">Llamadas Realizadas</th>
               <th className="p-3.5 text-center whitespace-nowrap">Grabaciones de Audio</th>
               <th className="p-3.5 text-center whitespace-nowrap">Transcripciones</th>
@@ -228,16 +244,23 @@ export default function StaffPatientInteractionsTable({
               </tr>
             ) : (
               filteredPatients.map((patient) => {
-                const rawCv = patient.grupo_vida || patient.curso_vida || 'Primera Infancia';
-                const cVida = CURSO_VIDA_CONFIG[rawCv]?.nombre || rawCv;
-                const conteo = patient.conteo_canales || { whatsapp: 3, email: 1, call: 2, sms: 1 };
-                
+                const pid = patient.patient_id || patient.id;
+                const sessionBundle = realSessionsByPatient[pid] || null;
+                const conteo = patient.conteo_canales || EMPTY_CHANNEL_COUNTS();
+                const realCallCount = Math.max(Number(conteo.call || 0), Number(sessionBundle?.count || 0));
+
+                const realAudioUrl = sessionBundle?.latestWithAudio?.grabacion_audio_url || null;
+                const realTranscriptSession = sessionBundle?.latestWithTranscript || null;
+                const realTurns = parseRealTranscriptTurns(realTranscriptSession);
+                const hasRealTranscript = Boolean(
+                  realTranscriptSession && (realTurns.length > 0 || String(realTranscriptSession.resumen_clinico_ia || '').trim())
+                );
                 const isPlayingThis = (activeAudioPatient?.id === patient.id) && isPlayingAudio;
-                const transcriptData = generateTranscriptForPatient(patient, staffName);
+                const waUnavailable = !CHANNEL_AVAILABILITY.whatsapp && Number(conteo.whatsapp || 0) === 0;
 
                 return (
-                  <tr key={patient.id} className="hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors">
-                    
+                  <tr key={pid} className="hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors">
+
                     {/* 1. Nombre del Paciente */}
                     <td className="p-3.5 whitespace-nowrap">
                       <div className="flex items-center gap-2.5">
@@ -265,57 +288,65 @@ export default function StaffPatientInteractionsTable({
                       <GruposRiesgoBadges patient={patient} maxVisible={2} />
                     </td>
 
-                    {/* 3. Mensajes Enviados (SMS, E-mails, Whatsapps) */}
+                    {/* 4. Mensajes Enviados Reales */}
                     <td className="p-3.5 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {/* WhatsApp */}
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
-                          <MessageSquare className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>{conteo.whatsapp || 0} Whatsapps</span>
+                        {/* SMS */}
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                          <Smartphone className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                          <span>{conteo.sms || 0} SMS</span>
                         </span>
-                        
+
                         {/* E-mail */}
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
                           <Mail className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
                           <span>{conteo.email || 0} E-mails</span>
                         </span>
 
-                        {/* SMS */}
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                          <Smartphone className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                          <span>{conteo.sms || 0} SMS</span>
+                        {/* WhatsApp (gris si canal aún no está disponible) */}
+                        <span
+                          title={waUnavailable ? 'Canal WhatsApp aún no disponible' : 'Mensajes WhatsApp'}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                            waUnavailable
+                              ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700'
+                              : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                          }`}
+                        >
+                          <MessageSquare className={`w-3 h-3 ${waUnavailable ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                          <span>{waUnavailable ? 'WhatsApp N/D' : `${conteo.whatsapp || 0} WhatsApp`}</span>
                         </span>
                       </div>
                     </td>
 
-                    {/* 4. Llamadas Realizadas */}
+                    {/* 5. Llamadas Realizadas */}
                     <td className="p-3.5 text-center whitespace-nowrap">
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold ${
-                        (conteo.call || 0) > 0
+                        realCallCount > 0
                           ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
                           : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
                       }`}>
-                        <Phone className={`w-3.5 h-3.5 ${(conteo.call || 0) > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`} />
-                        <span>{conteo.call || 0} Llamadas</span>
+                        <Phone className={`w-3.5 h-3.5 ${realCallCount > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`} />
+                        <span>{realCallCount} Llamadas</span>
                       </span>
                     </td>
 
-                    {/* 5. Grabaciones de Audio (Llamada del Agente lanzada por la Enfermera) */}
+                    {/* 6. Grabaciones de Audio Reales (gris deshabilitado si no existe grabación real) */}
                     <td className="p-3.5 text-center whitespace-nowrap">
-                      {(conteo.call || 0) > 0 ? (
+                      {realAudioUrl ? (
                         <button
-                          onClick={() => handleToggleAudio(patient)}
+                          type="button"
+                          onClick={() => handleToggleAudio(patient, realAudioUrl)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all shadow-xs ${
                             isPlayingThis
                               ? 'bg-red-600 text-white animate-pulse shadow-md shadow-red-200 dark:shadow-none'
                               : 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow-md'
                           }`}
-                          title="Escuchar audio de la llamada del Agente IA lanzada por esta enfermera"
+                          title="Reproducir grabación real de la llamada del Agente IA"
                         >
                           {isPlayingThis ? (
                             <>
                               <Pause className="w-3.5 h-3.5" />
-                              <span>Pausar Audio</span>
+                              <span>Detener Audio</span>
                             </>
                           ) : (
                             <>
@@ -325,27 +356,49 @@ export default function StaffPatientInteractionsTable({
                           )}
                         </button>
                       ) : (
-                        <span className="text-[10px] text-slate-400 dark:text-slate-400 font-medium px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 inline-flex items-center gap-1">
-                          Sin audios
-                        </span>
+                        <button
+                          type="button"
+                          disabled
+                          title="No existe grabación de audio real registrada para este paciente"
+                          className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-70"
+                        >
+                          Sin grabación
+                        </button>
                       )}
                     </td>
 
-                    {/* 6. Transcripciones */}
+                    {/* 7. Transcripciones Reales (gris deshabilitado si no existe llamada con transcripción real) */}
                     <td className="p-3.5 text-center whitespace-nowrap">
-                      {(conteo.call || 0) > 0 ? (
+                      {hasRealTranscript ? (
                         <button
-                          onClick={() => setSelectedTranscript({ patient, data: transcriptData })}
+                          type="button"
+                          onClick={() =>
+                            setSelectedTranscript({
+                              patient,
+                              data: {
+                                fechaHora: formatColombiaDateTime(realTranscriptSession.created_at),
+                                duracion: formatDurationSeconds(realTranscriptSession.duracion_segundos),
+                                resultado: realTranscriptSession.resultado_llamada || 'Registrada',
+                                resumen: realTranscriptSession.resumen_clinico_ia || 'Llamada registrada en SADI.',
+                                dialogo: realTurns,
+                              },
+                            })
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white border border-transparent dark:border-slate-700 transition-all shadow-xs hover:shadow-md"
-                          title="Ver transcripción detallada de la llamada"
+                          title="Ver transcripción real registrada en Supabase"
                         >
                           <FileText className="w-3.5 h-3.5 text-blue-400" />
                           <span>Ver Transcripción</span>
                         </button>
                       ) : (
-                        <span className="text-[10px] text-slate-400 dark:text-slate-400 font-medium px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled
+                          title="Este paciente aún no tiene transcripción real registrada"
+                          className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-70"
+                        >
                           Sin transcripción
-                        </span>
+                        </button>
                       )}
                     </td>
 
@@ -403,7 +456,7 @@ export default function StaffPatientInteractionsTable({
         </div>
       )}
 
-      {/* REPRODUCTOR FLOTANTE ACTIVO (SI HAY AUDIO EN REPRODUCCIÓN) */}
+      {/* REPRODUCTOR FLOTANTE ACTIVO (SOLO GRABACIÓN REAL) */}
       {isPlayingAudio && activeAudioPatient && (
         <div className="bg-slate-950 text-white p-3.5 rounded-2xl flex items-center justify-between shadow-lg border border-slate-800 animate-in fade-in slide-in-from-bottom duration-200">
           <div className="flex items-center gap-3">
@@ -412,7 +465,7 @@ export default function StaffPatientInteractionsTable({
             </div>
             <div>
               <span className="text-[10px] text-gray-400 font-bold uppercase block">
-                Reproduciendo Audio de Agente IA · GSM Puerto 13
+                Reproduciendo Grabación Real · GSM {OPENVOX_PORT_13.label}
               </span>
               <p className="text-xs font-bold text-gray-100">
                 Llamada con: {activeAudioPatient.nombre} · Coordinada por: {staffName}
@@ -420,29 +473,17 @@ export default function StaffPatientInteractionsTable({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1">
-              <div className="w-1 h-4 bg-emerald-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-              <div className="w-1 h-6 bg-emerald-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-              <div className="w-1 h-3 bg-emerald-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-              <div className="w-1 h-5 bg-emerald-400 animate-bounce" style={{ animationDelay: '450ms' }} />
-            </div>
-
-            <Button
-              size="sm"
-              onClick={() => {
-                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-                setIsPlayingAudio(false);
-              }}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs h-7 px-2.5 rounded-lg"
-            >
-              Detener
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            onClick={stopCurrentAudio}
+            className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs h-7 px-2.5 rounded-lg"
+          >
+            Detener
+          </Button>
         </div>
       )}
 
-      {/* MODAL: VISOR DE TRANSCRIPCIÓN DE LLAMADA */}
+      {/* MODAL: VISOR DE TRANSCRIPCIÓN REAL DE LLAMADA */}
       <Dialog open={!!selectedTranscript} onOpenChange={() => setSelectedTranscript(null)}>
         <DialogContent className="max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -452,11 +493,11 @@ export default function StaffPatientInteractionsTable({
                   <FileText className="w-5 h-5 text-blue-600" />
                 </div>
                 <div>
-                  <DialogTitle className="text-base font-black text-gray-900">
-                    Transcripción Oficial de Llamada Asistencial
+                  <DialogTitle className="text-base font-black text-gray-900 dark:text-white">
+                    Transcripción Real de Llamada Asistencial
                   </DialogTitle>
                   <DialogDescription className="text-xs text-gray-500 dark:text-slate-400">
-                    Llamada del Agente IA lanzada por <strong>{staffName}</strong> para <strong>{selectedTranscript?.patient?.nombre}</strong>
+                    Registro real en Supabase para <strong>{selectedTranscript?.patient?.nombre}</strong>
                   </DialogDescription>
                 </div>
               </div>
@@ -465,8 +506,6 @@ export default function StaffPatientInteractionsTable({
 
           {selectedTranscript && (
             <div className="mt-4 space-y-4 text-xs">
-              
-              {/* Metadatos de la llamada */}
               <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
                 <CursoVidaBadge patient={selectedTranscript.patient} />
                 <GruposRiesgoBadges patient={selectedTranscript.patient} maxVisible={4} />
@@ -487,7 +526,6 @@ export default function StaffPatientInteractionsTable({
                 </div>
               </div>
 
-              {/* Resumen clínico */}
               <div className="bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 p-3 rounded-2xl">
                 <span className="text-[10px] font-black uppercase text-blue-800 dark:text-blue-300 block mb-1">
                   Resumen de la Interacción:
@@ -497,43 +535,45 @@ export default function StaffPatientInteractionsTable({
                 </p>
               </div>
 
-              {/* Diálogo Transcrito */}
-              <div className="space-y-2.5 bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 rounded-2xl max-h-72 overflow-y-auto font-mono text-[11px] border border-transparent dark:border-slate-800">
-                <div className="text-[10px] text-slate-400 font-bold pb-2 border-b border-slate-800 flex items-center justify-between">
-                  <span>LOG AUDITABLE DE DIÁLOGO</span>
-                  <span>CANAL: GSM PUERTO 1</span>
-                </div>
+              {selectedTranscript.data.dialogo.length > 0 && (
+                <div className="space-y-2.5 bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 rounded-2xl max-h-72 overflow-y-auto font-mono text-[11px] border border-transparent dark:border-slate-800">
+                  <div className="text-[10px] text-slate-400 font-bold pb-2 border-b border-slate-800 flex items-center justify-between">
+                    <span>LOG AUDITABLE DE DIÁLOGO REAL</span>
+                    <span>CANAL: GSM {OPENVOX_PORT_13.label.toUpperCase()}</span>
+                  </div>
 
-                {selectedTranscript.data.dialogo.map((d, dIdx) => {
-                  const isAgent = d.emisor.includes('Agente') || d.emisor.includes('SADI');
-                  return (
-                    <div 
-                      key={dIdx} 
-                      className={`p-2 rounded-xl ${
-                        isAgent ? 'bg-slate-800/80 border-l-3 border-blue-500' : 'bg-slate-800/40 border-l-3 border-emerald-500'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-[10px] mb-1">
-                        <span className={`font-bold ${isAgent ? 'text-blue-400' : 'text-emerald-400'}`}>
-                          {d.emisor}
-                        </span>
-                        <span className="text-slate-400">{d.tiempo}</span>
+                  {selectedTranscript.data.dialogo.map((d, dIdx) => {
+                    const isAgent = /agente|sadi|assistant|bot/i.test(d.emisor || '');
+                    return (
+                      <div
+                        key={dIdx}
+                        className={`p-2 rounded-xl ${
+                          isAgent ? 'bg-slate-800/80 border-l-3 border-blue-500' : 'bg-slate-800/40 border-l-3 border-emerald-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] mb-1">
+                          <span className={`font-bold ${isAgent ? 'text-blue-400' : 'text-emerald-400'}`}>
+                            {d.emisor}
+                          </span>
+                          {d.tiempo && <span className="text-slate-400">{d.tiempo}</span>}
+                        </div>
+                        <p className="text-slate-200 leading-relaxed font-sans text-xs">
+                          {d.texto}
+                        </p>
                       </div>
-                      <p className="text-slate-200 leading-relaxed font-sans text-xs">
-                        {d.texto}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
 
-              {/* Acciones del Modal */}
               <div className="flex items-center justify-between pt-2 border-t border-gray-200 dark:border-slate-800">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    const fullText = selectedTranscript.data.dialogo.map(d => `[${d.tiempo}] ${d.emisor}: ${d.texto}`).join('\n');
+                    const fullText = selectedTranscript.data.dialogo.length > 0
+                      ? selectedTranscript.data.dialogo.map(d => `${d.tiempo ? `[${d.tiempo}] ` : ''}${d.emisor}: ${d.texto}`).join('\n')
+                      : selectedTranscript.data.resumen;
                     handleCopyTranscript(fullText);
                   }}
                   className="text-xs font-bold gap-1.5 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
@@ -549,7 +589,6 @@ export default function StaffPatientInteractionsTable({
                   Cerrar
                 </Button>
               </div>
-
             </div>
           )}
         </DialogContent>
@@ -557,4 +596,3 @@ export default function StaffPatientInteractionsTable({
     </div>
   );
 }
-

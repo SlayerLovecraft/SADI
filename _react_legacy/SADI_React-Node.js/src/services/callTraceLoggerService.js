@@ -15,6 +15,8 @@
 //      o por qué falló la llamada.
 // ==============================================================================
 
+import { OPENVOX_PORT_13 } from '@/lib/sadiCore';
+
 const WINDOW_NAME = 'SADI_CALL_TRACE_WINDOW';
 const MAX_HISTORY_TRACES = 10;
 const MAX_EVENTS_PER_TRACE = 250;
@@ -975,9 +977,9 @@ export const callTraceLoggerService = {
   startTrace({
     patientData = {},
     rawPhone = '',
-    gsmPort = 13,
-    callerNumber = '+573106783338',
-    phoneNumberId = '3e836f48-6110-410d-a340-fd625598b324',
+    gsmPort = OPENVOX_PORT_13.port,
+    callerNumber = OPENVOX_PORT_13.callerNumber,
+    phoneNumberId = OPENVOX_PORT_13.vapiPhoneNumberId,
     routeMode = 'vapi_issabel_port13',
     antiVoicemailConfig = null,
     quotaSnapshot = null,

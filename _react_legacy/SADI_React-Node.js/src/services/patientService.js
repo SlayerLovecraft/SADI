@@ -1,4 +1,10 @@
 import { supabase } from '@/lib/supabase'
+import {
+  DEFAULT_HOSPITAL_ID,
+  UUID_REGEX,
+  EMPTY_CHANNEL_COUNTS,
+  getStoredHospitalUuid,
+} from '@/lib/sadiCore'
 import { isSupabaseAuthError, withTimeout, runWithSupabaseAuthRecovery } from '@/lib/utils'
 import { programToSpecialty, pickDoctorIdForPatient } from '@/pages/doctor/doctorUtils'
 import { staffService } from './staffService'
@@ -143,28 +149,15 @@ function mapFrontendToSupabase(patient) {
   };
 }
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_SADI_HOSPITAL_UUID = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
-
 function sanitizeHospitalUuid(rawId) {
   const s = String(rawId || '').trim();
-  if (!s || s === 'hosp-001' || !UUID_REGEX.test(s)) return DEFAULT_SADI_HOSPITAL_UUID;
+  if (!s || s === 'hosp-001' || !UUID_REGEX.test(s)) return DEFAULT_HOSPITAL_ID;
   return s;
 }
 
 // Obtener hospital_id del usuario logueado con fallback seguro al hospital oficial
 function getCurrentHospitalId() {
-  try {
-    const userData = localStorage.getItem('sadi_user');
-    if (userData) {
-      const user = JSON.parse(userData);
-      const targetId = user.hospitalId || user.hospital_id || DEFAULT_SADI_HOSPITAL_UUID;
-      return sanitizeHospitalUuid(targetId);
-    }
-  } catch (error) {
-    console.error('❌ Error obteniendo hospitalId:', error);
-  }
-  return DEFAULT_SADI_HOSPITAL_UUID;
+  return getStoredHospitalUuid();
 }
 
 export const patientService = {
@@ -509,7 +502,7 @@ export const patientService = {
             ciudad: 'Cali / Medellín / Bogotá',
             programa: cv,
             direccion: p.direccion || 'Dirección registrada',
-            hospitalId: hospitalId || 'hosp-001',
+            hospitalId: sanitizeHospitalUuid(hospitalId),
             fechaRegistro: new Date().toISOString(),
             grupo_vida: cv,
             curso_vida: cv,
@@ -519,7 +512,7 @@ export const patientService = {
             dispositivos_caseros: p.dispositivos_caseros || [],
             valores_criticos: { tiene_critico: false, tipo: 'Sin alertas', valor: 'Normal', fecha_hora: 'N/A', estado: 'Estable' },
             historial_medidas: [],
-            conteo_canales: { whatsapp: 2, email: 1, call: 2, sms: 1 }
+            conteo_canales: EMPTY_CHANNEL_COUNTS()
           };
         })
       };

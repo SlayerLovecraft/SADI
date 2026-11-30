@@ -56,7 +56,7 @@ export const DEFAULT_ANTI_VOICEMAIL_CONFIG = {
   earlyMediaPreAnswer: false, // false mientras 190.90.52.5 tenga firewall cerrado al VPS 69.197.142.64; las llamadas salen vía Vapi -> Issabel PBX (Puerto 13) con Vapi AMD activo
   preAnswerRingTimeoutSec: 19,
   sipCancelOn183Voicemail: true,
-  voicemailProvider: 'vapi', // 'vapi' | 'google' | 'openai' (sin Twilio)
+  voicemailProvider: 'vapi', // 'vapi' | 'google' | 'openai' (OpenVox GSM Puerto 13)
   backoffStartAtSeconds: 1.5,
   backoffFrequencySeconds: 2.5, // Vapi exige mínimo 2.5s
   backoffMaxRetries: 3,

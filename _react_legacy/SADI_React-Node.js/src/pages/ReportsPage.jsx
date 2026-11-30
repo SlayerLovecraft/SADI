@@ -32,6 +32,7 @@ import { motion } from 'framer-motion';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_HOSPITAL_ID, sanitizeUuid } from '@/lib/sadiCore';
 import { 
   PROGRAMAS_3280, 
   GRUPOS_RIESGO_PRIORIZADOS 
@@ -83,7 +84,7 @@ const ReportsPage = () => {
   const resolvedHospitalId = useMemo(() => {
     if (!user || user.role === 'super_admin') return null;
     const rawId = user.hospitalId || user.hospital_id || user.Hospital_ID;
-    return !rawId || rawId === 'hosp-001' ? 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8' : rawId;
+    return sanitizeUuid(rawId) || DEFAULT_HOSPITAL_ID;
   }, [user]);
 
   // Cargar datos consolidados reales desde Supabase

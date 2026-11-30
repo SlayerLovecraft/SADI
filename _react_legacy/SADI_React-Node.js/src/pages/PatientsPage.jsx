@@ -277,15 +277,16 @@ const PatientsPage = () => {
         console.log('✅ Paciente creado exitosamente:', data);
         
         toast({
-          title: "✅ Paciente creado",
+          title: "✅ Paciente registrado",
           description: (
             <div className="space-y-2">
-              <p>Se ha enviado un email de verificación a <strong>{newPatient.email}</strong></p>
-              <p className="text-xs bg-yellow-50 p-2 rounded border border-yellow-200">
-                📧 Contraseña temporal: <strong>{data.temporary_password}</strong>
+              <p>
+                {data.sms?.sent
+                  ? <>Paciente creado y SMS de bienvenida enviado a <strong>{data.sms.to}</strong> (Puerto {data.sms.winningPort || 13}).</>
+                  : <>Paciente registrado en SADI para <strong>{newPatient.email}</strong>.</>}
               </p>
-              <p className="text-xs text-gray-600">
-                El paciente debe verificar su email antes de poder iniciar sesión.
+              <p className="text-xs bg-yellow-50 p-2 rounded border border-yellow-200">
+                🔑 Contraseña temporal generada: <strong>{data.temporary_password}</strong>
               </p>
             </div>
           ),
@@ -677,7 +678,7 @@ const PatientsPage = () => {
                 <DialogHeader>
                   <DialogTitle>Agregar Nuevo Paciente</DialogTitle>
                   <p className="text-sm text-gray-500 dark:text-slate-400 mt-2">
-                    Se enviará un email de verificación al paciente
+                    Registra el paciente en el censo clínico de SADI (se generará una contraseña temporal y SMS de bienvenida si tiene teléfono).
                   </p>
                 </DialogHeader>
                 <form onSubmit={handleAddPatient} className="space-y-4">
@@ -716,7 +717,7 @@ const PatientsPage = () => {
                       className={modalInputClass}
                       required
                     />
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Esta será la contraseña temporal</p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Documento único de identificación del paciente</p>
                   </div>
 
                   <div>
@@ -733,7 +734,7 @@ const PatientsPage = () => {
                         required
                       />
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Se enviará verificación a este correo</p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Correo de contacto para notificaciones y campañas</p>
                   </div>
 
                   <div>
@@ -799,8 +800,7 @@ const PatientsPage = () => {
 
                   <div className="bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 rounded-lg p-3">
                     <p className="text-xs text-blue-800 dark:text-blue-200">
-                      ℹ️ <strong>Importante:</strong> Se enviará un correo de verificación al paciente. 
-                      Debe confirmar su email antes de poder iniciar sesión.
+                      ℹ️ <strong>Registro automático:</strong> Al guardar, SADI genera una contraseña temporal segura y envía las credenciales por SMS (OpenVox) al teléfono registrado.
                     </p>
                   </div>
 
@@ -808,10 +808,10 @@ const PatientsPage = () => {
                     {creatingPatient ? (
                       <span className="flex items-center gap-2">
                         <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                        Creando y enviando email...
+                        Registrando paciente...
                       </span>
                     ) : (
-                      'Crear Paciente y Enviar Email'
+                      'Registrar Paciente'
                     )}
                   </Button>
                 </form>

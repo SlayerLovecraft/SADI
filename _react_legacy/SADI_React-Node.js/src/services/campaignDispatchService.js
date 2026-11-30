@@ -17,10 +17,19 @@ import { supabase } from '@/lib/supabase';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import { vapiIntegrationService } from '@/services/vapiIntegrationService';
 import { campaignTraceabilityService } from '@/services/campaignTraceabilityService';
+import {
+  DEFAULT_HOSPITAL_ID,
+  UUID_REGEX,
+  STORAGE_KEYS,
+  getColombiaTodayIso,
+  getStoredHospitalUuid,
+  readLocalCampaigns,
+  writeLocalCampaigns,
+} from '@/lib/sadiCore';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_HOSPITAL_ID = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
-const DISPATCH_LEDGER_KEY = 'sadi_campaign_auto_dispatch_ledger_v2';
+export { getColombiaTodayIso };
+
+const DISPATCH_LEDGER_KEY = STORAGE_KEYS.DISPATCH_LEDGER;
 
 // Bloqueo en memoria contra lanzamientos concurrentes duplicados
 const inFlightDispatches = new Map();
@@ -31,22 +40,6 @@ export function isLocalCampaignAutoLaunchAllowed() {
   if (typeof window === 'undefined') return false;
   const host = String(window.location?.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-}
-
-export function getColombiaTodayIso(now = new Date()) {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Bogota',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(now);
-    const y = parts.find((p) => p.type === 'year')?.value;
-    const m = parts.find((p) => p.type === 'month')?.value;
-    const d = parts.find((p) => p.type === 'day')?.value;
-    if (y && m && d) return `${y}-${m}-${d}`;
-  } catch { /* fallback */ }
-  return now.toISOString().slice(0, 10);
 }
 
 export function getCampaignDatesList(campaign) {
@@ -96,16 +89,6 @@ export function extractCampaignChannels(campaign) {
   }
   // WhatsApp se omite deliberadamente en esta etapa
   return { sms: hasSms, email: hasEmail, call: hasCall };
-}
-
-function getStoredHospitalUuid(overrideId = null) {
-  if (overrideId && UUID_REGEX.test(String(overrideId))) return String(overrideId);
-  try {
-    const u = JSON.parse(localStorage.getItem('sadi_user') || '{}');
-    const cand = String(u?.hospitalId || u?.hospital_id || '').trim();
-    if (UUID_REGEX.test(cand)) return cand;
-  } catch { /* ignore */ }
-  return DEFAULT_HOSPITAL_ID;
 }
 
 function readLedger() {
@@ -339,9 +322,8 @@ function buildCampaignCallContext(campaign, todayIso, channels) {
 
 function persistLocalCampaignDispatchUpdate(campaignId, todayIso, report) {
   try {
-    const raw = localStorage.getItem('sadi_campaigns_v2');
-    const list = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return;
+    const list = readLocalCampaigns();
+    if (!Array.isArray(list) || list.length === 0) return;
     let changed = false;
     const prevCamp = list.find((c) => c.id === campaignId);
     const prevDateEntry = prevCamp?.auto_dispatched_dates?.[todayIso] || {};
@@ -387,8 +369,7 @@ function persistLocalCampaignDispatchUpdate(campaignId, todayIso, report) {
     });
 
     if (changed) {
-      localStorage.setItem('sadi_campaigns_v2', JSON.stringify(updated));
-      window.dispatchEvent(new Event('sadi:campaigns-updated'));
+      writeLocalCampaigns(updated);
     }
   } catch { /* ignore */ }
 }

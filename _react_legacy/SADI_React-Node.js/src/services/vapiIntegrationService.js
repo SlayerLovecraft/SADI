@@ -15,20 +15,14 @@ import {
 import {
   buildVapiVoicemailDetectionConfig,
   DEFAULT_ANTI_VOICEMAIL_CONFIG,
-  isVoicemailOutcome,
 } from './antiVoicemailConfig';
+import { OPENVOX_PORT_13, STORAGE_KEYS } from '@/lib/sadiCore';
 
-export const OPENVOX_INDIVIDUAL_PORT_CONFIG = {
-  port: 13,
-  label: 'Puerto 13',
-  callerNumber: '+573106783338',
-  vapiPhoneNumberId: '3e836f48-6110-410d-a340-fd625598b324',
-  trunkName: 'Issabel PBX - NetGroup OpenVox',
-};
+export const OPENVOX_INDIVIDUAL_PORT_CONFIG = OPENVOX_PORT_13;
 
 function readStoredAntiVoicemailConfig() {
   try {
-    const raw = localStorage.getItem('sadi_ivr_config');
+    const raw = localStorage.getItem(STORAGE_KEYS.IVR_CONFIG);
     return raw ? { ...DEFAULT_ANTI_VOICEMAIL_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_ANTI_VOICEMAIL_CONFIG };
   } catch {
     return { ...DEFAULT_ANTI_VOICEMAIL_CONFIG };
@@ -344,80 +338,6 @@ ${atencionesSummary}
         early_media_pre_answer: antiVoicemailCfg.earlyMediaPreAnswer ? 'true' : 'false'
       }
     };
-  },
-
-  /**
-   * Simulador del Webhook de Vapi y Detector SIP 183 Pre-Answer
-   * Permite probar localmente respuestas de herramientas y cortes anti-buzón sin costo.
-   */
-  async simulateVapiWebhookCall(toolName, args, patientId) {
-    const context = await this.buildPatientVapiContext(patientId);
-
-    if (toolName === 'getPatientClinicalContext') {
-      return {
-        status: 'success',
-        data: {
-          paciente: context.patient.nombre,
-          documento: context.patient.documento,
-          ultimos_signos: context.latestMeas,
-          alerta_activa: context.activeAlert ? context.activeAlert.titulo : 'Ninguna alerta crítica',
-          atenciones_pendientes: context.atencionesSummary
-        }
-      };
-    }
-
-    if (toolName === 'reportPatientSymptom') {
-      return {
-        status: 'success',
-        action_taken: 'Alerta de triaje registrada en SADI',
-        mensaje: `Síntoma "${args.sintoma}" (${args.severidad}) guardado en el expediente de ${context.patient.nombre}. Se notificó a enfermería y al ${context.patient.doctor_nombre}.`
-      };
-    }
-
-    if (toolName === 'schedule3280Appointment') {
-      return {
-        status: 'success',
-        action_taken: 'Cita programada en agenda',
-        mensaje: `Cita para "${args.programa_nombre}" reservada para ${context.patient.nombre} en jornada ${args.jornada || 'mañana'}. Se envió confirmación por WhatsApp.`
-      };
-    }
-
-    if (toolName === 'simulatePreAnswerSip183Cancel') {
-      const samplePhrase = args?.transcript || 'Claro te informa: su llamada está siendo transferida al correo de voz';
-      const verdict = isVoicemailOutcome({
-        endedReason: 'sip-183-voicemail-cancel',
-        transcript: samplePhrase
-      });
-      return {
-        status: 'cancelled_before_200_ok',
-        phase: 'pre_answer_sip_183',
-        sipCode: 183,
-        carrierBilled: false,
-        facturableIps: false,
-        costoCop: 0,
-        detectedVoicemail: verdict.isVoicemail,
-        reason: verdict.reason,
-        nextAction: 'Reasignado a siguiente tanda del día ($0 COP)'
-      };
-    }
-
-    if (toolName === 'simulateVapiVoicemailReport') {
-      const endedReason = args?.endedReason || 'voicemail-reached';
-      const transcript = args?.transcript || 'Deje su mensaje después del tono.';
-      const verdict = isVoicemailOutcome({ endedReason, transcript });
-      return {
-        status: verdict.isVoicemail ? 'buzon_cortado' : 'completada',
-        capaDeteccion: 'vapi_amd_post_answer',
-        voicemailDetected: verdict.isVoicemail,
-        reason: verdict.reason,
-        duracionFacturadaSeg: verdict.isVoicemail ? 0 : 75,
-        facturableIps: !verdict.isVoicemail,
-        costoCop: verdict.isVoicemail ? 0 : 900,
-        nextAction: verdict.isVoicemail ? 'Corte silencioso inmediato + reintento en siguiente tanda' : 'Atención facturable CUPS 890201'
-      };
-    }
-
-    return { status: 'unknown_tool', tool: toolName };
   },
 
   /**

@@ -33,9 +33,15 @@ import {
 } from '@/components/ui/alert-dialog';
 import { campaignService } from '@/services/campaignService';
 import { campaignDispatchService } from '@/services/campaignDispatchService';
-import { templateService } from '@/services/templateService';
 import { segmentService } from '@/services/segmentService';
 import { supabase } from '@/lib/supabase';
+import {
+  DEFAULT_HOSPITAL_ID,
+  getStoredHospitalUuid,
+  readLocalCampaigns,
+  writeLocalCampaigns,
+  computeRealCampaignProgress,
+} from '@/lib/sadiCore';
 import {
   ivrScheduleService,
   IVR_TIME_SLOTS,
@@ -144,7 +150,6 @@ const CampaignsPage = () => {
   const [selectedSlotId, setSelectedSlotId] = useState('t1');
   const [batchSearchTerm, setBatchSearchTerm] = useState('');
   const [batchFilterStatus, setBatchFilterStatus] = useState('todos');
-  const [isSimulating, setIsSimulating] = useState(false);
   const [config, setConfig] = useState(ivrScheduleService.getConfig());
   const dailyQuota = useDailyCallQuota(user?.hospitalId || user?.hospital_id || null);
 
@@ -163,17 +168,15 @@ const CampaignsPage = () => {
   // Sincronizar tarjetas en vivo cuando el auto-lanzador local actualiza estados o despachos
   useEffect(() => {
     const syncLocal = () => {
-      try {
-        const refreshedLocal = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        if (!Array.isArray(refreshedLocal)) return;
-        setCampaigns((prev) => {
-          const byId = new Map(refreshedLocal.map((c) => [c.id, c]));
-          const updatedPrev = prev.map((c) => byId.get(c.id) || c);
-          const existingIds = new Set(updatedPrev.map((c) => c.id));
-          const added = refreshedLocal.filter((c) => !existingIds.has(c.id));
-          return [...added, ...updatedPrev];
-        });
-      } catch { /* ignore */ }
+      const refreshedLocal = readLocalCampaigns();
+      if (!refreshedLocal.length) return;
+      setCampaigns((prev) => {
+        const byId = new Map(refreshedLocal.map((c) => [c.id, c]));
+        const updatedPrev = prev.map((c) => byId.get(c.id) || c);
+        const existingIds = new Set(updatedPrev.map((c) => c.id));
+        const added = refreshedLocal.filter((c) => !existingIds.has(c.id));
+        return [...added, ...updatedPrev];
+      });
     };
     window.addEventListener('sadi:campaigns-updated', syncLocal);
     return () => window.removeEventListener('sadi:campaigns-updated', syncLocal);
@@ -183,27 +186,14 @@ const CampaignsPage = () => {
     try {
       setLoading(true);
 
-      let hId = null;
-      const storedUser = localStorage.getItem('sadi_user');
+      let hId = getStoredHospitalUuid();
 
-      if (storedUser) {
-        try {
-          const user = JSON.parse(storedUser);
-          hId = user.hospital_id || user.hospitalId || user.Hospital_ID;
-        } catch (e) {
-          console.error('Error parseando usuario:', e);
+      if (hId === DEFAULT_HOSPITAL_ID) {
+        const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+        if (!userError && authUser) {
+          const authHosp = authUser.user_metadata?.hospital_id || authUser.app_metadata?.hospital_id;
+          if (authHosp) hId = getStoredHospitalUuid(authHosp);
         }
-      }
-
-      if (!hId) {
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
-        if (!userError && user) {
-          hId = user.user_metadata?.hospital_id || user.app_metadata?.hospital_id;
-        }
-      }
-
-      if (!hId) {
-        hId = 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
       }
 
       setHospitalId(hId);
@@ -248,21 +238,14 @@ const CampaignsPage = () => {
         combined = [...result.data];
       }
 
-      // 2. LocalStorage sadi_campaigns_v2
-      try {
-        const localData = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        if (Array.isArray(localData)) {
-          // Unir evitando duplicados de ID
-          const existingIds = new Set(combined.map(c => c.id));
-          localData.forEach(item => {
-            if (!existingIds.has(item.id)) {
-              combined.push(item);
-            }
-          });
+      // 2. Campañas locales unificadas (SSOT sadiCore)
+      const localData = readLocalCampaigns();
+      const existingIds = new Set(combined.map(c => c.id));
+      localData.forEach(item => {
+        if (!existingIds.has(item.id)) {
+          combined.push(item);
         }
-      } catch (err) {
-        console.error('Error leyendo sadi_campaigns_v2:', err);
-      }
+      });
 
       setCampaigns(combined);
 
@@ -279,15 +262,13 @@ const CampaignsPage = () => {
               variant: rep.success ? 'default' : 'destructive',
             });
           }
-          try {
-            const refreshedLocal = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-            if (Array.isArray(refreshedLocal)) {
-              setCampaigns((prev) => {
-                const byId = new Map(refreshedLocal.map((c) => [c.id, c]));
-                return prev.map((c) => byId.get(c.id) || c);
-              });
-            }
-          } catch { /* ignore */ }
+          const refreshedLocal = readLocalCampaigns();
+          if (refreshedLocal.length > 0) {
+            setCampaigns((prev) => {
+              const byId = new Map(refreshedLocal.map((c) => [c.id, c]));
+              return prev.map((c) => byId.get(c.id) || c);
+            });
+          }
         }).catch(() => {});
       }
     } catch (error) {
@@ -470,19 +451,14 @@ const CampaignsPage = () => {
       };
       const updatedCampaign = { ...selectedCampaign, ...updatedFields };
 
-      try {
-        const localData = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        const idx = localData.findIndex((c) => c.id === selectedCampaign.id);
-        if (idx >= 0) {
-          localData[idx] = updatedCampaign;
-        } else {
-          localData.unshift(updatedCampaign);
-        }
-        localStorage.setItem('sadi_campaigns_v2', JSON.stringify(localData));
-        window.dispatchEvent(new Event('sadi:campaigns-updated'));
-      } catch (e) {
-        console.warn('No se pudo persistir mensaje en localStorage:', e);
+      const localData = readLocalCampaigns();
+      const idx = localData.findIndex((c) => c.id === selectedCampaign.id);
+      if (idx >= 0) {
+        localData[idx] = updatedCampaign;
+      } else {
+        localData.unshift(updatedCampaign);
       }
+      writeLocalCampaigns(localData);
 
       setCampaigns((prev) => prev.map((c) => (c.id === selectedCampaign.id ? updatedCampaign : c)));
       setShowMessageModal(false);
@@ -567,14 +543,9 @@ const CampaignsPage = () => {
         fallidos: 0,
       };
 
-      try {
-        const localData = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        localData.unshift(newCampaign);
-        localStorage.setItem('sadi_campaigns_v2', JSON.stringify(localData));
-        window.dispatchEvent(new Event('sadi:campaigns-updated'));
-      } catch (e) {
-        console.error('Error guardando nueva campaña:', e);
-      }
+      const localData = readLocalCampaigns();
+      localData.unshift(newCampaign);
+      writeLocalCampaigns(localData);
 
       setShowCreateCampaignModal(false);
       setNewCampName('');
@@ -662,15 +633,10 @@ const CampaignsPage = () => {
         fecha_relanzamiento: new Date().toISOString()
       };
 
-      // Guardar en localStorage sadi_campaigns_v2
-      try {
-        const localData = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-        localData.unshift(relanchedCampaign);
-        localStorage.setItem('sadi_campaigns_v2', JSON.stringify(localData));
-        window.dispatchEvent(new Event('sadi:campaigns-updated'));
-      } catch (e) {
-        console.error('Error guardando relanzamiento en localStorage:', e);
-      }
+      // Guardar en almacenamiento unificado de campañas (SSOT sadiCore)
+      const localData = readLocalCampaigns();
+      localData.unshift(relanchedCampaign);
+      writeLocalCampaigns(localData);
 
       // Si el relanzamiento arranca HOY en modo Pruebas en Local, disparar Llamada IA + SMS + Correo automáticamente
       if (
@@ -731,13 +697,8 @@ const CampaignsPage = () => {
     try {
       setSubmitting(true);
       if (selectedCampaign.id.startsWith('camp_')) {
-        // Eliminar de localStorage
-        try {
-          const localData = JSON.parse(localStorage.getItem('sadi_campaigns_v2') || '[]');
-          const filtered = localData.filter(c => c.id !== selectedCampaign.id);
-          localStorage.setItem('sadi_campaigns_v2', JSON.stringify(filtered));
-          window.dispatchEvent(new Event('sadi:campaigns-updated'));
-        } catch (e) { }
+        const filtered = readLocalCampaigns().filter(c => c.id !== selectedCampaign.id);
+        writeLocalCampaigns(filtered);
       } else {
         await campaignService.delete(selectedCampaign.id);
       }
@@ -818,40 +779,6 @@ const CampaignsPage = () => {
       });
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  // Tandas & Simulación
-  const handleSimulateBatch = async (slotId) => {
-    if (doctorAccess.restricted && doctorAccess.keys.length === 0) {
-      toast({
-        title: "Sin Asignación de Cursos de Vida",
-        description: "No tienes Cursos de Vida asignados para ejecutar tandas.",
-        variant: "destructive"
-      });
-      return;
-    }
-    setIsSimulating(true);
-    try {
-      const predicate = doctorAccess.restricted
-        ? (item) => isPatientAssignedToDoctor(item, user)
-        : null;
-      const res = await ivrScheduleService.simulateBatchExecution(slotId, predicate);
-      setScheduleData(res.schedule);
-      const slot = IVR_TIME_SLOTS.find(s => s.id === slotId);
-
-      toast({
-        title: `⚡ Tanda ${slot?.hora} ejecutada`,
-        description: `Procesados: ${res.stats.processed} | Reasignados a próx. tanda: ${res.stats.reassigned} | Derivados a gestión humana: ${res.stats.sentToHuman}`
-      });
-    } catch (e) {
-      toast({
-        title: "Error en simulación",
-        description: e.message,
-        variant: "destructive"
-      });
-    } finally {
-      setIsSimulating(false);
     }
   };
 
@@ -1438,21 +1365,26 @@ const CampaignsPage = () => {
                           </div>
                         </div>
 
-                        {/* Progreso */}
-                        <div className="mt-4 pt-3 border-t border-gray-100 dark:border-slate-800">
-                          <div className="flex justify-between text-[11px] text-gray-500 dark:text-slate-400 mb-1">
-                            <span>Progreso de Emisión en Tandas</span>
-                            <span className="font-bold text-gray-700 dark:text-slate-200">
-                              {effectiveEstado === 'Completada' ? '100%' : effectiveEstado === 'Activa' ? '45%' : '0%'}
-                            </span>
-                          </div>
-                          <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-2">
-                            <div
-                              className={`h-2 rounded-full transition-all ${isGrupoRiesgo ? 'bg-purple-600' : 'bg-blue-600'}`}
-                              style={{ width: effectiveEstado === 'Completada' ? '100%' : effectiveEstado === 'Activa' ? '45%' : '5%' }}
-                            />
-                          </div>
-                        </div>
+                        {/* Progreso real calculado desde envíos efectivos (0% si no se ha emitido) */}
+                        {(() => {
+                          const realPct = effectiveEstado === 'Completada' ? 100 : computeRealCampaignProgress(campaign);
+                          return (
+                            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-slate-800">
+                              <div className="flex justify-between text-[11px] text-gray-500 dark:text-slate-400 mb-1">
+                                <span>Progreso Real de Emisión</span>
+                                <span className="font-bold text-gray-700 dark:text-slate-200">
+                                  {realPct}%
+                                </span>
+                              </div>
+                              <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-2">
+                                <div
+                                  className={`h-2 rounded-full transition-all ${isGrupoRiesgo ? 'bg-purple-600' : 'bg-blue-600'}`}
+                                  style={{ width: `${realPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* ACCIONES: RELANZAR, EDITAR MENSAJE Y EMITIR */}
@@ -1822,7 +1754,7 @@ const CampaignsPage = () => {
                   <div className="flex justify-between border-b border-slate-200 dark:border-slate-700 pb-1.5">
                     <span className="text-slate-500 dark:text-slate-400">Canales Autorizados:</span>
                     <strong className="text-slate-800 dark:text-slate-100">
-                      {selectedCampaign?.canal || 'Llamada IA Vapi (Puerto 13), WhatsApp'}
+                      {selectedCampaign?.canal || 'Llamada IA (Puerto 13), SMS, Correo E-mail'}
                     </strong>
                   </div>
                   {selectedCampaign?.directriz_ia && (

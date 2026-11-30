@@ -3,6 +3,7 @@
 // ============================================
 
 import { supabase } from '../lib/supabase.js'
+import { DEFAULT_HOSPITAL_ID } from '../lib/sadiCore.js'
 import { runWithSupabaseAuthRecovery } from '../lib/utils.js'
 import { normalizeCursosArray } from './cursoVidaConfig.js'
 import { SEED_DOCTORS_3280 } from './telemonitoringService.js'
@@ -326,7 +327,7 @@ export const authService = {
               puede_enviar_mensajes: Boolean(staffDoc?.puede_enviar_mensajes),
               puede_crear_campanas: Boolean(staffDoc?.puede_crear_campanas),
               puede_editar_pacientes: Boolean(staffDoc?.puede_editar_pacientes),
-              hospitalId: row.hospital_id || staffDoc?.hospital_id || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8',
+              hospitalId: row.hospital_id || staffDoc?.hospital_id || DEFAULT_HOSPITAL_ID,
               hospital_name: row.hospital_name || 'EPS SADI Salud (Santiago de Cali)'
             }
           };
@@ -388,7 +389,7 @@ export const authService = {
               puede_enviar_mensajes: Boolean(doctor.puede_enviar_mensajes),
               puede_crear_campanas: Boolean(doctor.puede_crear_campanas),
               puede_editar_pacientes: Boolean(doctor.puede_editar_pacientes),
-              hospitalId: doctor.hospital_id || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8',
+              hospitalId: doctor.hospital_id || DEFAULT_HOSPITAL_ID,
               hospital_name: hospitalName
             }
           };

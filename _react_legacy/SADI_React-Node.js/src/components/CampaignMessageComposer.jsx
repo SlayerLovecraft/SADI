@@ -1,5 +1,6 @@
 import React from 'react';
 import { PhoneCall, Send, Mail, MessageSquare, Sparkles } from 'lucide-react';
+import { CHANNEL_AVAILABILITY } from '@/lib/sadiCore';
 
 const VARIABLE_CHIPS = [
   { token: '{nombre}', label: 'Primer nombre' },
@@ -75,6 +76,17 @@ export default function CampaignMessageComposer({
             <Mail className="w-3.5 h-3.5" />
             Correo E-mail: {channels.email ? 'ACTIVO' : 'INACTIVO'}
           </button>
+          {!CHANNEL_AVAILABILITY.whatsapp && (
+            <button
+              type="button"
+              disabled
+              title="Canal WhatsApp aún no disponible en esta versión"
+              className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-65"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              WhatsApp: NO DISPONIBLE
+            </button>
+          )}
         </div>
       )}
 

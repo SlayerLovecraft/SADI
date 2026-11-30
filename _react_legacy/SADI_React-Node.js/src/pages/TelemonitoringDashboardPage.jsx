@@ -6,11 +6,12 @@ import {
   Search, Filter, Plus, Eye, RefreshCw, Volume2, VolumeX, Stethoscope, Clock, CheckCircle2 
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useToast } from '@/components/ui/use-toast';
 import { telemonitoringService, SEED_PATIENTS_3280 } from '@/services/telemonitoringService';
+import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { patientService } from '@/services/patientService';
 import { staffService } from '@/services/staffService';
 import { supabase } from '@/lib/supabase';
-import { HomeDeviceSimulatorModal } from '@/components/telemonitoring/HomeDeviceSimulatorModal';
 import { Patient360Modal } from '@/components/telemonitoring/Patient360Modal';
 import { AIEvidenceModal } from '@/components/telemonitoring/AIEvidenceModal';
 import { NursingInterventionModal } from '@/components/telemonitoring/NursingInterventionModal';
@@ -21,6 +22,7 @@ import { isPatientAssignedToDoctor } from './doctor/doctorUtils';
 
 const TelemonitoringDashboardPage = () => {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [alerts, setAlerts] = useState([]);
   const [patients, setPatients] = useState([]);
   const [alertPatientsMap, setAlertPatientsMap] = useState({});
@@ -31,7 +33,6 @@ const TelemonitoringDashboardPage = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
   // Modales
-  const [showSimulator, setShowSimulator] = useState(false);
   const [selectedPatient360, setSelectedPatient360] = useState(null);
   const [selectedEvidence, setSelectedEvidence] = useState(null);
   const [selectedAlertToIntervene, setSelectedAlertToIntervene] = useState(null);
@@ -125,14 +126,17 @@ const TelemonitoringDashboardPage = () => {
     }
   };
 
-  const handleOpenEvidence = async (alert) => {
+  const handleOpenEvidence = async (alertItem) => {
     try {
-      const evidences = await telemonitoringService.getAIEvidences(alert.patient_id);
-      const match = evidences.find(e => e.id === alert.ia_contact_id || e.alert_id === alert.id) || evidences[0];
+      const evidences = await telemonitoringService.getAIEvidences(alertItem.patient_id);
+      const match = evidences.find(e => e.id === alertItem.ia_contact_id || e.alert_id === alertItem.id) || evidences[0];
       if (match) {
         setSelectedEvidence(match);
       } else {
-        alert('No se encontró archivo de audio para esta alerta aún.');
+        toast({
+          title: 'Sin evidencia registrada aún',
+          description: 'No se encontró registro de llamada o grabación real para esta alerta.',
+        });
       }
     } catch (e) {
       console.error(e);
@@ -181,11 +185,13 @@ const TelemonitoringDashboardPage = () => {
 
           <div className="flex items-center gap-3">
             <Button
-              onClick={() => setShowSimulator(true)}
-              className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/20 flex items-center gap-2"
+              type="button"
+              disabled
+              title="La integración directa con equipos IoT caseros físicos aún no está habilitada"
+              className="bg-slate-200 text-slate-500 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-not-allowed opacity-70"
             >
-              <Plus className="h-4 w-4" />
-              Simular Equipo Casero (Probar Umbral)
+              <Activity className="h-4 w-4" />
+              Equipos IoT Caseros (No disponible aún)
             </Button>
             <Button
               variant="outline"
@@ -475,7 +481,9 @@ const TelemonitoringDashboardPage = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {patients.map(p => (
+            {patients.map(p => {
+              const hasDevices = Array.isArray(p.dispositivos_caseros) && p.dispositivos_caseros.length > 0;
+              return (
               <div 
                 key={p.patient_id || p.id} 
                 onClick={() => setSelectedPatient360(p)}
@@ -485,45 +493,74 @@ const TelemonitoringDashboardPage = () => {
                   <div className="h-10 w-10 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-sm">
                     {p.nombre ? p.nombre.split(' ').map(n => n[0]).slice(0, 2).join('') : 'P'}
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    🟢 En Línea
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    hasDevices ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {hasDevices ? 'Vinculado' : 'Sin equipo IoT'}
                   </span>
                 </div>
 
                 <div className="font-bold text-gray-900 text-sm mt-3 truncate">{p.nombre}</div>
                 <div className="text-xs text-gray-500 mt-0.5">
-                  {p.es_gestante ? `🤰 Gestante Sem ${p.semana_gestacional}` : p.es_diabetico ? '🩺 Diabético' : '👤 Adulto'}
+                  {p.es_gestante ? `Gestante Sem ${p.semana_gestacional}` : p.es_diabetico ? 'Diabético' : 'Seguimiento 3280'}
                 </div>
 
                 <div className="mt-3 pt-3 border-t border-gray-200/80 text-[11px] text-gray-600 flex items-center justify-between">
                   <span>Equipos:</span>
-                  <span className="font-semibold text-indigo-600 truncate max-w-[130px]">
-                    {(p.dispositivos_caseros || ['Tensiómetro'])[0]}
+                  <span className={`font-semibold truncate max-w-[130px] ${hasDevices ? 'text-indigo-600' : 'text-slate-400'}`}>
+                    {hasDevices ? p.dispositivos_caseros[0] : 'Sin equipo asignado'}
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
       </div>
 
       {/* Modales */}
-      {showSimulator && (
-        <HomeDeviceSimulatorModal
-          onClose={() => setShowSimulator(false)}
-          onMeasurementSaved={() => {
-            loadData(false);
-          }}
-        />
-      )}
-
       {selectedPatient360 && (
         <Patient360Modal
           patient={selectedPatient360}
           onClose={() => setSelectedPatient360(null)}
-          onTriggerAICall={(p) => {
-            alert(`Llamada del Agente IA programada para ${p.nombre}. Se generará el audio y la transcripción.`);
+          onTriggerAICall={async (p) => {
+            if (!p?.telefono) {
+              toast({
+                title: 'Teléfono no registrado',
+                description: `${p?.nombre || 'El paciente'} no tiene número telefónico registrado.`,
+                variant: 'destructive',
+              });
+              return;
+            }
+            toast({
+              title: '📞 Iniciando llamada real (Puerto 13)',
+              description: `Conectando con ${p.nombre} (${p.telefono}) vía Vapi Puerto 13...`,
+            });
+            await liveCallLifecycleService.executeLiveCall({
+              callKey: p.patient_id || p.id,
+              patient: {
+                id: p.patient_id || p.id,
+                nombre: p.nombre,
+                telefono: p.telefono,
+                documento: p.documento || p.cc || '',
+                curso_vida: p.curso_vida || p.grupo_vida || '',
+                hospital_id: user?.hospitalId || user?.hospital_id || null,
+              },
+              motivo: 'Seguimiento Clínico Telemonitoreo Res. 3280',
+              source: 'Telemonitoreo 360',
+              onSuccess: () => {
+                toast({ title: '✅ Llamada efectiva completada', description: `Contacto real registrado para ${p.nombre}.` });
+                loadData(false);
+              },
+              onFailure: (res) => {
+                toast({
+                  title: 'Llamada no contestada',
+                  description: res?.message || `No se logró contacto con ${p.nombre}.`,
+                  variant: 'destructive',
+                });
+              },
+            });
           }}
         />
       )}

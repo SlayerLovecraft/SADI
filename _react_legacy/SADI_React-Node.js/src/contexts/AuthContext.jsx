@@ -5,6 +5,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { useToast } from '@/components/ui/use-toast';
 import { authService } from '@/services/authService';
 import { supabase } from '@/lib/supabase';
+import { STORAGE_KEYS } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from '@/services/cursoVidaConfig';
 
@@ -26,7 +27,7 @@ export const AuthProvider = ({ children }) => {
       try {
         console.log('🔔 Auth cambió:', event, session ? 'Con sesión' : 'Sin sesión');
         
-        const storedUser = localStorage.getItem('sadi_user');
+        const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
         if (storedUser) {
           try {
             const parsedUser = JSON.parse(storedUser);
@@ -216,7 +217,7 @@ export const AuthProvider = ({ children }) => {
         hospitalId: staffDoc.hospital_id || doctorUser.hospitalId,
       };
 
-      localStorage.setItem('sadi_user', JSON.stringify(synced));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(synced));
       return synced;
     } catch {
       return doctorUser;
@@ -256,7 +257,7 @@ export const AuthProvider = ({ children }) => {
     try {
       console.log('🔐 Inicializando autenticación...');
       
-      const storedUser = localStorage.getItem('sadi_user');
+      const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
       if (storedUser) {
         try {
           const parsedUser = JSON.parse(storedUser);
@@ -277,7 +278,7 @@ export const AuthProvider = ({ children }) => {
           }
         } catch (e) {
           console.log('⚠️ Error parseando usuario de localStorage');
-          localStorage.removeItem('sadi_user');
+          localStorage.removeItem(STORAGE_KEYS.USER);
         }
       }
 
@@ -293,7 +294,7 @@ export const AuthProvider = ({ children }) => {
 
       if (!session) {
         console.log('ℹ️ No hay sesión activa de Supabase');
-        localStorage.removeItem('sadi_user');
+        localStorage.removeItem(STORAGE_KEYS.USER);
         localStorage.removeItem('authToken');
         setUser(null);
         setLoading(false);
@@ -312,7 +313,7 @@ export const AuthProvider = ({ children }) => {
 
   const handleSignOut = () => {
     setUser(null);
-    localStorage.removeItem('sadi_user');
+    localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem('authToken');
     setLoading(false);
   };
@@ -384,7 +385,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setUser(userData);
-      localStorage.setItem('sadi_user', JSON.stringify(userData));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userData));
     } catch (error) {
       console.error('❌ Error cargando usuario:', error);
       setUser(null);
@@ -420,7 +421,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setUser(normalizedUser);
-      localStorage.setItem('sadi_user', JSON.stringify(normalizedUser));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
 
       toast({
         title: "Bienvenido",
@@ -476,7 +477,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setUser(normalizedUser);
-      localStorage.setItem('sadi_user', JSON.stringify(normalizedUser));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
       if (!localStorage.getItem('authToken')) {
         localStorage.setItem('authToken', 'auth-token-' + (userData.id || 'admin'));
       }
@@ -523,7 +524,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setUser(normalizedUser);
-      localStorage.setItem('sadi_user', JSON.stringify(normalizedUser));
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
 
       toast({
         title: "Inicio de sesión exitoso",

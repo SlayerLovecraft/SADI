@@ -9,6 +9,13 @@
 import * as XLSX from 'xlsx';
 import { supabase } from '@/lib/supabase';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
+import {
+  normalizeSpanishText,
+  formatColombiaDateTime,
+  CHANNEL_AVAILABILITY,
+} from '@/lib/sadiCore';
+
+export { normalizeSpanishText, formatColombiaDateTime, CHANNEL_AVAILABILITY };
 
 export const CHANNEL_META = {
   sms: {
@@ -42,16 +49,6 @@ export const RESPONSE_STATUS_LABELS = {
   no_puede_asistir: 'No Puede Asistir',
   pendiente: 'Pendiente por Confirmación',
 };
-
-export function normalizeSpanishText(raw) {
-  return String(raw || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 const NEGATIVE_RX = [
   /\bno\s+puedo(\s+ir|\s+asistir)?\b/,
@@ -120,26 +117,6 @@ export function classifyAttendanceText(rawText) {
     if (rx.test(norm)) return 'confirma_asistencia';
   }
   return 'pendiente';
-}
-
-export function formatColombiaDateTime(isoString) {
-  if (!isoString) return 'Sin registro';
-  try {
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return String(isoString);
-    return new Intl.DateTimeFormat('es-CO', {
-      timeZone: 'America/Bogota',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: true,
-    }).format(d);
-  } catch {
-    return String(isoString);
-  }
 }
 
 export function summarizeTraceabilityByChannel(records = []) {

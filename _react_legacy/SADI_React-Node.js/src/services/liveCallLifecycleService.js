@@ -14,6 +14,13 @@
 
 import { supabase } from '@/lib/supabase';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
+import {
+  STORAGE_KEYS,
+  sanitizeUuid,
+  getStoredHospitalUuid,
+  getColombiaTodayIso,
+  readLocalCampaigns,
+} from '@/lib/sadiCore';
 import { vapiIntegrationService, OPENVOX_INDIVIDUAL_PORT_CONFIG } from './vapiIntegrationService';
 import { ivrScheduleService } from './ivrScheduleService';
 import { DAILY_CALL_CAPACITY } from './callCapacityService';
@@ -22,49 +29,15 @@ import { callTraceLoggerService } from './callTraceLoggerService';
 export const TERMINAL_HOLD_MS = 3000;
 const POLL_INTERVAL_MS = 1500;
 const MAX_POLL_DURATION_MS = 15 * 60 * 1000; // 15 min máx de seguridad
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function sanitizeUuid(raw) {
-  const s = String(raw || '').trim();
-  return UUID_REGEX.test(s) ? s : null;
-}
-
-function getStoredHospitalUuid() {
-  try {
-    const u = JSON.parse(localStorage.getItem('sadi_user') || '{}');
-    return sanitizeUuid(u?.hospitalId || u?.hospital_id) || 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
-  } catch {
-    return 'def18888-4d62-4ba8-ac78-19b9f5f2a6a8';
-  }
-}
 
 // Estado global reactivo de llamadas activas por clave de paciente/fila
 const callStates = new Map(); // key -> { phase, callId, startedAt, error, patientName }
 const callListeners = new Set();
 
-// Estado global reactivo del cupo diario (500 llamadas/día)
-// Descuenta en tiempo real: Prioridad Res. 3280 + Campañas activas hoy + Llamadas exitosas hoy
-function getColombiaTodayIso() {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Bogota',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(new Date());
-    const y = parts.find((p) => p.type === 'year')?.value;
-    const m = parts.find((p) => p.type === 'month')?.value;
-    const d = parts.find((p) => p.type === 'day')?.value;
-    if (y && m && d) return `${y}-${m}-${d}`;
-  } catch { }
-  return new Date().toISOString().slice(0, 10);
-}
-
 export function computeLocalCampaignCallsForDate(dateIso) {
   const target = String(dateIso || getColombiaTodayIso()).slice(0, 10);
   try {
-    const raw = localStorage.getItem('sadi_campaigns_v2');
-    const list = raw ? JSON.parse(raw) : [];
+    const list = readLocalCampaigns();
     if (!Array.isArray(list) || list.length === 0) return 0;
 
     let total = 0;
@@ -206,7 +179,7 @@ if (typeof window !== 'undefined') {
   };
   window.addEventListener('sadi:campaigns-updated', recomputeOnCampaignChange);
   window.addEventListener('storage', (ev) => {
-    if (!ev || ev.key === 'sadi_campaigns_v2') {
+    if (!ev || ev.key === STORAGE_KEYS.CAMPAIGNS) {
       recomputeOnCampaignChange();
     }
   });
