@@ -57,7 +57,7 @@ export const MAX_PATIENTS_PER_BATCH = 25; // 20 tandas × 25 llamadas = 500 llam
 
 const STORAGE_KEY_SCHEDULE = 'sadi_ivr_daily_schedule';
 const STORAGE_KEY_CONFIG = STORAGE_KEYS.IVR_CONFIG;
-const SCHEDULE_SCHEMA_VERSION = 'res3280_prio_v5';
+const SCHEDULE_SCHEMA_VERSION = 'res3280_prio_v6';
 
 const sanitizeHospitalUuid = (rawId) => {
   const s = String(rawId || '').trim();
@@ -183,6 +183,197 @@ const hasValidEmail = (email) => {
   const e = String(email || '').trim();
   return e.includes('@') && e.includes('.') && !e.toLowerCase().startsWith('sin');
 };
+
+const hasDialablePhone = (phone) => {
+  const raw = String(phone || '').trim();
+  if (!raw || raw.toLowerCase().includes('sin tel')) return false;
+  return raw.replace(/\D/g, '').length >= 7;
+};
+
+/**
+ * Selecciona la tanda real de pacientes a marcar en vivo por Resolución 3280
+ * respetando prioridad clínica (P1 -> P5), tope por tanda (25) y cupo diario restante.
+ */
+export function selectResolutionBatchToDispatch(
+  scheduleItems = [],
+  {
+    preferredSlotId = null,
+    maxBatchSize = MAX_PATIENTS_PER_BATCH,
+    remainingQuota = DAILY_CALL_CAPACITY,
+    allowAlreadyContactedFallback = false,
+  } = {}
+) {
+  const safeItems = Array.isArray(scheduleItems) ? scheduleItems : [];
+  const dialable = safeItems.filter((it) => hasDialablePhone(it?.telefono));
+  const sortByPriority = (a, b) =>
+    (Number(a?.prioridad) || 5) - (Number(b?.prioridad) || 5) ||
+    (Number(a?.ordenCola) || 0) - (Number(b?.ordenCola) || 0);
+
+  const allPending = dialable
+    .filter((it) => it.estado === 'programada' || it.estado === 'en_reintento')
+    .sort(sortByPriority);
+
+  const effectiveLimit = Math.max(0, Math.min(Number(maxBatchSize) || MAX_PATIENTS_PER_BATCH, Number(remainingQuota ?? DAILY_CALL_CAPACITY)));
+  if (effectiveLimit <= 0) {
+    return {
+      slotId: preferredSlotId || null,
+      slotHora: IVR_TIME_SLOTS.find((s) => s.id === preferredSlotId)?.hora || null,
+      items: [],
+      isRelaunch: false,
+      totalPendingInSchedule: allPending.length,
+      quotaExhausted: true,
+    };
+  }
+
+  let chosenSlotId = null;
+  let candidates = [];
+  let isRelaunch = false;
+
+  if (allPending.length > 0) {
+    if (preferredSlotId) {
+      const inPreferred = allPending.filter((it) => it.slotId === preferredSlotId);
+      if (inPreferred.length > 0) {
+        chosenSlotId = preferredSlotId;
+        candidates = inPreferred;
+      }
+    }
+    if (candidates.length === 0) {
+      const firstSlotWithPending = IVR_TIME_SLOTS.find((slot) =>
+        allPending.some((it) => it.slotId === slot.id)
+      );
+      if (firstSlotWithPending) {
+        chosenSlotId = firstSlotWithPending.id;
+        candidates = allPending.filter((it) => it.slotId === firstSlotWithPending.id);
+      } else {
+        chosenSlotId = allPending[0]?.slotId || IVR_TIME_SLOTS[0].id;
+        candidates = allPending;
+      }
+    }
+  } else if (allowAlreadyContactedFallback && dialable.length > 0) {
+    isRelaunch = true;
+    const sortedDialable = [...dialable].sort(sortByPriority);
+    chosenSlotId = preferredSlotId || sortedDialable[0]?.slotId || IVR_TIME_SLOTS[0].id;
+    candidates = sortedDialable;
+  }
+
+  const slotObj = IVR_TIME_SLOTS.find((s) => s.id === chosenSlotId) || IVR_TIME_SLOTS[0];
+  return {
+    slotId: chosenSlotId || slotObj.id,
+    slotHora: slotObj.hora,
+    items: candidates.slice(0, effectiveLimit),
+    isRelaunch,
+    totalPendingInSchedule: allPending.length,
+    quotaExhausted: false,
+  };
+}
+
+/**
+ * Aplica al cronograma diario el resultado REAL devuelto por `liveCallLifecycleService.executeLiveCall`
+ * sin simulaciones inventadas, persistiendo el avance en localStorage.
+ */
+export function applyRealCallOutcomeToSchedule(currentSchedule, itemId, callResult, cfgOverride = null) {
+  if (!currentSchedule || !Array.isArray(currentSchedule.items)) {
+    return { schedule: currentSchedule, outcomeType: 'unchanged' };
+  }
+
+  const cfg = cfgOverride || ivrScheduleService.getConfig();
+  const nowStr = new Date().toLocaleTimeString('es-CO', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  let outcomeType = 'unchanged';
+
+  const nextItems = currentSchedule.items.map((rawItem) => {
+    if (rawItem.id !== itemId) return rawItem;
+    const item = {
+      ...rawItem,
+      historialIntentos: Array.isArray(rawItem.historialIntentos) ? [...rawItem.historialIntentos] : [],
+      gestionHumana: {
+        requerida: false,
+        atendido: false,
+        fechaGestion: null,
+        responsable: null,
+        notas: '',
+        ...(rawItem.gestionHumana || {}),
+      },
+    };
+
+    const nextIntentos = (item.intentos || 0) + 1;
+    item.intentos = nextIntentos;
+
+    const isSuccess = Boolean(callResult?.ok && callResult?.outcome === 'success');
+    const durationSec = Math.max(0, Math.round(Number(callResult?.durationSeconds || 0)));
+    const reason = String(callResult?.endedReason || callResult?.reason || callResult?.message || '').trim();
+
+    if (isSuccess) {
+      item.estado = 'confirmada';
+      item.resultadoDTMF = '1_confirmo';
+      item.deteccionBuzon = false;
+      item.ultimaInteraccion = `${nowStr} - Llamada Res. 3280 completada (${durationSec}s)`;
+      item.historialIntentos.push({
+        tanda: item.slotHora || 'En vivo',
+        hora: nowStr,
+        resultado: `Llamada Res. 3280 completada (${durationSec}s)`,
+      });
+      outcomeType = 'confirmed';
+      return item;
+    }
+
+    const isVoicemail = /voicemail|buzon|machine|early_media/i.test(reason);
+    const curSlotIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === item.slotId);
+    const nextSlot = curSlotIdx >= 0 ? IVR_TIME_SLOTS[curSlotIdx + 1] || null : null;
+    const autoRetry = Boolean(cfg.retryUntilAnswered || cfg.autoRequeueNextTanda);
+    const shouldRetry = autoRetry
+      ? Boolean(nextSlot)
+      : Boolean(nextSlot) && nextIntentos < (Number(cfg.maxRetriesPerDay) || 3);
+
+    item.deteccionBuzon = isVoicemail;
+    if (isVoicemail) {
+      item.resultadoDTMF = 'buzon';
+    }
+
+    if (shouldRetry && nextSlot) {
+      item.estado = 'en_reintento';
+      item.slotId = nextSlot.id;
+      item.slotHora = nextSlot.hora;
+      item.slotIndex = curSlotIdx + 1;
+      item.ultimaInteraccion = `${nowStr} - Sin contacto (${reason || 'fallida'}). Reasignado a tanda ${nextSlot.hora}`;
+      item.historialIntentos.push({
+        tanda: rawItem.slotHora || 'En vivo',
+        hora: nowStr,
+        resultado: `Sin contacto (${reason || 'fallida'}) → Reintento ${nextSlot.hora}`,
+      });
+      outcomeType = 'reassigned';
+    } else {
+      item.estado = 'caso_aislado_humano';
+      item.gestionHumana.requerida = true;
+      item.gestionHumana.atendido = false;
+      item.ultimaInteraccion = `${nowStr} - Sin contacto (${reason || 'fallida'}). Derivado a Gestión Humana`;
+      item.historialIntentos.push({
+        tanda: rawItem.slotHora || 'En vivo',
+        hora: nowStr,
+        resultado: `Sin contacto (${reason || 'fallida'}) → Gestión Humana`,
+      });
+      outcomeType = 'human';
+    }
+
+    return item;
+  });
+
+  const updatedSchedule = {
+    ...currentSchedule,
+    items: nextItems,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(updatedSchedule));
+  } catch {
+    // ignore storage errors in tests / restricted environments
+  }
+
+  return { schedule: updatedSchedule, outcomeType };
+}
 
 export const ivrScheduleService = {
   /**
@@ -501,6 +692,10 @@ export const ivrScheduleService = {
           program: p.program || p.programa || '',
           birthdate: p.birthdate || null,
           fecha_nacimiento: p.birthdate || null,
+          sex: p.sex || p.sexo || null,
+          sexo: p.sex || p.sexo || null,
+          doctorId: p.doctor_id || null,
+          doctor_id: p.doctor_id || null,
           edad: Number(p.edad ?? 0),
           programa3280: accion3280,
           accion3280,

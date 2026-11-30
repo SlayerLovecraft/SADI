@@ -638,6 +638,30 @@ ${atencionesSummary}
   },
 
   /**
+   * Consulta en modo dry-run (sin marcar al teléfono) el Plan Clínico personalizado Res. 3280
+   * que el backend construye en vivo para un paciente usando Supabase + Memoria VPS.
+   */
+  async previewResolution3280Plan({ phoneNumber, patientId, hospitalId = null, patientData = {} }) {
+    let formattedPhone = String(phoneNumber || '').trim();
+    if (formattedPhone && !formattedPhone.startsWith('+')) {
+      formattedPhone = formattedPhone.startsWith('57') ? `+${formattedPhone}` : `+57${formattedPhone}`;
+    }
+    const { data, error } = await supabase.functions.invoke('vapi-outbound-call', {
+      body: {
+        action: 'preview_plan',
+        phoneNumber: formattedPhone || '+573000000000',
+        patientId: patientId || patientData.patientId || patientData.id || null,
+        hospitalId: hospitalId || patientData.hospitalId || patientData.hospital_id || null,
+        patientData,
+      },
+    });
+    if (error) {
+      throw new Error(error.message || 'No se pudo consultar el plan clínico Res. 3280.');
+    }
+    return data;
+  },
+
+  /**
    * Alias unificado usado desde CampaignsPage.jsx para despachar llamadas individuales de campaña
    * heredando la misma protección anti-buzón dual.
    */

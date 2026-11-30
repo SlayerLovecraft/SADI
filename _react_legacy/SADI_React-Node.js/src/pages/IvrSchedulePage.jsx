@@ -10,7 +10,7 @@
 // 3. BANDEJA DE CASOS AISLADOS (Gestión Humana)
 // ==============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Helmet } from 'react-helmet';
 import Layout from '@/components/Layout';
 import { supabase } from '@/lib/supabase';
@@ -28,7 +28,8 @@ import {
   Calendar, Check, UserCheck, Search, Filter, Info, ChevronRight,
   Settings, ArrowRight, ShieldCheck, Download, FileSpreadsheet,
   Eye, CheckCircle, FileText, Layers, History, Users, RefreshCw,
-  Baby, Stethoscope, ChevronLeft, Mail, Power, Smartphone
+  Baby, Stethoscope, ChevronLeft, Mail, Power, Smartphone,
+  Play, Square, Loader2, ClipboardList, Ban
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
@@ -38,8 +39,12 @@ import {
   IVR_TIME_SLOTS, 
   MAX_PATIENTS_PER_BATCH,
   getNextTandaSlotForTime,
+  selectResolutionBatchToDispatch,
+  applyRealCallOutcomeToSchedule,
 } from '@/services/ivrScheduleService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
+import { vapiIntegrationService } from '@/services/vapiIntegrationService';
+import { isLocalSinglePatientMode } from '@/lib/localSinglePatientSandbox';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { roadmapService, MESES_DEL_ANIO } from '@/services/roadmapService';
 import ResolutionAnnualMatrix from '@/components/ResolutionAnnualMatrix';
@@ -59,11 +64,16 @@ export default function IvrSchedulePage() {
   const { user } = useAuth();
   const today = new Date();
   const doctorAccess = useMemo(() => getAllowedCursoKeysForUser(user), [user]);
-  // Solo usuarios de Hospital pueden activar/apagar la ejecución continua de la Resolución 3280
+  // Solo usuarios de Hospital (o médicos autorizados) pueden activar/lanzar la Resolución 3280
   const isHospitalUser = useMemo(
     () => ['hospital_admin', 'super_admin', 'operator'].includes(user?.role),
     [user?.role]
   );
+  const canLaunchResolution = useMemo(
+    () => isHospitalUser || (user?.role === 'doctor' && Boolean(user?.puede_lanzar_llamadas)),
+    [isHospitalUser, user?.role, user?.puede_lanzar_llamadas]
+  );
+  const localSandboxActive = isLocalSinglePatientMode();
 
   // Pestaña principal: 'roadmap' | 'tandas' | 'sms_email_r1_r2' | 'casos_humanos' | 'inasistentes' | 'config'
   const [activeTab, setActiveTab] = useState('roadmap');
@@ -104,6 +114,34 @@ export default function IvrSchedulePage() {
   // Modal de Transcripción de llamada
   const [selectedTranscriptItem, setSelectedTranscriptItem] = useState(null);
   const [showTranscriptModal, setShowTranscriptModal] = useState(false);
+
+  // Motor real de lanzamiento de llamadas de la Resolución 3280 (producción y pruebas)
+  const dispatchRunningRef = useRef(false);
+  const stopRequestedRef = useRef(false);
+  const scheduleDataRef = useRef(scheduleData);
+  useEffect(() => {
+    scheduleDataRef.current = scheduleData;
+  }, [scheduleData]);
+
+  const [resolutionDispatchState, setResolutionDispatchState] = useState({
+    running: false,
+    total: 0,
+    completed: 0,
+    confirmed: 0,
+    retried: 0,
+    humanEscalated: 0,
+    currentPatientName: '',
+    currentPatientDoc: '',
+    currentPhase: '',
+    slotHora: '',
+    lastRunSummary: null,
+  });
+
+  // Modal de vista previa en vivo del Plan Clínico Res. 3280 (VPS + Supabase)
+  const [planPreviewModalOpen, setPlanPreviewModalOpen] = useState(false);
+  const [planPreviewLoading, setPlanPreviewLoading] = useState(false);
+  const [planPreviewData, setPlanPreviewData] = useState(null);
+  const [planPreviewError, setPlanPreviewError] = useState(null);
 
   const dailyQuota = useDailyCallQuota(user?.hospitalId || user?.hospital_id || null);
 
@@ -208,9 +246,228 @@ export default function IvrSchedulePage() {
   const selectedStartSlot =
     IVR_TIME_SLOTS.find((s) => s.id === selectedStartSlotId) || nextSlotInfo.slot;
 
-  // Ejecutar tandas automáticamente en orden cronológico a partir de la hora de inicio mientras esté activa
+  /**
+   * Lanza llamadas REALES salientes de la Resolución 3280 en orden P1 -> P5
+   * a través de `liveCallLifecycleService.executeLiveCall` -> Edge Function `vapi-outbound-call`
+   * (con filtro por edad/sexo, memoria persistente VPS+Supabase, IVR 1/2/3 y agendamiento real).
+   */
+  const dispatchResolutionBatch = async ({
+    preferredSlotId = null,
+    allowRelaunch = false,
+    trigger = 'manual',
+  } = {}) => {
+    if (dispatchRunningRef.current) {
+      toast({
+        title: 'Lanzamiento en curso',
+        description: 'Ya hay un lanzamiento activo de la Resolución 3280 ejecutándose en este momento.',
+      });
+      return { started: false, reason: 'already_running' };
+    }
+
+    const hospId = user?.hospitalId || user?.hospital_id || null;
+    let activeSchedule = scheduleDataRef.current;
+    if (!activeSchedule || !Array.isArray(activeSchedule.items) || activeSchedule.items.length === 0) {
+      activeSchedule = await ivrScheduleService.getDailySchedule(hospId, true);
+      setScheduleData(activeSchedule);
+      scheduleDataRef.current = activeSchedule;
+    }
+
+    const rawList = Array.isArray(activeSchedule?.items) ? activeSchedule.items : [];
+    const scopedList = doctorAccess.restricted
+      ? doctorAccess.keys.length === 0
+        ? []
+        : rawList.filter((it) => isPatientAssignedToDoctor(it, user))
+      : rawList;
+
+    const latestQuota = liveCallLifecycleService.getQuotaSnapshot();
+    const remainingCap = latestQuota?.loaded
+      ? Number(latestQuota.remainingToday ?? DAILY_CALL_CAPACITY)
+      : Number(dailyQuota?.remainingToday ?? DAILY_CALL_CAPACITY);
+
+    const batch = selectResolutionBatchToDispatch(scopedList, {
+      preferredSlotId,
+      maxBatchSize: config.batchSize || MAX_PATIENTS_PER_BATCH,
+      remainingQuota: remainingCap,
+      allowAlreadyContactedFallback: allowRelaunch,
+    });
+
+    if (batch.quotaExhausted) {
+      toast({
+        title: 'Cupo diario de llamadas agotado',
+        description: `Se alcanzó el tope operativo de ${DAILY_CALL_CAPACITY} llamadas exitosas para hoy.`,
+        variant: 'destructive',
+      });
+      return { started: false, reason: 'quota_exhausted' };
+    }
+
+    if (!batch.items.length) {
+      if (trigger !== 'auto_schedule') {
+        toast({
+          title: 'Sin pacientes pendientes por llamar',
+          description:
+            scopedList.length > 0
+              ? 'Todos los pacientes programados de hoy ya fueron contactados. Usa "Relanzar Verificación" si deseas volver a marcar.'
+              : 'No hay pacientes con teléfono válido cargados en el cronograma de hoy.',
+        });
+      }
+      return { started: false, reason: 'empty_batch' };
+    }
+
+    dispatchRunningRef.current = true;
+    stopRequestedRef.current = false;
+    setSelectedSlotId(batch.slotId);
+
+    const total = batch.items.length;
+    let completed = 0;
+    let confirmed = 0;
+    let retried = 0;
+    let humanEscalated = 0;
+
+    setResolutionDispatchState((prev) => ({
+      ...prev,
+      running: true,
+      total,
+      completed: 0,
+      confirmed: 0,
+      retried: 0,
+      humanEscalated: 0,
+      currentPatientName: batch.items[0]?.nombre || '',
+      currentPatientDoc: batch.items[0]?.documento || '',
+      currentPhase: 'Iniciando llamada Res. 3280...',
+      slotHora: batch.slotHora || '',
+    }));
+
+    try {
+      for (let i = 0; i < batch.items.length; i++) {
+        if (stopRequestedRef.current) break;
+        const item = batch.items[i];
+
+        setResolutionDispatchState((prev) => ({
+          ...prev,
+          currentPatientName: item.nombre || 'Paciente',
+          currentPatientDoc: item.documento || '',
+          currentPhase: `Marcando (${i + 1}/${total})...`,
+        }));
+
+        const callRes = await liveCallLifecycleService.executeLiveCall({
+          targetKey: item.id,
+          phoneNumber: item.telefono,
+          antiVoicemailConfig: config,
+          patientData: {
+            patientId: item.patientId || item.pacienteId || null,
+            hospitalId: item.hospitalId || hospId || null,
+            doctorId: item.doctorId || item.doctor_id || user?.doctor_id || null,
+            slotTanda: item.slotId || batch.slotId || null,
+            nombre: item.nombre,
+            cedula: item.documento,
+            documento: item.documento,
+            programa3280: item.programa3280 || item.programaPrincipal || item.programa || 'Demanda Inducida Res. 3280',
+            hitoClinico: item.accion3280 || item.hitoClinico || 'Valoración Integral Res. 3280',
+            motivoLlamada: item.programa3280 || item.accion3280 || 'Demanda Inducida Res. 3280',
+            cursoVida: item.cursoVida || item.curso_vida,
+            curso_vida: item.curso_vida || item.cursoVida,
+            cursoVidaId: item.cursoVidaId || item.curso_vida_key,
+            birthdate: item.birthdate || item.fecha_nacimiento || null,
+            sex: item.sex || item.sexo || null,
+            edad: item.edad ?? null,
+            direccion: item.direccion || 'Santiago de Cali',
+          },
+          onStateChange: (st) => {
+            const phaseLabels = {
+              calling: 'Marcando por Puerto 13...',
+              in_call: 'En llamada activa (IVR Res. 3280)...',
+              ending: 'Finalizando y guardando memoria...',
+              failed: 'Sin contacto / Buzón',
+            };
+            setResolutionDispatchState((prev) => ({
+              ...prev,
+              currentPhase: phaseLabels[st?.phase] || prev.currentPhase,
+            }));
+          },
+        });
+
+        const applied = applyRealCallOutcomeToSchedule(
+          scheduleDataRef.current,
+          item.id,
+          callRes,
+          config
+        );
+        if (applied?.schedule) {
+          scheduleDataRef.current = applied.schedule;
+          setScheduleData(applied.schedule);
+        }
+
+        completed += 1;
+        if (applied.outcomeType === 'confirmed') confirmed += 1;
+        else if (applied.outcomeType === 'reassigned') retried += 1;
+        else if (applied.outcomeType === 'human') humanEscalated += 1;
+
+        setResolutionDispatchState((prev) => ({
+          ...prev,
+          completed,
+          confirmed,
+          retried,
+          humanEscalated,
+        }));
+      }
+
+      const todayIso = scheduleDataRef.current?.fecha;
+      if (todayIso && batch.slotId && !stopRequestedRef.current) {
+        const updatedCfg = ivrScheduleService.markSlotDispatched(todayIso, batch.slotId);
+        setConfig(updatedCfg);
+      }
+
+      const finishedTime = new Date().toLocaleTimeString('es-CO', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const summaryText = stopRequestedRef.current
+        ? `Detenido a las ${finishedTime}: ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} a reintento`
+        : `Tanda ${batch.slotHora || ''} (${finishedTime}): ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} reintento · ${humanEscalated} gestión humana`;
+
+      setResolutionDispatchState((prev) => ({
+        ...prev,
+        running: false,
+        currentPhase: '',
+        lastRunSummary: summaryText,
+      }));
+
+      toast({
+        title: stopRequestedRef.current
+          ? '⏹️ Lanzamiento Resolución 3280 detenido'
+          : confirmed > 0
+          ? `✅ Resolución 3280 ejecutada (${confirmed}/${completed} exitosas)`
+          : `⚠️ Tanda Resolución 3280 finalizada (${completed}/${total})`,
+        description: summaryText,
+        variant: !stopRequestedRef.current && confirmed === 0 && completed > 0 ? 'destructive' : 'default',
+      });
+
+      return { started: true, completed, confirmed, retried, humanEscalated };
+    } catch (err) {
+      console.error('Error ejecutando lanzamiento real de Resolución 3280:', err);
+      setResolutionDispatchState((prev) => ({
+        ...prev,
+        running: false,
+        currentPhase: '',
+        lastRunSummary: `Error en lanzamiento: ${err?.message || 'Error inesperado'}`,
+      }));
+      toast({
+        title: 'Error en lanzamiento de Resolución 3280',
+        description: err?.message || 'No se pudo completar el despacho saliente.',
+        variant: 'destructive',
+      });
+      return { started: false, error: err?.message };
+    } finally {
+      dispatchRunningRef.current = false;
+      stopRequestedRef.current = false;
+    }
+  };
+
+  // Ejecutar tandas REALES automáticamente en orden cronológico mientras la Resolución 3280 esté ACTIVA
   useEffect(() => {
-    if (!isHospitalUser || !config.resolutionActive || !scheduleData?.items?.length) return;
+    if (!canLaunchResolution || !config.resolutionActive || !scheduleData?.items?.length) return;
+    if (dispatchRunningRef.current) return;
+
     const todayIso = scheduleData.fecha;
     const startIdx = Math.max(
       0,
@@ -231,29 +488,15 @@ export default function IvrSchedulePage() {
 
     if (!dueSlot) return;
 
-    let cancelled = false;
-    (async () => {
-      try {
-        const updatedCfg = ivrScheduleService.markSlotDispatched(todayIso, dueSlot.id);
-        setConfig(updatedCfg);
-        const res = await ivrScheduleService.simulateBatchExecution(dueSlot.id);
-        if (!cancelled && res?.schedule) {
-          setScheduleData(res.schedule);
-          toast({
-            title: `Resolución 3280 · Tanda ${dueSlot.hora} ejecutada`,
-            description: `Procesados en orden P1→P5: ${res.stats.processed} | Reintento: ${res.stats.reassigned} | Gestión humana: ${res.stats.sentToHuman}`,
-          });
-        }
-      } catch (e) {
-        console.error('Error en motor continuo de Resolución 3280:', e);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    const updatedCfg = ivrScheduleService.markSlotDispatched(todayIso, dueSlot.id);
+    setConfig(updatedCfg);
+    dispatchResolutionBatch({
+      preferredSlotId: dueSlot.id,
+      allowRelaunch: false,
+      trigger: 'auto_schedule',
+    });
   }, [
-    isHospitalUser,
+    canLaunchResolution,
     config.resolutionActive,
     config.resolutionStartSlotId,
     config.resolutionDispatchedByDate,
@@ -320,10 +563,11 @@ export default function IvrSchedulePage() {
       patientData: {
         patientId: item.patientId || item.pacienteId || null,
         hospitalId: item.hospitalId || user?.hospitalId || user?.hospital_id || null,
-        doctorId: user?.doctor_id || null,
+        doctorId: item.doctorId || item.doctor_id || user?.doctor_id || null,
         slotTanda: item.slotId || null,
         nombre: item.nombre,
         cedula: item.documento,
+        documento: item.documento,
         programa3280: item.programa3280 || item.programaPrincipal || item.programa,
         hitoClinico: item.accion3280 || item.hitoClinico,
         motivoLlamada: item.programa3280 || item.programaPrincipal || item.programa || 'Demanda Inducida Res. 3280',
@@ -331,6 +575,7 @@ export default function IvrSchedulePage() {
         curso_vida: item.curso_vida || item.cursoVida,
         cursoVidaId: item.cursoVidaId || item.curso_vida_key,
         birthdate: item.birthdate || item.fecha_nacimiento || null,
+        sex: item.sex || item.sexo || null,
         edad: item.edad ?? null,
         direccion: item.direccion || 'Santiago de Cali',
       },
@@ -374,25 +619,126 @@ export default function IvrSchedulePage() {
     });
   };
 
-  const handleToggleResolution = () => {
-    if (!isHospitalUser) return;
+  const handleStopResolutionDispatch = () => {
+    stopRequestedRef.current = true;
     const hospId = user?.hospitalId || user?.hospital_id || null;
-    if (config.resolutionActive) {
-      const updated = ivrScheduleService.deactivateResolution(hospId);
-      setConfig(updated);
+    const updated = ivrScheduleService.deactivateResolution(hospId);
+    setConfig(updated);
+    toast({
+      title: '⏹️ Resolución 3280 apagada',
+      description: dispatchRunningRef.current
+        ? 'Se detendrán las llamadas pendientes en cola en cuanto finalice la llamada actual.'
+        : 'Se ha detenido la ejecución automática de tandas de la Resolución 3280.',
+    });
+  };
+
+  const handleToggleResolution = async () => {
+    if (!canLaunchResolution) {
       toast({
-        title: 'Resolución 3280 apagada',
-        description: 'Se ha detenido la ejecución automática de tandas hasta que vuelva a activarse.',
+        title: '🔒 Permiso Restringido por el Hospital',
+        description: 'Tu perfil no tiene autorización para activar el lanzamiento de la Resolución 3280.',
+        variant: 'destructive',
       });
-    } else {
+      return;
+    }
+
+    if (config.resolutionActive || resolutionDispatchState.running) {
+      handleStopResolutionDispatch();
+      return;
+    }
+
+    const hospId = user?.hospitalId || user?.hospital_id || null;
+    const startObj = getNextTandaSlotForTime(new Date()).slot;
+    const updated = ivrScheduleService.activateResolution(startObj.id, hospId);
+    setConfig(updated);
+    setSelectedSlotId(startObj.id);
+    toast({
+      title: '🚀 Resolución 3280 ACTIVADA · Lanzando ahora',
+      description: localSandboxActive
+        ? 'Iniciando llamada real de verificación Res. 3280 (IVR 1/2/3 + Memoria VPS + Agendamiento).'
+        : `Motor continuo activo desde ${startObj.hora} (P1 → P5). Despachando la primera tanda real de inmediato.`,
+    });
+
+    await dispatchResolutionBatch({
+      preferredSlotId: null,
+      allowRelaunch: localSandboxActive,
+      trigger: 'manual_activate',
+    });
+  };
+
+  const handleLaunchResolutionNow = async (forceRelaunch = false) => {
+    if (!canLaunchResolution) {
+      toast({
+        title: '🔒 Permiso Restringido por el Hospital',
+        description: 'Tu perfil no tiene autorización para emitir llamadas de la Resolución 3280.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const hospId = user?.hospitalId || user?.hospital_id || null;
+    if (!config.resolutionActive) {
       const startObj = getNextTandaSlotForTime(new Date()).slot;
       const updated = ivrScheduleService.activateResolution(startObj.id, hospId);
       setConfig(updated);
-      setSelectedSlotId(startObj.id);
-      toast({
-        title: 'Resolución 3280 ACTIVADA',
-        description: `Iniciará automáticamente desde la siguiente tanda (${startObj.hora}) en orden P1 → P5 y seguirá hasta que se apague.`,
+    }
+    await dispatchResolutionBatch({
+      preferredSlotId: activeTab === 'tandas' ? selectedSlotId : null,
+      allowRelaunch: forceRelaunch || localSandboxActive,
+      trigger: 'manual_now',
+    });
+  };
+
+  const handlePreviewNextResolutionPlan = async () => {
+    setPlanPreviewModalOpen(true);
+    setPlanPreviewLoading(true);
+    setPlanPreviewError(null);
+    setPlanPreviewData(null);
+
+    try {
+      const hospId = user?.hospitalId || user?.hospital_id || null;
+      let activeSchedule = scheduleDataRef.current;
+      if (!activeSchedule || !Array.isArray(activeSchedule.items) || activeSchedule.items.length === 0) {
+        activeSchedule = await ivrScheduleService.getDailySchedule(hospId, true);
+        setScheduleData(activeSchedule);
+        scheduleDataRef.current = activeSchedule;
+      }
+
+      const rawList = Array.isArray(activeSchedule?.items) ? activeSchedule.items : [];
+      const scopedList = doctorAccess.restricted
+        ? doctorAccess.keys.length === 0
+          ? []
+          : rawList.filter((it) => isPatientAssignedToDoctor(it, user))
+        : rawList;
+
+      const nextBatch = selectResolutionBatchToDispatch(scopedList, {
+        preferredSlotId: activeTab === 'tandas' ? selectedSlotId : null,
+        maxBatchSize: 1,
+        remainingQuota: DAILY_CALL_CAPACITY,
+        allowAlreadyContactedFallback: true,
       });
+
+      const targetPatient = nextBatch.items[0];
+      if (!targetPatient) {
+        throw new Error('No hay pacientes disponibles en el cronograma de hoy para previsualizar el plan clínico.');
+      }
+
+      const preview = await vapiIntegrationService.previewResolution3280Plan({
+        phoneNumber: targetPatient.telefono,
+        patientId: targetPatient.patientId || targetPatient.pacienteId || null,
+        hospitalId: targetPatient.hospitalId || hospId || null,
+        patientData: {
+          nombre: targetPatient.nombre,
+          documento: targetPatient.documento,
+          curso_vida: targetPatient.curso_vida || targetPatient.cursoVida,
+          birthdate: targetPatient.birthdate || targetPatient.fecha_nacimiento || null,
+          sex: targetPatient.sex || targetPatient.sexo || null,
+        },
+      });
+      setPlanPreviewData({ ...preview, schedulePatient: targetPatient });
+    } catch (err) {
+      setPlanPreviewError(err?.message || 'No se pudo consultar el plan clínico Res. 3280.');
+    } finally {
+      setPlanPreviewLoading(false);
     }
   };
 
@@ -669,6 +1015,202 @@ export default function IvrSchedulePage() {
         </div>
 
         {/* ========================================================================= */}
+        {/* CONTROL MAESTRO UNIFICADO: LANZAMIENTO DE LA RESOLUCIÓN 3280 (PRODUCCIÓN) */}
+        {/* Visible directamente en el Cronograma (sin duplicar en pestañas)          */}
+        {/* ========================================================================= */}
+        <div
+          data-testid="resolution-activation-bar"
+          className={`p-5 rounded-3xl border shadow-sm transition-colors flex flex-col gap-3.5 ${
+            resolutionDispatchState.running
+              ? 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-400 dark:border-emerald-600'
+              : config.resolutionActive
+              ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/70'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`p-3 rounded-2xl shrink-0 ${
+                  resolutionDispatchState.running || config.resolutionActive
+                    ? 'bg-emerald-600 text-white shadow-md'
+                    : 'bg-blue-600/10 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
+                }`}
+              >
+                {resolutionDispatchState.running ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Power className="w-5 h-5" />
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    Lanzamiento de la Resolución 3280 (Producción · IVR 1/2/3 + Memoria VPS)
+                  </h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                      resolutionDispatchState.running
+                        ? 'bg-emerald-600 text-white animate-pulse'
+                        : config.resolutionActive
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {resolutionDispatchState.running
+                      ? 'Lanzando en Vivo'
+                      : config.resolutionActive
+                      ? 'Activa en Producción'
+                      : 'Apagada'}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
+                    {loadingDaily
+                      ? 'Cargando cola...'
+                      : `${programados + enReintento} pendientes · ${totalPacientes} en cola hoy`}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {resolutionDispatchState.running ? (
+                    <>
+                      Ejecutando llamada real por Puerto 13 ({resolutionDispatchState.completed + 1}/{resolutionDispatchState.total}):{' '}
+                      <strong>{resolutionDispatchState.currentPatientName}</strong>{' '}
+                      {resolutionDispatchState.currentPatientDoc ? `(CC ${resolutionDispatchState.currentPatientDoc})` : ''} ·{' '}
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                        {resolutionDispatchState.currentPhase}
+                      </span>
+                    </>
+                  ) : config.resolutionActive ? (
+                    <>
+                      Motor continuo <strong>ACTIVO</strong> en orden <strong>P1 → P5</strong> (filtro edad/sexo, memoria persistente VPS + Supabase y agendamiento automático). Próxima tanda automática:{' '}
+                      <strong>{nextSlotInfo.slot.hora}</strong>
+                      {nextSlotInfo.isNextWorkday ? ' (siguiente día hábil)' : ` (en ${nextSlotInfo.minutesUntil} min)`}.
+                    </>
+                  ) : (
+                    <>
+                      Activa el lanzamiento real de la <strong>Resolución 3280</strong> para salir a producción: marca inmediatamente la cola activa por Puerto 13 con verificación por curso de vida, sexo, memoria en VPS, opciones <strong>IVR 1/2/3</strong> y agendamiento real de citas, y continúa automáticamente tanda por tanda (desde{' '}
+                      <strong>{selectedStartSlot.hora}</strong>) hasta apagarlo.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div
+                data-testid="resolution-fixed-start-indicator"
+                className="hidden 2xl:flex items-center gap-2 bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl px-3 py-2 select-none"
+                title="Próxima tanda programada automáticamente"
+              >
+                <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  Próxima tanda:
+                </span>
+                <span className="text-xs font-black text-slate-900 dark:text-white whitespace-nowrap">
+                  {selectedStartSlot.hora}
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="btn-preview-res3280-plan"
+                disabled={loadingDaily || totalPacientes === 0}
+                onClick={handlePreviewNextResolutionPlan}
+                className="rounded-2xl font-bold text-xs px-3.5 py-2.5 gap-1.5 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                title="Consulta en vivo el plan clínico personalizado Res. 3280 (pendientes, omitidos por sexo/edad y memoria VPS) sin realizar la llamada"
+              >
+                <ClipboardList className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                Ver Plan Clínico 3280
+              </Button>
+
+              {!canLaunchResolution ? (
+                <Button
+                  type="button"
+                  disabled
+                  data-testid="btn-launch-resolution-3280"
+                  className="rounded-2xl font-bold text-xs px-5 py-2.5 gap-2 bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                  title="Tu perfil es de Solo Lectura y no tiene permisos para lanzar llamadas de la Resolución 3280."
+                >
+                  <Ban className="w-4 h-4" />
+                  Lanzamiento Restringido
+                </Button>
+              ) : resolutionDispatchState.running ? (
+                <Button
+                  type="button"
+                  data-testid="btn-toggle-resolution"
+                  onClick={handleStopResolutionDispatch}
+                  className="rounded-2xl font-black text-xs px-5 py-2.5 shadow-md gap-2 bg-rose-600 hover:bg-rose-700 text-white"
+                >
+                  <Square className="w-4 h-4" />
+                  Detener Lanzamiento
+                </Button>
+              ) : config.resolutionActive ? (
+                <>
+                  <Button
+                    type="button"
+                    data-testid="btn-launch-resolution-3280"
+                    disabled={loadingDaily || totalPacientes === 0}
+                    onClick={() => handleLaunchResolutionNow(programados + enReintento === 0)}
+                    className="rounded-2xl font-black text-xs px-4 py-2.5 shadow-md gap-2 bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                  >
+                    <Play className="w-4 h-4" />
+                    {programados + enReintento > 0
+                      ? 'Lanzar Tanda Ahora'
+                      : 'Relanzar Verificación 3280'}
+                  </Button>
+                  <Button
+                    type="button"
+                    data-testid="btn-toggle-resolution"
+                    onClick={handleStopResolutionDispatch}
+                    className="rounded-2xl font-black text-xs px-4 py-2.5 shadow-md gap-2 bg-rose-600 hover:bg-rose-700 text-white"
+                  >
+                    <Power className="w-4 h-4" />
+                    Apagar Resolución 3280
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  data-testid="btn-launch-resolution-3280"
+                  disabled={loadingDaily || totalPacientes === 0}
+                  onClick={handleToggleResolution}
+                  className="rounded-2xl font-black text-xs px-5 py-2.5 shadow-lg gap-2 bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                >
+                  <Play className="w-4 h-4" />
+                  Activar y Lanzar Resolución 3280
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {(resolutionDispatchState.running || resolutionDispatchState.lastRunSummary) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-200">
+                {resolutionDispatchState.running ? (
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                    <PhoneCall className="w-3.5 h-3.5 animate-pulse" />
+                    Progreso: {resolutionDispatchState.completed}/{resolutionDispatchState.total} completadas ·{' '}
+                    {resolutionDispatchState.confirmed} exitosas · {resolutionDispatchState.retried} a reintento
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Última ejecución: {resolutionDispatchState.lastRunSummary}
+                  </span>
+                )}
+              </div>
+              {localSandboxActive && (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                  Modo Pruebas Local (1 paciente único · Puerto 13 real)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ========================================================================= */}
         {/* NAVEGACIÓN PRINCIPAL: ROADMAP VS TANDAS DIARIAS VS CASOS AISLADOS */}
         {/* ========================================================================= */}
         <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-slate-800 pb-3">
@@ -785,91 +1327,6 @@ export default function IvrSchedulePage() {
         {/* ========================================================================= */}
         {activeTab === 'tandas' && (
           <div className="space-y-6">
-            {/* CONTROL MAESTRO DE ACTIVACIÓN DE RESOLUCIÓN 3280 (SOLO USUARIOS DE HOSPITAL) */}
-            {isHospitalUser && (
-              <div
-                data-testid="resolution-activation-bar"
-                className={`p-5 rounded-3xl border shadow-sm transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
-                  config.resolutionActive
-                    ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700/70'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div
-                    className={`p-3 rounded-2xl shrink-0 ${
-                      config.resolutionActive
-                        ? 'bg-emerald-600 text-white shadow-md'
-                        : 'bg-blue-600/10 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
-                    }`}
-                  >
-                    <Power className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                        Ejecución Automática de la Resolución 3280
-                      </h3>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                          config.resolutionActive
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {config.resolutionActive ? 'Activa en Curso' : 'Apagada'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {config.resolutionActive ? (
-                        <>
-                          Lanzando tandas automáticamente en orden estricto <strong>P1 → P2 → P3 → P4 → P5</strong> desde las{' '}
-                          <strong>{selectedStartSlot.hora}</strong> hasta que se apague. Próximo corte operativo:{' '}
-                          <strong>{nextSlotInfo.slot.hora}</strong>
-                          {nextSlotInfo.isNextWorkday ? ' (siguiente día hábil)' : ` (en ${nextSlotInfo.minutesUntil} min)`}.
-                        </>
-                      ) : (
-                        <>
-                          Al activar ahora (<strong>{nowTick.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</strong>), las llamadas arrancarán automáticamente desde la tanda de las{' '}
-                          <strong>{selectedStartSlot.hora}</strong> en orden <strong>P1 → P5</strong> y continuarán tanda por tanda hasta que se apague.
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  <div
-                    data-testid="resolution-fixed-start-indicator"
-                    className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-2 select-none"
-                    title="El inicio siempre se fija automáticamente en la siguiente tanda disponible"
-                  >
-                    <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                      Inicio automático:
-                    </span>
-                    <span className="text-xs font-black text-slate-900 dark:text-white whitespace-nowrap">
-                      {selectedStartSlot.hora} (Siguiente)
-                    </span>
-                  </div>
-
-                  <Button
-                    type="button"
-                    data-testid="btn-toggle-resolution"
-                    onClick={handleToggleResolution}
-                    className={`rounded-2xl font-black text-xs px-5 py-2.5 shadow-md gap-2 ${
-                      config.resolutionActive
-                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    <Power className="w-4 h-4" />
-                    {config.resolutionActive ? 'Apagar Resolución 3280' : 'Activar Resolución 3280'}
-                  </Button>
-                </div>
-              </div>
-            )}
-
             {/* CARDS DE MÉTRICAS */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm">
@@ -1723,6 +2180,210 @@ export default function IvrSchedulePage() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL: VISTA PREVIA EN VIVO DEL PLAN CLÍNICO RES. 3280 (VPS + SUPABASE) */}
+      <Dialog open={planPreviewModalOpen} onOpenChange={setPlanPreviewModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <ClipboardList className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              Plan Clínico Resolución 3280 en Vivo (VPS + Supabase)
+            </DialogTitle>
+            <DialogDescription>
+              Verificación en tiempo real de lo que preguntará el agente IA según curso de vida, edad, sexo y memoria guardada en el VPS (sin realizar cobro ni marcación).
+            </DialogDescription>
+          </DialogHeader>
+
+          {planPreviewLoading ? (
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-7 h-7 animate-spin text-blue-600 dark:text-blue-400" />
+              <span className="text-xs font-semibold">Consultando perfil clínico, memoria del VPS y doctores asignados...</span>
+            </div>
+          ) : planPreviewError ? (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+              {planPreviewError}
+            </div>
+          ) : planPreviewData?.res3280Plan ? (
+            <div className="space-y-4 pt-1 text-xs">
+              {/* Perfil demográfico */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 dark:bg-slate-800/70 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Paciente</span>
+                  <span className="font-black text-slate-900 dark:text-white">{planPreviewData.patient?.name}</span>
+                  <span className="block text-[10px] text-slate-500 dark:text-slate-400">CC {planPreviewData.patient?.document}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Edad / Etapa</span>
+                  <span className="font-black text-slate-900 dark:text-white">{planPreviewData.res3280Plan.effectiveAge} años</span>
+                  <span className="block text-[10px] text-blue-700 dark:text-blue-300 font-semibold">{planPreviewData.res3280Plan.cursoLabel}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Sexo Registrado</span>
+                  <span className="font-black text-slate-900 dark:text-white">{planPreviewData.res3280Plan.sexLabel}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Profesionales</span>
+                  <span className="font-black text-slate-900 dark:text-white">
+                    {Array.isArray(planPreviewData.assignedDoctors) ? planPreviewData.assignedDoctors.length : 0} asignado(s)
+                  </span>
+                </div>
+              </div>
+
+              {planPreviewData.res3280Plan.upcomingBirthdayNote && (
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-semibold flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>{planPreviewData.res3280Plan.upcomingBirthdayNote}</span>
+                </div>
+              )}
+
+              {/* Saludo IVR exacto */}
+              {planPreviewData.firstMessage && (
+                <div className="p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-800/60">
+                  <span className="text-[10px] font-black uppercase text-blue-800 dark:text-blue-300 block mb-1">
+                    Saludo Inicial IVR (1 = Sí · 2 = No · 3 = Cancelar)
+                  </span>
+                  <p className="italic text-slate-800 dark:text-slate-200 leading-relaxed">
+                    "{planPreviewData.firstMessage}"
+                  </p>
+                </div>
+              )}
+
+              {/* Lista 1: Pendientes obligatorios */}
+              <div>
+                <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  Procedimientos Pendientes que Preguntará el Agente ({planPreviewData.res3280Plan.pendingMandatory?.length || 0})
+                </h4>
+                {planPreviewData.res3280Plan.pendingMandatory?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {planPreviewData.res3280Plan.pendingMandatory.map((proc) => (
+                      <div key={proc.code} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                        <div>
+                          <div className="font-bold text-slate-900 dark:text-white">{proc.name}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            CUPS {proc.cups || 'N/A'} ·{' '}
+                            {proc.recurrenceType === 'periodic' && proc.periodMonths
+                              ? `Periódico cada ${proc.periodMonths} meses`
+                              : 'Único en esta etapa'}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 shrink-0">
+                          Preguntar Sí/No
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 font-semibold">
+                    Todos los procedimientos obligatorios de esta etapa ya figuran cumplidos en memoria.
+                  </p>
+                )}
+              </div>
+
+              {/* Lista 2: Ya cumplidos en memoria VPS + Supabase */}
+              <div>
+                <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  Ya Cumplidos en Memoria (VPS + Supabase · No se vuelven a preguntar) ({planPreviewData.res3280Plan.completedValidInMemory?.length || 0})
+                </h4>
+                {planPreviewData.res3280Plan.completedValidInMemory?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {planPreviewData.res3280Plan.completedValidInMemory.map((item) => (
+                      <div key={item.code} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
+                        <div>
+                          <div className="font-bold text-emerald-900 dark:text-emerald-200">{item.name}</div>
+                          <div className="text-[10px] text-emerald-700 dark:text-emerald-300">
+                            {item.nextDueAt
+                              ? `Periódico vigente hasta ${String(item.nextDueAt).slice(0, 10)}`
+                              : 'Cumplido permanentemente para esta etapa'}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shrink-0">
+                          ✓ En Memoria
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-slate-500 dark:text-slate-400 italic">
+                    Aún no hay procedimientos marcados como cumplidos en el VPS para este paciente.
+                  </p>
+                )}
+              </div>
+
+              {/* Lista 3: Omitidos por sexo o edad */}
+              <div>
+                <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
+                  <Ban className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                  Omitidos Automáticamente por Sexo o Edad ({planPreviewData.res3280Plan.omittedBySexOrAge?.length || 0})
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {(planPreviewData.res3280Plan.omittedBySexOrAge || []).map((om) => (
+                    <span
+                      key={om.code}
+                      className="px-2.5 py-1 rounded-xl text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                      title={om.reason}
+                    >
+                      {om.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Doctores asignados */}
+              {Array.isArray(planPreviewData.assignedDoctors) && planPreviewData.assignedDoctors.length > 0 && (
+                <div>
+                  <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
+                    <Stethoscope className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    Profesionales Disponibles para Agendamiento Automático
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {planPreviewData.assignedDoctors.map((doc) => (
+                      <span
+                        key={doc.doctor_id}
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold border ${
+                          doc.isPrimaryAssigned
+                            ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-300 dark:border-indigo-700'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {doc.doctor_name} · {doc.doctor_specialty}
+                        {doc.isPrimaryAssigned ? ' (Principal)' : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Acción directa desde la vista previa */}
+              {canLaunchResolution && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setPlanPreviewModalOpen(false)}
+                    className="rounded-xl text-xs font-bold"
+                  >
+                    Cerrar
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={resolutionDispatchState.running}
+                    onClick={() => {
+                      setPlanPreviewModalOpen(false);
+                      handleLaunchResolutionNow(true);
+                    }}
+                    className="rounded-xl text-xs font-black gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Lanzar Llamada Res. 3280 Ahora
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 
