@@ -29,7 +29,7 @@ import {
   Settings, ArrowRight, ShieldCheck, Download, FileSpreadsheet,
   Eye, CheckCircle, FileText, Layers, History, Users, RefreshCw,
   Baby, Stethoscope, ChevronLeft, Mail, Power, Smartphone,
-  Play, Square, Loader2, ClipboardList, Ban
+  Play, Square, Loader2, ClipboardList, Ban, Copy
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
@@ -43,6 +43,7 @@ import {
   applyRealCallOutcomeToSchedule,
 } from '@/services/ivrScheduleService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
+import { callTraceLoggerService } from '@/services/callTraceLoggerService';
 import { vapiIntegrationService } from '@/services/vapiIntegrationService';
 import { isLocalSinglePatientMode } from '@/lib/localSinglePatientSandbox';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
@@ -353,6 +354,9 @@ export default function IvrSchedulePage() {
           targetKey: item.id,
           phoneNumber: item.telefono,
           antiVoicemailConfig: config,
+          openLogWindow: false,
+          uiOrigin: 'Cronograma Res. 3280 (Lanzamiento Resolución)',
+          buttonLabel: 'Activar y Lanzar Resolución 3280',
           patientData: {
             patientId: item.patientId || item.pacienteId || null,
             hospitalId: item.hospitalId || hospId || null,
@@ -1201,11 +1205,34 @@ export default function IvrSchedulePage() {
                   </span>
                 )}
               </div>
-              {localSandboxActive && (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                  Modo Pruebas Local (1 paciente único · Puerto 13 real)
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!resolutionDispatchState.running && resolutionDispatchState.lastRunSummary && (
+                  <button
+                    type="button"
+                    data-testid="btn-copy-resolution-log"
+                    onClick={async () => {
+                      const clip = await callTraceLoggerService.copyTraceToClipboard();
+                      toast({
+                        title: clip?.ok ? '📋 Log copiado al portapapeles' : 'No se pudo copiar el log',
+                        description: clip?.ok
+                          ? 'El reporte técnico completo del último lanzamiento Res. 3280 ya está en tu portapapeles.'
+                          : clip?.error || 'Intenta nuevamente.',
+                        variant: clip?.ok ? 'default' : 'destructive',
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+                    title="Copia al portapapeles el último reporte de trazabilidad sin abrir pestañas"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Copiar último log
+                  </button>
+                )}
+                {localSandboxActive && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                    Modo Pruebas Local (1 paciente único · Puerto 13 real)
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>

@@ -964,7 +964,7 @@ Deno.serve(async (req) => {
         keypadInputPlan: {
           enabled: true,
           timeoutSeconds: 2.5,
-          delimiters: "#",
+          delimiters: ["#"],
         },
         voicemailDetection,
         voicemailMessage,

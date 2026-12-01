@@ -46,7 +46,23 @@ let lastClipboardStatus = {
   error: null,
 };
 let timerInterval = null;
+let mainWindowFlushBound = false;
 const subscribers = new Set();
+
+function ensureMainWindowClipboardFlush() {
+  if (mainWindowFlushBound || typeof window === 'undefined') return;
+  mainWindowFlushBound = true;
+  const flush = () => {
+    if (!pendingClipboardCopy) return;
+    const tr = getTraceById(activeTraceId);
+    if (!tr) return;
+    copyTextRobust(formatTraceForClipboard(tr), false);
+  };
+  try {
+    window.addEventListener('focus', flush);
+    window.addEventListener('pointerdown', flush, { passive: true });
+  } catch { }
+}
 
 function pad2(n) {
   return String(Math.max(0, Math.floor(n))).padStart(2, '0');
@@ -973,6 +989,9 @@ export const callTraceLoggerService = {
 
   /**
    * Crea una nueva sesión de trazabilidad al dispararse executeLiveCall.
+   * Si `openWindow` es false (ej. lanzamiento automático/masivo de Resolución 3280),
+   * NO abre ventana/pestaña de logs ni dock flotante, pero sí mantiene el registro
+   * y copia el reporte completo al portapapeles.
    */
   startTrace({
     patientData = {},
@@ -984,16 +1003,23 @@ export const callTraceLoggerService = {
     antiVoicemailConfig = null,
     quotaSnapshot = null,
     uiOrigin = '',
+    buttonLabel = '',
+    openWindow = true,
   } = {}) {
-    // Asegurar que la ventana independiente esté abierta si aún no lo estaba
-    if (!isExternalWindowOpen()) {
-      this.openIndependentWindow();
+    ensureMainWindowClipboardFlush();
+    if (openWindow) {
+      // Asegurar que la ventana independiente esté abierta si aún no lo estaba
+      if (!isExternalWindowOpen()) {
+        this.openIndependentWindow();
+      }
+    } else {
+      windowBlocked = false;
     }
 
     const now = new Date();
     const ts = formatColombiaTimestamp(now);
     const clickHint =
-      this._lastClickHint && Date.now() - this._lastClickHint.clickedAtMs < 4000
+      openWindow && this._lastClickHint && Date.now() - this._lastClickHint.clickedAtMs < 4000
         ? this._lastClickHint
         : null;
 
@@ -1022,7 +1048,7 @@ export const callTraceLoggerService = {
       startedAtUtc: ts.isoUtc,
       uiOrigin: resolvedOrigin,
       uiPathname: pathname,
-      buttonLabel: clickHint?.buttonLabel || 'Llamar',
+      buttonLabel: buttonLabel || clickHint?.buttonLabel || 'Llamar',
       pageUrl: clickHint?.pageUrl || (typeof window !== 'undefined' ? window.location?.href || '' : ''),
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'N/A',
       patientId: patientData.patientId || patientData.id || null,

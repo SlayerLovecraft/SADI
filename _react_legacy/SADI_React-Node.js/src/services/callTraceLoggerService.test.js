@@ -140,4 +140,42 @@ describe('callTraceLoggerService', () => {
     expect(opened).toBe(false);
     expect(callTraceLoggerService.getSnapshot().windowBlocked).toBe(true);
   });
+
+  it('suppresses log window and fallback dock when openWindow is false while still copying full trace to clipboard', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    globalThis.window = createMockWindow(writeTextMock, null);
+    Object.defineProperty(globalThis, 'navigator', {
+      value: globalThis.window.navigator,
+      configurable: true,
+    });
+    callTraceLoggerService.resetForTests();
+
+    const traceId = callTraceLoggerService.startTrace({
+      patientData: {
+        id: 'pat-res3280',
+        nombre: 'Andrés Senon Dueñas Sánchez',
+        documento: '1006010518',
+        cursoVida: 'Juventud',
+      },
+      rawPhone: '+573232052148',
+      uiOrigin: 'Cronograma Res. 3280 (Lanzamiento Resolución)',
+      buttonLabel: 'Activar y Lanzar Resolución 3280',
+      openWindow: false,
+    });
+
+    expect(globalThis.window.open).not.toHaveBeenCalled();
+    expect(callTraceLoggerService.getSnapshot().windowBlocked).toBe(false);
+
+    const finished = await callTraceLoggerService.finishTrace(traceId, {
+      outcome: 'success',
+      summaryMessage: 'Llamada Res. 3280 completada',
+      extraPatch: { durationSeconds: 35 },
+    });
+
+    expect(globalThis.window.open).not.toHaveBeenCalled();
+    expect(finished.clipboard.ok).toBe(true);
+    const copied = writeTextMock.mock.calls[writeTextMock.mock.calls.length - 1][0];
+    expect(copied).toContain('Activar y Lanzar Resolución 3280');
+    expect(copied).toContain('Andrés Senon Dueñas Sánchez');
+  });
 });

@@ -312,6 +312,9 @@ export const liveCallLifecycleService = {
     phoneNumber,
     patientData = {},
     antiVoicemailConfig = null,
+    openLogWindow = true,
+    uiOrigin = '',
+    buttonLabel = '',
     onStateChange = null,
     onSuccess = null,
     onFailure = null,
@@ -344,7 +347,7 @@ export const liveCallLifecycleService = {
     const resolvedPhoneNumberId = patientData.phoneNumberId || OPENVOX_INDIVIDUAL_PORT_CONFIG.vapiPhoneNumberId;
     const resolvedRouteMode = patientData.routeMode || 'vapi_issabel_port13';
 
-    // Abrir / iniciar traza en la ventana independiente de Log y copiar snapshot inicial
+    // Iniciar traza (en individuales abre ventana independiente; en Res. 3280 masivo solo copia al portapapeles)
     const traceId = callTraceLoggerService.startTrace({
       patientData: { ...patientData, hospitalId: resolvedHospitalId },
       rawPhone: cleanPhone,
@@ -354,6 +357,9 @@ export const liveCallLifecycleService = {
       routeMode: resolvedRouteMode,
       antiVoicemailConfig: effectiveAntiVmCfg,
       quotaSnapshot: this.getQuotaSnapshot(),
+      uiOrigin,
+      buttonLabel,
+      openWindow: openLogWindow,
     });
 
     if (!cleanPhone || cleanPhone.toLowerCase().includes('sin tel')) {
