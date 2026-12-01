@@ -41,6 +41,7 @@ import {
   getNextTandaSlotForTime,
   selectResolutionBatchToDispatch,
   applyRealCallOutcomeToSchedule,
+  rolloverPastPendingSlots,
 } from '@/services/ivrScheduleService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { callTraceLoggerService } from '@/services/callTraceLoggerService';
@@ -96,7 +97,7 @@ export default function IvrSchedulePage() {
   // Estados de tandas diarias
   const [scheduleData, setScheduleData] = useState(null);
   const [loadingDaily, setLoadingDaily] = useState(true);
-  const [selectedSlotId, setSelectedSlotId] = useState('t1');
+  const [selectedSlotId, setSelectedSlotId] = useState(() => getNextTandaSlotForTime(new Date()).slot.id);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('todos');
   const [config, setConfig] = useState(() => ivrScheduleService.getConfig());
@@ -222,8 +223,28 @@ export default function IvrSchedulePage() {
     setLoadingDaily(true);
     try {
       const hospId = user?.hospitalId || user?.hospital_id || null;
-      const data = await ivrScheduleService.getDailySchedule(hospId, force);
-      setScheduleData(data);
+      const rawData = await ivrScheduleService.getDailySchedule(hospId, force);
+      const rolled = rolloverPastPendingSlots(rawData, new Date());
+      const finalData = rolled.schedule || rawData;
+      setScheduleData(finalData);
+      scheduleDataRef.current = finalData;
+
+      if (rolled.movedCount > 0 && finalData?.fecha && rolled.targetSlotId) {
+        const cleanedCfg = ivrScheduleService.clearSlotDispatched(finalData.fecha, rolled.targetSlotId);
+        setConfig(cleanedCfg);
+      }
+
+      // Seleccionar automáticamente la tanda activa/próxima con pacientes pendientes
+      const firstActiveWithPending = IVR_TIME_SLOTS.find((slot) =>
+        (finalData?.items || []).some(
+          (it) => it.slotId === slot.id && (it.estado === 'programada' || it.estado === 'en_reintento')
+        )
+      );
+      if (firstActiveWithPending) {
+        setSelectedSlotId(firstActiveWithPending.id);
+      } else if (rolled.targetSlotId) {
+        setSelectedSlotId(rolled.targetSlotId);
+      }
     } catch (e) {
       console.error('Error cargando cronograma diario:', e);
     } finally {
@@ -269,9 +290,18 @@ export default function IvrSchedulePage() {
     let activeSchedule = scheduleDataRef.current;
     if (!activeSchedule || !Array.isArray(activeSchedule.items) || activeSchedule.items.length === 0) {
       activeSchedule = await ivrScheduleService.getDailySchedule(hospId, true);
-      setScheduleData(activeSchedule);
-      scheduleDataRef.current = activeSchedule;
     }
+    // Reubicar automáticamente cualquier paciente sin contacto que hubiera quedado en una tanda pasada
+    if (trigger !== 'auto_schedule' && activeSchedule?.items?.length) {
+      const rolledBefore = rolloverPastPendingSlots(activeSchedule, new Date());
+      activeSchedule = rolledBefore.schedule || activeSchedule;
+      if (rolledBefore.movedCount > 0 && activeSchedule?.fecha && rolledBefore.targetSlotId) {
+        const cleanedCfg = ivrScheduleService.clearSlotDispatched(activeSchedule.fecha, rolledBefore.targetSlotId);
+        setConfig(cleanedCfg);
+      }
+    }
+    setScheduleData(activeSchedule);
+    scheduleDataRef.current = activeSchedule;
 
     const rawList = Array.isArray(activeSchedule?.items) ? activeSchedule.items : [];
     const scopedList = doctorAccess.restricted
@@ -323,6 +353,20 @@ export default function IvrSchedulePage() {
     let confirmed = 0;
     let retried = 0;
     let humanEscalated = 0;
+    let lastFailureReason = '';
+    let lastRetrySlotId = null;
+    let lastRetrySlotHora = null;
+
+    const formatFailureReasonEs = (rawReason) => {
+      const r = String(rawReason || '').trim();
+      if (!r) return 'Sin respuesta del destino';
+      const low = r.toLowerCase();
+      if (low.includes('503')) return 'Troncal SIP / OpenVox Puerto 13 devolvió SIP 503 (verificar línea/SIM Claro)';
+      if (low.includes('486') || low.includes('busy')) return 'Línea del paciente ocupada o rechazada';
+      if (low.includes('voicemail') || low.includes('machine') || low.includes('buzon')) return 'Buzón de voz detectado';
+      if (low.includes('did-not-answer') || low.includes('no-answer') || low.includes('timeout')) return 'Paciente no contestó';
+      return r;
+    };
 
     setResolutionDispatchState((prev) => ({
       ...prev,
@@ -394,7 +438,8 @@ export default function IvrSchedulePage() {
           scheduleDataRef.current,
           item.id,
           callRes,
-          config
+          config,
+          new Date()
         );
         if (applied?.schedule) {
           scheduleDataRef.current = applied.schedule;
@@ -402,9 +447,25 @@ export default function IvrSchedulePage() {
         }
 
         completed += 1;
-        if (applied.outcomeType === 'confirmed') confirmed += 1;
-        else if (applied.outcomeType === 'reassigned') retried += 1;
-        else if (applied.outcomeType === 'human') humanEscalated += 1;
+        if (applied.outcomeType === 'confirmed') {
+          confirmed += 1;
+        } else {
+          lastFailureReason = formatFailureReasonEs(callRes?.endedReason || callRes?.reason || callRes?.message);
+          if (applied.outcomeType === 'reassigned') {
+            retried += 1;
+            const movedItem = applied.schedule?.items?.find((it) => it.id === item.id);
+            if (movedItem?.slotId) {
+              lastRetrySlotId = movedItem.slotId;
+              lastRetrySlotHora = movedItem.slotHora || applied.nextRetrySlotHora || null;
+              if (applied.schedule?.fecha) {
+                const clearedCfg = ivrScheduleService.clearSlotDispatched(applied.schedule.fecha, movedItem.slotId);
+                setConfig(clearedCfg);
+              }
+            }
+          } else if (applied.outcomeType === 'human') {
+            humanEscalated += 1;
+          }
+        }
 
         setResolutionDispatchState((prev) => ({
           ...prev,
@@ -420,14 +481,19 @@ export default function IvrSchedulePage() {
         const updatedCfg = ivrScheduleService.markSlotDispatched(todayIso, batch.slotId);
         setConfig(updatedCfg);
       }
+      if (lastRetrySlotId && confirmed === 0) {
+        setSelectedSlotId(lastRetrySlotId);
+      }
 
       const finishedTime = new Date().toLocaleTimeString('es-CO', {
         hour: '2-digit',
         minute: '2-digit',
       });
+      const retryNote = lastRetrySlotHora ? ` (reprogramado a ${lastRetrySlotHora})` : '';
+      const failureNote = confirmed === 0 && lastFailureReason ? ` · Motivo: ${lastFailureReason}` : '';
       const summaryText = stopRequestedRef.current
-        ? `Detenido a las ${finishedTime}: ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} a reintento`
-        : `Tanda ${batch.slotHora || ''} (${finishedTime}): ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} reintento · ${humanEscalated} gestión humana`;
+        ? `Detenido a las ${finishedTime}: ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} a reintento${retryNote}`
+        : `Tanda ${batch.slotHora || ''} (${finishedTime}): ${completed}/${total} procesados · ${confirmed} exitosas · ${retried} reintento${retryNote} · ${humanEscalated} gestión humana${failureNote}`;
 
       setResolutionDispatchState((prev) => ({
         ...prev,
@@ -441,7 +507,7 @@ export default function IvrSchedulePage() {
           ? '⏹️ Lanzamiento Resolución 3280 detenido'
           : confirmed > 0
           ? `✅ Resolución 3280 ejecutada (${confirmed}/${completed} exitosas)`
-          : `⚠️ Tanda Resolución 3280 finalizada (${completed}/${total})`,
+          : `⚠️ Sin contacto en tanda ${batch.slotHora || ''} (${completed}/${total})`,
         description: summaryText,
         variant: !stopRequestedRef.current && confirmed === 0 && completed > 0 ? 'destructive' : 'default',
       });
@@ -467,22 +533,34 @@ export default function IvrSchedulePage() {
     }
   };
 
-  // Ejecutar tandas REALES automáticamente en orden cronológico mientras la Resolución 3280 esté ACTIVA
+  // Mantener la cola siempre al día (ningún paciente sin contacto queda atrapado en tandas pasadas)
+  // y ejecutar tandas REALES automáticamente cuando la Resolución 3280 esté ACTIVA.
   useEffect(() => {
-    if (!canLaunchResolution || !config.resolutionActive || !scheduleData?.items?.length) return;
+    if (!scheduleData?.items?.length) return;
     if (dispatchRunningRef.current) return;
 
     const todayIso = scheduleData.fecha;
-    const startIdx = Math.max(
-      0,
-      IVR_TIME_SLOTS.findIndex((s) => s.id === (config.resolutionStartSlotId || nextSlotInfo.slot.id))
-    );
     const nowMin = nowTick.getHours() * 60 + nowTick.getMinutes();
+
+    if (!canLaunchResolution || !config.resolutionActive) {
+      const rolled = rolloverPastPendingSlots(scheduleData, nowTick);
+      if (rolled.movedCount > 0 && rolled.schedule) {
+        scheduleDataRef.current = rolled.schedule;
+        setScheduleData(rolled.schedule);
+        if (todayIso && rolled.targetSlotId) {
+          const cleanedCfg = ivrScheduleService.clearSlotDispatched(todayIso, rolled.targetSlotId);
+          setConfig(cleanedCfg);
+        }
+      }
+      return;
+    }
+
     const dispatchedToday = Array.isArray(config.resolutionDispatchedByDate?.[todayIso])
       ? config.resolutionDispatchedByDate[todayIso]
       : [];
 
-    const dueSlot = IVR_TIME_SLOTS.slice(startIdx).find((slot) => {
+    // Revisar CUALQUIER tanda vencida o en curso (sin excluir tandas anteriores con pacientes pendientes)
+    const dueSlot = IVR_TIME_SLOTS.find((slot) => {
       if (nowMin < slot.minutesFromMidnight) return false;
       if (dispatchedToday.includes(slot.id)) return false;
       return scheduleData.items.some(
@@ -490,7 +568,19 @@ export default function IvrSchedulePage() {
       );
     });
 
-    if (!dueSlot) return;
+    if (!dueSlot) {
+      // Si había algún paciente pendiente en una tanda ya marcada como enviada del pasado, reubicarlo a la próxima tanda futura
+      const rolled = rolloverPastPendingSlots(scheduleData, nowTick);
+      if (rolled.movedCount > 0 && rolled.schedule) {
+        scheduleDataRef.current = rolled.schedule;
+        setScheduleData(rolled.schedule);
+        if (todayIso && rolled.targetSlotId) {
+          const cleanedCfg = ivrScheduleService.clearSlotDispatched(todayIso, rolled.targetSlotId);
+          setConfig(cleanedCfg);
+        }
+      }
+      return;
+    }
 
     const updatedCfg = ivrScheduleService.markSlotDispatched(todayIso, dueSlot.id);
     setConfig(updatedCfg);

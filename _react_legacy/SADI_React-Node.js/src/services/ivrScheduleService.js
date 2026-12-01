@@ -268,20 +268,151 @@ export function selectResolutionBatchToDispatch(
 }
 
 /**
+ * Devuelve la siguiente tanda FUTURA válida para un reintento, garantizando que
+ * un paciente sin contacto NUNCA quede varado en una tanda del pasado (ej. 09:00 AM cuando es 01:20 PM).
+ */
+export function resolveNextRetrySlot(curSlotIdx, nowDate = new Date()) {
+  const nextUpcoming = getNextTandaSlotForTime(nowDate);
+  const safeCurIdx = Number.isInteger(curSlotIdx) && curSlotIdx >= 0 ? curSlotIdx : 0;
+
+  if (!nextUpcoming.isNextWorkday) {
+    const minFutureIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === nextUpcoming.slot.id);
+    if (minFutureIdx >= 0) {
+      // Si la tanda actual ya quedó en el pasado (< minFutureIdx), saltar directo a la próxima tanda activa.
+      // Si la tanda actual es presente o futura (>= minFutureIdx), avanzar a la tanda siguiente.
+      const targetIdx = safeCurIdx < minFutureIdx ? minFutureIdx : safeCurIdx + 1;
+      if (targetIdx < IVR_TIME_SLOTS.length) {
+        return { slot: IVR_TIME_SLOTS[targetIdx], slotIndex: targetIdx };
+      }
+      return null;
+    }
+  }
+
+  // Fuera de horario laboral (> 05:30 PM) o fallback: solo avanzar si existe tanda posterior
+  const fallbackIdx = safeCurIdx + 1;
+  if (fallbackIdx < IVR_TIME_SLOTS.length) {
+    return { slot: IVR_TIME_SLOTS[fallbackIdx], slotIndex: fallbackIdx };
+  }
+  return null;
+}
+
+/**
+ * Reubica automáticamente cualquier paciente sin contacto ('programada' o 'en_reintento')
+ * que haya quedado en una tanda anterior a la hora actual hacia las tandas activas/próximas
+ * del día (desde la próxima tanda hábil en adelante, orden P1 -> P5 y máx. 25/tanda).
+ */
+export function rolloverPastPendingSlots(schedule, nowDate = new Date()) {
+  if (!schedule || !Array.isArray(schedule.items) || schedule.items.length === 0) {
+    return { schedule, movedCount: 0, targetSlotId: getNextTandaSlotForTime(nowDate).slot.id };
+  }
+
+  const todayIso = getColombiaTodayIso(nowDate);
+  if (schedule.fecha && schedule.fecha !== todayIso) {
+    return { schedule, movedCount: 0, targetSlotId: IVR_TIME_SLOTS[0].id };
+  }
+
+  const nextUpcoming = getNextTandaSlotForTime(nowDate);
+  if (nextUpcoming.isNextWorkday) {
+    return { schedule, movedCount: 0, targetSlotId: IVR_TIME_SLOTS[0].id };
+  }
+
+  const minFutureIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === nextUpcoming.slot.id);
+  if (minFutureIdx <= 0) {
+    return { schedule, movedCount: 0, targetSlotId: nextUpcoming.slot.id };
+  }
+
+  // Identificar pacientes sin contacto atrapados en tandas anteriores (< minFutureIdx)
+  const strandedIds = new Set();
+  const slotCounts = new Array(IVR_TIME_SLOTS.length).fill(0);
+
+  for (const item of schedule.items) {
+    const idx = IVR_TIME_SLOTS.findIndex((s) => s.id === item.slotId);
+    const isPending = item.estado === 'programada' || item.estado === 'en_reintento';
+    if (isPending && idx >= 0 && idx < minFutureIdx) {
+      strandedIds.add(item.id);
+    } else if (idx >= minFutureIdx && idx < IVR_TIME_SLOTS.length) {
+      slotCounts[idx] += 1;
+    }
+  }
+
+  if (strandedIds.size === 0) {
+    return { schedule, movedCount: 0, targetSlotId: nextUpcoming.slot.id };
+  }
+
+  const strandedSorted = schedule.items
+    .filter((it) => strandedIds.has(it.id))
+    .sort(
+      (a, b) =>
+        (Number(a.prioridad) || 5) - (Number(b.prioridad) || 5) ||
+        (Number(a.ordenCola) || 0) - (Number(b.ordenCola) || 0)
+    );
+
+  const assignmentById = new Map();
+  let cursorSlot = minFutureIdx;
+  for (const it of strandedSorted) {
+    while (cursorSlot < IVR_TIME_SLOTS.length - 1 && slotCounts[cursorSlot] >= MAX_PATIENTS_PER_BATCH) {
+      cursorSlot += 1;
+    }
+    const targetSlot = IVR_TIME_SLOTS[cursorSlot] || nextUpcoming.slot;
+    slotCounts[cursorSlot] = (slotCounts[cursorSlot] || 0) + 1;
+    assignmentById.set(it.id, { slot: targetSlot, slotIndex: cursorSlot });
+  }
+
+  const nextItems = schedule.items.map((item) => {
+    const target = assignmentById.get(item.id);
+    if (!target) return item;
+    return {
+      ...item,
+      slotId: target.slot.id,
+      slotHora: target.slot.hora,
+      slotIndex: target.slotIndex,
+      ultimaInteraccion:
+        item.ultimaInteraccion ||
+        `Reubicado automáticamente a tanda activa ${target.slot.hora} (pendiente de contacto)`,
+    };
+  });
+
+  const updatedSchedule = {
+    ...schedule,
+    items: nextItems,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(updatedSchedule));
+  } catch {
+    // ignore storage errors in tests / restricted environments
+  }
+
+  return {
+    schedule: updatedSchedule,
+    movedCount: strandedIds.size,
+    targetSlotId: nextUpcoming.slot.id,
+  };
+}
+
+/**
  * Aplica al cronograma diario el resultado REAL devuelto por `liveCallLifecycleService.executeLiveCall`
  * sin simulaciones inventadas, persistiendo el avance en localStorage.
  */
-export function applyRealCallOutcomeToSchedule(currentSchedule, itemId, callResult, cfgOverride = null) {
+export function applyRealCallOutcomeToSchedule(
+  currentSchedule,
+  itemId,
+  callResult,
+  cfgOverride = null,
+  nowDate = new Date()
+) {
   if (!currentSchedule || !Array.isArray(currentSchedule.items)) {
-    return { schedule: currentSchedule, outcomeType: 'unchanged' };
+    return { schedule: currentSchedule, outcomeType: 'unchanged', nextRetrySlotHora: null };
   }
 
   const cfg = cfgOverride || ivrScheduleService.getConfig();
-  const nowStr = new Date().toLocaleTimeString('es-CO', {
+  const nowStr = nowDate.toLocaleTimeString('es-CO', {
     hour: '2-digit',
     minute: '2-digit',
   });
   let outcomeType = 'unchanged';
+  let nextRetrySlotHora = null;
 
   const nextItems = currentSchedule.items.map((rawItem) => {
     if (rawItem.id !== itemId) return rawItem;
@@ -321,7 +452,9 @@ export function applyRealCallOutcomeToSchedule(currentSchedule, itemId, callResu
 
     const isVoicemail = /voicemail|buzon|machine|early_media/i.test(reason);
     const curSlotIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === item.slotId);
-    const nextSlot = curSlotIdx >= 0 ? IVR_TIME_SLOTS[curSlotIdx + 1] || null : null;
+    const retryTarget = resolveNextRetrySlot(curSlotIdx, nowDate);
+    const nextSlot = retryTarget?.slot || null;
+    const nextSlotIdx = retryTarget?.slotIndex ?? curSlotIdx + 1;
     const autoRetry = Boolean(cfg.retryUntilAnswered || cfg.autoRequeueNextTanda);
     const shouldRetry = autoRetry
       ? Boolean(nextSlot)
@@ -336,7 +469,8 @@ export function applyRealCallOutcomeToSchedule(currentSchedule, itemId, callResu
       item.estado = 'en_reintento';
       item.slotId = nextSlot.id;
       item.slotHora = nextSlot.hora;
-      item.slotIndex = curSlotIdx + 1;
+      item.slotIndex = nextSlotIdx;
+      nextRetrySlotHora = nextSlot.hora;
       item.ultimaInteraccion = `${nowStr} - Sin contacto (${reason || 'fallida'}). Reasignado a tanda ${nextSlot.hora}`;
       item.historialIntentos.push({
         tanda: rawItem.slotHora || 'En vivo',
@@ -372,7 +506,7 @@ export function applyRealCallOutcomeToSchedule(currentSchedule, itemId, callResu
     // ignore storage errors in tests / restricted environments
   }
 
-  return { schedule: updatedSchedule, outcomeType };
+  return { schedule: updatedSchedule, outcomeType, nextRetrySlotHora };
 }
 
 export const ivrScheduleService = {
@@ -483,6 +617,20 @@ export const ivrScheduleService = {
   },
 
   /**
+   * Quita la marca de despachada de una tanda futura cuando recibe pacientes reubicados o en reintento.
+   */
+  clearSlotDispatched(dateISO, slotId) {
+    const cfg = this.getConfig();
+    const byDate = { ...(cfg.resolutionDispatchedByDate || {}) };
+    const existing = Array.isArray(byDate[dateISO]) ? byDate[dateISO] : [];
+    if (existing.includes(slotId)) {
+      byDate[dateISO] = existing.filter((id) => id !== slotId);
+      return this.saveConfig({ resolutionDispatchedByDate: byDate });
+    }
+    return cfg;
+  },
+
+  /**
    * Obtiene el cronograma diario REAL de la Resolución 3280 desde Postgres
    * estrictamente ordenado por prioridad clínica (P1 -> P2 -> P3 -> P4 -> P5).
    * - Top 500 -> Cola de voz en 20 tandas de 25 pacientes (08:00 AM - 05:30 PM).
@@ -507,7 +655,8 @@ export const ivrScheduleService = {
             Number(parsed.totalUniversoBD || 0) > 0 &&
             Array.isArray(parsed.alternateChannelItems)
           ) {
-            return parsed;
+            const rolled = rolloverPastPendingSlots(parsed, new Date());
+            return rolled.schedule;
           }
         }
       } catch (e) {
@@ -727,12 +876,19 @@ export const ivrScheduleService = {
         return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
       });
 
-    // Top 500 entran a las 20 Tandas de Voz (25 por tanda, en orden estricto P1 -> P5)
+    // Top 500 entran a las Tandas de Voz (25 por tanda, en orden estricto P1 -> P5).
+    // Para el día en curso, arrancar desde la próxima tanda activa para nunca dejar pacientes varados en horas ya pasadas.
     const voiceQueue = normalizedAll.slice(0, DAILY_CALL_CAPACITY);
     const overflowQueue = normalizedAll.slice(DAILY_CALL_CAPACITY);
+    const isTodaySchedule = opDateISO === getColombiaTodayIso();
+    const nextUpcoming = getNextTandaSlotForTime(new Date());
+    const baseSlotIdx =
+      isTodaySchedule && !nextUpcoming.isNextWorkday
+        ? Math.max(0, IVR_TIME_SLOTS.findIndex((s) => s.id === nextUpcoming.slot.id))
+        : 0;
 
     const scheduleItems = voiceQueue.map((item, idx) => {
-      const slotIdx = Math.min(Math.floor(idx / MAX_PATIENTS_PER_BATCH), IVR_TIME_SLOTS.length - 1);
+      const slotIdx = Math.min(baseSlotIdx + Math.floor(idx / MAX_PATIENTS_PER_BATCH), IVR_TIME_SLOTS.length - 1);
       const slot = IVR_TIME_SLOTS[slotIdx] || IVR_TIME_SLOTS[0];
       return {
         ...item,
@@ -949,7 +1105,9 @@ export const ivrScheduleService = {
       if (!isMatch) return item;
 
       const curSlotIdx = IVR_TIME_SLOTS.findIndex((s) => s.id === item.slotId);
-      const nextSlot = curSlotIdx >= 0 ? IVR_TIME_SLOTS[curSlotIdx + 1] || null : null;
+      const retryTarget = resolveNextRetrySlot(curSlotIdx, new Date());
+      const nextSlot = retryTarget?.slot || null;
+      const nextSlotIdx = retryTarget?.slotIndex ?? curSlotIdx + 1;
       item.intentos = (item.intentos || 0) + 1;
       item.deteccionBuzon = true;
       item.resultadoDTMF = 'buzon';
@@ -972,7 +1130,7 @@ export const ivrScheduleService = {
         item.estado = 'en_reintento';
         item.slotId = nextSlot.id;
         item.slotHora = nextSlot.hora;
-        item.slotIndex = curSlotIdx + 1;
+        item.slotIndex = nextSlotIdx;
         item.ultimaInteraccion = `${nowStr} - Buzón cortado sin cobro (${capaDeteccion}). Reasignado a ${nextSlot.hora}`;
       } else {
         item.estado = 'caso_aislado_humano';
