@@ -295,9 +295,6 @@ export default function HistogramPage() {
                   4 Canales · Bloques S1–S{weeks.length}
                 </span>
               </div>
-              <p className="text-xs text-cyan-100/90 mt-1 max-w-2xl leading-relaxed">
-                Jerarquía real <strong>1. Canal → 1.1 Curso de Vida → 1.1.1 Grupos de Riesgo</strong> con lógica de color por intensidad de impacto semanal. Separa estrictamente <strong>Pacientes Únicos</strong> de <strong>Intervenciones Totales</strong>.
-              </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {doctorAccess.restricted && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-white">
@@ -371,7 +368,7 @@ export default function HistogramPage() {
                     </span>
                     <div className="min-w-0">
                       <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
-                        Histograma {ch.number}
+                        Histograma
                       </span>
                       <span className="text-sm font-black text-slate-900 dark:text-white truncate block">
                         {ch.shortName}
@@ -443,12 +440,12 @@ export default function HistogramPage() {
               <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-0.5">
                 <button
                   type="button"
-                  onClick={() => setAnchorMonday((prev) => addDaysIso(prev, -28))}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 flex items-center gap-1 transition-colors"
-                  title="Retroceder 4 semanas"
+                  onClick={() => setAnchorMonday((prev) => addDaysIso(prev, -7))}
+                  className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center justify-center transition-colors"
+                  aria-label="Semana anterior"
+                  title="Semana anterior"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  4 sem
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -475,12 +472,12 @@ export default function HistogramPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAnchorMonday((prev) => addDaysIso(prev, 28))}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 flex items-center gap-1 transition-colors"
-                  title="Avanzar 4 semanas"
+                  onClick={() => setAnchorMonday((prev) => addDaysIso(prev, 7))}
+                  className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center justify-center transition-colors"
+                  aria-label="Semana siguiente"
+                  title="Semana siguiente"
                 >
-                  4 sem
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
@@ -599,7 +596,7 @@ export default function HistogramPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-base sm:text-lg font-black tracking-tight">
-                          {ch.number}. {ch.name}
+                          {ch.name}
                         </h2>
                         {isDisabled && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-900/40 border border-white/25 text-slate-200">
@@ -672,10 +669,10 @@ export default function HistogramPage() {
                           }`}
                         >
                           <div className="text-[11px] font-black uppercase tracking-wider">
-                            Jerarquía (1 · 1.1 · 1.1.1)
+                            Canal / Curso de Vida
                           </div>
                           <div className="text-[9.5px] font-normal text-white/75 mt-0.5">
-                            Canal → Curso de Vida → Grupos de Riesgo
+                            Grupos de Riesgo intervenidos
                           </div>
                         </th>
                         <th
@@ -748,11 +745,9 @@ export default function HistogramPage() {
                         >
                           <div className="flex items-center gap-2">
                             <span
-                              className="px-1.5 py-0.5 rounded-md text-[9.5px] font-black text-white shrink-0"
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: isDisabled ? '#64748B' : ch.accentHex }}
-                            >
-                              {ch.number}
-                            </span>
+                            />
                             <span className="font-black text-slate-900 dark:text-white text-xs truncate">
                               Total {ch.shortName} (todos los cursos)
                             </span>
@@ -798,7 +793,7 @@ export default function HistogramPage() {
                                     channelName: ch.name,
                                     channelHex: isDisabled ? '#64748B' : ch.accentHex,
                                     disabled: isDisabled,
-                                    title: `${ch.number}. Total ${ch.shortName}`,
+                                    title: `Total ${ch.shortName}`,
                                     week: w,
                                     cell,
                                     byCurso: cell?.byCurso || [],
@@ -890,9 +885,6 @@ export default function HistogramPage() {
                                     </span>
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="text-[9.5px] font-bold text-slate-400 shrink-0">
-                                          {curso.hierarchyCode}
-                                        </span>
                                         <span className={`text-[11px] font-extrabold truncate ${
                                           curso.hasActivity && !isDisabled
                                             ? 'text-slate-900 dark:text-white'
@@ -969,7 +961,7 @@ export default function HistogramPage() {
                                             channelName: ch.name,
                                             channelHex: isDisabled ? '#64748B' : ch.accentHex,
                                             disabled: isDisabled,
-                                            title: `${curso.hierarchyCode} · ${curso.letra}. ${curso.nombre}`,
+                                            title: `${curso.letra}. ${curso.nombre}`,
                                             subtitle: curso.rango,
                                             week: w,
                                             cell,
@@ -1011,10 +1003,8 @@ export default function HistogramPage() {
                                       className="bg-slate-50/75 dark:bg-slate-800/35 hover:bg-slate-100/80 dark:hover:bg-slate-800/65 transition-colors"
                                     >
                                       <td className="sticky left-0 z-10 pl-10 pr-3 py-1.5 border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/95">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="text-[9px] font-mono font-bold text-slate-400 shrink-0">
-                                            {rg.hierarchyCode}
-                                          </span>
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 shrink-0" />
                                           <span
                                             className={`text-[10.5px] truncate ${
                                               rg.hasActivity
@@ -1066,7 +1056,7 @@ export default function HistogramPage() {
                                                   channelName: ch.name,
                                                   channelHex: ch.accentHex,
                                                   disabled: false,
-                                                  title: `${rg.hierarchyCode} · ${rg.nombre}`,
+                                                  title: rg.nombre,
                                                   subtitle: `Curso: ${curso.letra}. ${curso.nombre}`,
                                                   week: w,
                                                   cell: rCell,
@@ -1118,7 +1108,7 @@ export default function HistogramPage() {
                       ))}
                     </div>
                     <span>
-                      Haz clic en cualquier <strong>Curso de Vida (1.1)</strong> para desplegar sus <strong>Grupos de Riesgo (1.1.1)</strong>.
+                      Haz clic en cualquier <strong>Curso de Vida</strong> para desplegar sus <strong>Grupos de Riesgo</strong>.
                     </span>
                   </div>
                 )}

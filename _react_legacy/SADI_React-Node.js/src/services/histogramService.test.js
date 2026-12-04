@@ -4,6 +4,7 @@ import {
   getMondayOfWeekIso,
   aggregateWeeklyHistogram,
   deduplicateChannelEvents,
+  safeSupabaseQuery,
   computeImpactTier,
   resolveRiskGroupIds,
 } from './histogramService';
@@ -100,15 +101,50 @@ describe('histogramService · weekly 3-level channel aggregation', () => {
     expect(waCh.uniquePatients).toBe(0);
   });
 
-  it('deduplicates mirrored events across different tables within 120 seconds', () => {
+  it('deduplicates mirrored events across different tables within 120 seconds and same-duration call webhook mirrors', () => {
     const rows = [
       { id: 's1', source_table: 'openvox_sms_dispatches', channel: 'sms', patient_id: 'p1', created_at: '2026-11-27T21:22:32Z' },
       { id: 'c1', source_table: 'campaign_channel_traceability', channel: 'sms', patient_id: 'p1', created_at: '2026-11-27T21:22:35Z' },
       { id: 's2', source_table: 'openvox_sms_dispatches', channel: 'sms', patient_id: 'p1', created_at: '2026-11-27T21:22:40Z' },
+      // Llamada Vapi al inicio (172s) + espejo ai_contact_evidence al terminar (191s después)
+      { id: 'v1', source_table: 'vapi_agent_sessions', channel: 'call', patient_id: 'p1', duracion_segundos: 172, created_at: '2026-11-27T20:12:02Z' },
+      { id: 'e1', source_table: 'ai_contact_evidence', channel: 'call', patient_id: 'p1', duracion_segundos: 172, created_at: '2026-11-27T20:15:13Z' },
+      // Llamada histórica distinta en octubre (debe conservarse)
+      { id: 'e2', source_table: 'ai_contact_evidence', channel: 'call', patient_id: 'p1', duracion_segundos: 84, created_at: '2026-10-27T17:28:19Z' },
     ];
     const deduped = deduplicateChannelEvents(rows);
-    // Misma tabla (s1 y s2) se conservan; espejo cross-tabla (c1) se elimina
-    expect(deduped.map((r) => r.id)).toEqual(['s1', 's2']);
+    expect(deduped.map((r) => r.id)).toEqual(['e2', 'v1', 's1', 's2']);
+  });
+
+  it('safeSupabaseQuery handles PostgREST-style thenables without .catch and isolates errors', async () => {
+    // Simula PostgrestFilterBuilder: tiene .then pero NO tiene .catch
+    const thenableOk = {
+      then(resolve) {
+        resolve({ data: [{ id: 1 }, { id: 2 }], error: null });
+      },
+    };
+    const thenablePgErr = {
+      then(resolve) {
+        resolve({ data: null, error: { message: 'permission denied' } });
+      },
+    };
+    const thenableReject = {
+      then(_resolve, reject) {
+        reject(new Error('network down'));
+      },
+    };
+
+    expect(typeof thenableOk.catch).toBe('undefined');
+    const r1 = await safeSupabaseQuery(thenableOk, 'ok');
+    const r2 = await safeSupabaseQuery(thenablePgErr, 'pg_err');
+    const r3 = await safeSupabaseQuery(thenableReject, 'net_err');
+
+    expect(r1.data).toHaveLength(2);
+    expect(r1.error).toBeNull();
+    expect(r2.data).toEqual([]);
+    expect(r2.error).toBeTruthy();
+    expect(r3.data).toEqual([]);
+    expect(r3.error).toBeInstanceOf(Error);
   });
 
   it('computes impact color tiers and risk group extraction + SIP failover classifier', () => {

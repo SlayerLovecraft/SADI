@@ -14,6 +14,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import {
   CHANNEL_AVAILABILITY,
   getColombiaTodayIso,
@@ -632,8 +633,31 @@ export function aggregateWeeklyHistogram({
 }
 
 /**
+ * Ejecuta de forma segura un query builder de Supabase (thenable sin `.catch` nativo)
+ * o una función que devuelve un query builder, aislando errores/timeouts sin abortar
+ * el resto de consultas paralelas.
+ */
+export async function safeSupabaseQuery(queryOrFn, label = 'query', { recoverAuth = false } = {}) {
+  try {
+    const res = recoverAuth && typeof queryOrFn === 'function'
+      ? await runWithSupabaseAuthRecovery(supabase, queryOrFn, 15000, `Timeout consultando ${label}`)
+      : await Promise.resolve(typeof queryOrFn === 'function' ? queryOrFn() : queryOrFn);
+    if (res?.error) {
+      console.warn(`[histogramService] Error en ${label}:`, res.error.message || res.error);
+      return { data: [], error: res.error };
+    }
+    return { data: Array.isArray(res?.data) ? res.data : [], error: null };
+  } catch (err) {
+    console.warn(`[histogramService] Excepción en ${label}:`, err?.message || err);
+    return { data: [], error: err };
+  }
+}
+
+/**
  * Deduplica registros reflejados en más de una tabla dentro de una ventana de 120 segundos
  * para el mismo canal y el mismo paciente (por ej. openvox_sms_dispatches + campaign_channel_traceability).
+ * Para llamadas (`call`) con la misma `duracion_segundos > 0` (p. ej. vapi_agent_sessions al iniciar
+ * y ai_contact_evidence al finalizar el webhook), amplía la ventana a `duracion + 90s`.
  */
 export function deduplicateChannelEvents(rawEvents = []) {
   const sorted = [...rawEvents].sort(
@@ -653,13 +677,19 @@ export function deduplicateChannelEvents(rawEvents = []) {
     const evMs = new Date(ev.created_at).getTime();
     if (Number.isNaN(evMs)) continue;
     const pKey = makePatientKey(ev);
+    const evDur = Number(ev.duracion_segundos || 0);
 
     const dup = kept.some((k) => {
       if (k.channel !== ev.channel) return false;
       if (k.source_table === ev.source_table) return false; // Misma tabla = eventos legítimos distintos
       if (makePatientKey(k) !== pKey) return false;
       const kMs = new Date(k.created_at).getTime();
-      return Math.abs(kMs - evMs) <= 120000;
+      const kDur = Number(k.duracion_segundos || 0);
+      const windowMs =
+        ev.channel === 'call' && evDur > 0 && kDur > 0 && evDur === kDur
+          ? Math.max(120, evDur + 90) * 1000
+          : 120000;
+      return Math.abs(kMs - evMs) <= windowMs;
     });
 
     if (!dup) {
@@ -679,19 +709,24 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   // Si estamos en sandbox local de 1 paciente, resolver primero su patient_id real
   let singlePatient = null;
   if (singleDoc) {
-    const { data: pList } = await supabase
-      .from('patients')
-      .select('patient_id, document, name, birthdate, sex, curso_vida, grupo_riesgo, grupos_riesgo, program')
-      .eq('document', singleDoc)
-      .limit(1);
-    if (Array.isArray(pList) && pList.length > 0) {
+    const { data: pList } = await safeSupabaseQuery(
+      () =>
+        supabase
+          .from('patients')
+          .select('patient_id, document, name, birthdate, sex, curso_vida, grupo_riesgo, grupos_riesgo, program, phone, email')
+          .eq('document', singleDoc)
+          .limit(1),
+      'patients(singleDoc)',
+      { recoverAuth: true }
+    );
+    if (pList.length > 0) {
       singlePatient = pList[0];
     }
   }
 
   const singlePid = singlePatient?.patient_id ? String(singlePatient.patient_id) : null;
 
-  const qVapi = (() => {
+  const buildVapiQuery = () => {
     let q = supabase
       .from('vapi_agent_sessions')
       .select('id, vapi_call_id, patient_id, hospital_id, telefono_llamado, estado_llamada, duracion_segundos, deteccion_buzon, motivo_corte, created_at')
@@ -700,9 +735,9 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     if (singlePid) q = q.eq('patient_id', singlePid);
     else if (hospitalId) q = q.eq('hospital_id', hospitalId);
     return q;
-  })();
+  };
 
-  const qSms = (() => {
+  const buildSmsQuery = () => {
     let q = supabase
       .from('openvox_sms_dispatches')
       .select('id, gateway_message_id, patient_id, hospital_id, to_phone, status, created_at')
@@ -711,20 +746,27 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     if (singlePid) q = q.eq('patient_id', singlePid);
     else if (hospitalId) q = q.eq('hospital_id', hospitalId);
     return q;
-  })();
+  };
 
-  const qCct = (() => {
+  const buildCctQuery = () => {
     let q = supabase
       .from('campaign_channel_traceability')
       .select('id, external_ref_id, patient_id, patient_document, patient_name, hospital_id, contact_destination, channel, delivery_status, response_status, campaign_name, sent_at, created_at')
       .order('created_at', { ascending: false })
       .limit(2500);
-    if (singleDoc) q = q.eq('patient_document', singleDoc);
-    else if (hospitalId) q = q.eq('hospital_id', hospitalId);
+    if (singlePid && singleDoc) {
+      q = q.or(`patient_id.eq.${singlePid},patient_document.eq.${singleDoc}`);
+    } else if (singleDoc) {
+      q = q.eq('patient_document', singleDoc);
+    } else if (singlePid) {
+      q = q.eq('patient_id', singlePid);
+    } else if (hospitalId) {
+      q = q.eq('hospital_id', hospitalId);
+    }
     return q;
-  })();
+  };
 
-  const qEvidence = (() => {
+  const buildEvidenceQuery = () => {
     let q = supabase
       .from('ai_contact_evidence')
       .select('id, patient_id, canal, telefono_destino, resultado_contacto, deteccion_buzon, duracion_segundos, created_at')
@@ -732,9 +774,9 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
       .limit(2500);
     if (singlePid) q = q.eq('patient_id', singlePid);
     return q;
-  })();
+  };
 
-  const qInteractions = (() => {
+  const buildInteractionsQuery = () => {
     let q = supabase
       .from('interactions')
       .select('id, patient_id, hospital_id, patient_phone, patient_email, tipo, estado, created_at')
@@ -743,21 +785,22 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     if (singlePid) q = q.eq('patient_id', singlePid);
     else if (hospitalId) q = q.eq('hospital_id', hospitalId);
     return q;
-  })();
+  };
 
   const [vapiRes, smsRes, cctRes, evRes, intRes] = await Promise.all([
-    qVapi.catch(() => ({ data: [] })),
-    qSms.catch(() => ({ data: [] })),
-    qCct.catch(() => ({ data: [] })),
-    qEvidence.catch(() => ({ data: [] })),
-    qInteractions.catch(() => ({ data: [] })),
+    safeSupabaseQuery(buildVapiQuery, 'vapi_agent_sessions', { recoverAuth: true }),
+    safeSupabaseQuery(buildSmsQuery, 'openvox_sms_dispatches', { recoverAuth: true }),
+    safeSupabaseQuery(buildCctQuery, 'campaign_channel_traceability', { recoverAuth: true }),
+    safeSupabaseQuery(buildEvidenceQuery, 'ai_contact_evidence', { recoverAuth: true }),
+    safeSupabaseQuery(buildInteractionsQuery, 'interactions', { recoverAuth: true }),
   ]);
 
   const raw = [];
 
-  for (const r of vapiRes?.data || []) {
+  for (const r of vapiRes.data) {
     const est = String(r.estado_llamada || '').toLowerCase();
-    const isOk = !r.deteccion_buzon && ['completada', 'completed', 'exitosa'].includes(est) && Number(r.duracion_segundos || 0) > 0;
+    const dur = Number(r.duracion_segundos || 0);
+    const isOk = !r.deteccion_buzon && ['completada', 'completed', 'exitosa'].includes(est) && dur > 0;
     const isPending = ['en_curso', 'calling', 'ringing', 'queued'].includes(est);
     raw.push({
       id: `vapi:${r.id}`,
@@ -767,12 +810,13 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.telefono_llamado || '',
+      duracion_segundos: dur,
       outcomeKind: isOk ? 'effective' : isPending ? 'pending' : 'failed',
       created_at: r.created_at,
     });
   }
 
-  for (const r of smsRes?.data || []) {
+  for (const r of smsRes.data) {
     const st = String(r.status || '').toLowerCase();
     const isOk = ['sent', 'delivered', 'enviado', 'entregado'].includes(st);
     const isFail = ['failed', 'fallido', 'error', 'aborted_purged'].includes(st);
@@ -789,7 +833,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     });
   }
 
-  for (const r of cctRes?.data || []) {
+  for (const r of cctRes.data) {
     const ch = normalizeChannel(r.channel);
     if (!ch) continue;
     const del = String(r.delivery_status || '').toLowerCase();
@@ -809,7 +853,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     });
   }
 
-  for (const r of evRes?.data || []) {
+  for (const r of evRes.data) {
     const ch = normalizeChannel(r.canal) || 'call';
     const resStr = String(r.resultado_contacto || '').toLowerCase();
     const isOk = !r.deteccion_buzon && (resStr.includes('exitoso') || resStr.includes('confirm'));
@@ -821,12 +865,13 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.telefono_destino || '',
+      duracion_segundos: Number(r.duracion_segundos || 0),
       outcomeKind: isOk ? 'effective' : 'failed',
       created_at: r.created_at,
     });
   }
 
-  for (const r of intRes?.data || []) {
+  for (const r of intRes.data) {
     const ch = normalizeChannel(r.tipo);
     if (!ch) continue;
     const est = String(r.estado || '').toLowerCase();
@@ -857,11 +902,16 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     const CHUNK = 150;
     for (let i = 0; i < uniquePids.length; i += CHUNK) {
       const slice = uniquePids.slice(i, i + CHUNK);
-      const { data: pRows } = await supabase
-        .from('patients')
-        .select('patient_id, document, name, birthdate, sex, curso_vida, grupo_riesgo, grupos_riesgo, program')
-        .in('patient_id', slice);
-      for (const p of pRows || []) {
+      const { data: pRows } = await safeSupabaseQuery(
+        () =>
+          supabase
+            .from('patients')
+            .select('patient_id, document, name, birthdate, sex, curso_vida, grupo_riesgo, grupos_riesgo, program')
+            .in('patient_id', slice),
+        'patients(batch)',
+        { recoverAuth: true }
+      );
+      for (const p of pRows) {
         if (p.patient_id) patientMap.set(String(p.patient_id), p);
         if (p.document) patientMap.set(`doc:${String(p.document).trim()}`, p);
       }
@@ -896,7 +946,6 @@ export function exportHistogramToExcel({ model, weeks }) {
   const wb = XLSX.utils.book_new();
 
   const summaryRows = (model?.channels || []).map((ch) => ({
-    Codigo: ch.number,
     Canal: ch.name,
     Estado: ch.enabled ? 'Activo' : 'Deshabilitado (En gris)',
     'Pacientes Únicos Intervenidos': ch.uniquePatients,
@@ -913,7 +962,6 @@ export function exportHistogramToExcel({ model, weeks }) {
   for (const ch of model?.channels || []) {
     const sheetRows = [];
     const totalRow = {
-      Nivel: ch.number,
       Tipo: 'CANAL',
       'Curso de Vida / Grupo de Riesgo': ch.name,
       'Pacientes Únicos': ch.uniquePatients,
@@ -927,7 +975,6 @@ export function exportHistogramToExcel({ model, weeks }) {
 
     for (const c of ch.cursos || []) {
       const cRow = {
-        Nivel: c.hierarchyCode,
         Tipo: 'Curso de Vida',
         'Curso de Vida / Grupo de Riesgo': `${c.letra}. ${c.nombre} (${c.rango})`,
         'Pacientes Únicos': c.uniquePatients,
@@ -942,7 +989,6 @@ export function exportHistogramToExcel({ model, weeks }) {
       for (const r of c.riesgos || []) {
         if (!r.hasActivity) continue;
         const rRow = {
-          Nivel: r.hierarchyCode,
           Tipo: 'Grupo de Riesgo',
           'Curso de Vida / Grupo de Riesgo': `   ↳ ${r.nombre}`,
           'Pacientes Únicos': r.uniquePatients,
