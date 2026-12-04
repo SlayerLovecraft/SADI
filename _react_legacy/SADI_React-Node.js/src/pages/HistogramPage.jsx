@@ -56,8 +56,6 @@ import {
   ChevronsUpDown,
 } from 'lucide-react';
 
-const EXCEL_START_MONDAY = '2026-11-16'; // Lunes S1 exacto de Tablero_SADI_Campanas.xlsx
-
 const CHANNEL_ICONS = {
   call: PhoneCall,
   sms: Smartphone,
@@ -446,18 +444,6 @@ export default function HistogramPage() {
                   title="Semana anterior"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAnchorMonday(EXCEL_START_MONDAY)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    anchorMonday === EXCEL_START_MONDAY
-                      ? 'bg-teal-600 text-white shadow-xs'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
-                  }`}
-                  title="Alinear con la fecha inicial S1 (16-Nov-2026) de Tablero_SADI_Campanas.xlsx"
-                >
-                  16-Nov (Excel)
                 </button>
                 <button
                   type="button"
