@@ -22,6 +22,7 @@ const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const TelemonitoringDashboardPage = lazy(() => import('@/pages/TelemonitoringDashboardPage'));
 const Rias3280ManagementPage = lazy(() => import('@/pages/Rias3280ManagementPage'));
 const IvrSchedulePage = lazy(() => import('@/pages/IvrSchedulePage'));
+const HistogramPage = lazy(() => import('@/pages/HistogramPage'));
 const PatientsPage = lazy(() => import('@/pages/PatientsPage'));
 const DoctorsPage = lazy(() => import('@/pages/DoctorsPage'));
 const SegmentationPage = lazy(() => import('@/pages/SegmentationPage'));
@@ -125,6 +126,15 @@ function App() {
                   element={
                     <ProtectedRoute roles={['super_admin', 'operator', 'hospital_admin', 'doctor']}>
                       <IvrSchedulePage />
+                    </ProtectedRoute>
+                  } 
+                />
+
+                <Route 
+                  path="/histograma" 
+                  element={
+                    <ProtectedRoute roles={['super_admin', 'operator', 'hospital_admin', 'doctor']}>
+                      <HistogramPage />
                     </ProtectedRoute>
                   } 
                 />

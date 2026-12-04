@@ -39,6 +39,7 @@ import {
   IVR_TIME_SLOTS, 
   MAX_PATIENTS_PER_BATCH,
   getNextTandaSlotForTime,
+  resolveOperationalDateISO,
   selectResolutionBatchToDispatch,
   applyRealCallOutcomeToSchedule,
   rolloverPastPendingSlots,
@@ -46,7 +47,8 @@ import {
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { callTraceLoggerService } from '@/services/callTraceLoggerService';
 import { vapiIntegrationService } from '@/services/vapiIntegrationService';
-import { isLocalSinglePatientMode } from '@/lib/localSinglePatientSandbox';
+import { isLocalSinglePatientMode, getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
+import { OPENVOX_VOICE_FAILOVER_POOL, isSipTrunkTransportFailure } from '@/lib/sadiCore';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { roadmapService, MESES_DEL_ANIO } from '@/services/roadmapService';
 import ResolutionAnnualMatrix from '@/components/ResolutionAnnualMatrix';
@@ -145,11 +147,37 @@ export default function IvrSchedulePage() {
   const [planPreviewData, setPlanPreviewData] = useState(null);
   const [planPreviewError, setPlanPreviewError] = useState(null);
 
+  // Puestos futuros asignados automáticamente tras una consulta Res. 3280
+  const [upcomingFollowups, setUpcomingFollowups] = useState([]);
+
+  const loadUpcomingFollowups = async () => {
+    try {
+      const hospId = user?.hospitalId || user?.hospital_id || null;
+      const singleDoc = getLocalSinglePatientDoc();
+      let q = supabase
+        .from('patient_res3280_followups')
+        .select('*')
+        .eq('status', 'programado')
+        .order('scheduled_date', { ascending: true })
+        .limit(12);
+      if (singleDoc) {
+        q = q.eq('patient_document', singleDoc);
+      } else if (hospId) {
+        q = q.eq('hospital_id', hospId);
+      }
+      const { data, error } = await q;
+      if (!error && Array.isArray(data)) {
+        setUpcomingFollowups(data);
+      }
+    } catch { /* tabla opcional si no ha migrado */ }
+  };
+
   const dailyQuota = useDailyCallQuota(user?.hospitalId || user?.hospital_id || null);
 
   useEffect(() => {
     loadRoadmapData(selectedYear, selectedMonth);
     loadDailySchedule();
+    loadUpcomingFollowups();
 
     // Sincronización en tiempo real: si vapi-webhook registra corte anti-buzón, reencola la tanda en vivo
     const channel = supabase
@@ -361,12 +389,17 @@ export default function IvrSchedulePage() {
       const r = String(rawReason || '').trim();
       if (!r) return 'Sin respuesta del destino';
       const low = r.toLowerCase();
-      if (low.includes('503')) return 'Troncal SIP / OpenVox Puerto 13 devolvió SIP 503 (verificar línea/SIM Claro)';
+      if (low.includes('silence-timed-out')) return 'Línea en silencio sin respuesta del paciente (reintento programado)';
+      if (low.includes('408')) return 'Timeout SIP 408 en troncal Issabel / OpenVox (se aplicó failover GSM)';
+      if (low.includes('503')) return 'Troncal SIP / OpenVox devolvió SIP 503 (se intentó failover GSM; verificar Issabel/SIM)';
+      if (low.includes('failed-to-connect')) return 'Troncal SIP no logró enlazar la llamada (Issabel -> OpenVox)';
       if (low.includes('486') || low.includes('busy')) return 'Línea del paciente ocupada o rechazada';
       if (low.includes('voicemail') || low.includes('machine') || low.includes('buzon')) return 'Buzón de voz detectado';
       if (low.includes('did-not-answer') || low.includes('no-answer') || low.includes('timeout')) return 'Paciente no contestó';
       return r;
     };
+
+    const failoverPorts = OPENVOX_VOICE_FAILOVER_POOL.slice(0, 3); // Puerto 13 -> Puerto 12 -> Puerto 15 ante fallo SIP
 
     setResolutionDispatchState((prev) => ({
       ...prev,
@@ -387,52 +420,81 @@ export default function IvrSchedulePage() {
         if (stopRequestedRef.current) break;
         const item = batch.items[i];
 
-        setResolutionDispatchState((prev) => ({
-          ...prev,
-          currentPatientName: item.nombre || 'Paciente',
-          currentPatientDoc: item.documento || '',
-          currentPhase: `Marcando (${i + 1}/${total})...`,
-        }));
+        let callRes = null;
+        let winningPortLabel = failoverPorts[0].label;
 
-        const callRes = await liveCallLifecycleService.executeLiveCall({
-          targetKey: item.id,
-          phoneNumber: item.telefono,
-          antiVoicemailConfig: config,
-          openLogWindow: false,
-          uiOrigin: 'Cronograma Res. 3280 (Lanzamiento Resolución)',
-          buttonLabel: 'Activar y Lanzar Resolución 3280',
-          patientData: {
-            patientId: item.patientId || item.pacienteId || null,
-            hospitalId: item.hospitalId || hospId || null,
-            doctorId: item.doctorId || item.doctor_id || user?.doctor_id || null,
-            slotTanda: item.slotId || batch.slotId || null,
-            nombre: item.nombre,
-            cedula: item.documento,
-            documento: item.documento,
-            programa3280: item.programa3280 || item.programaPrincipal || item.programa || 'Demanda Inducida Res. 3280',
-            hitoClinico: item.accion3280 || item.hitoClinico || 'Valoración Integral Res. 3280',
-            motivoLlamada: item.programa3280 || item.accion3280 || 'Demanda Inducida Res. 3280',
-            cursoVida: item.cursoVida || item.curso_vida,
-            curso_vida: item.curso_vida || item.cursoVida,
-            cursoVidaId: item.cursoVidaId || item.curso_vida_key,
-            birthdate: item.birthdate || item.fecha_nacimiento || null,
-            sex: item.sex || item.sexo || null,
-            edad: item.edad ?? null,
-            direccion: item.direccion || 'Santiago de Cali',
-          },
-          onStateChange: (st) => {
-            const phaseLabels = {
-              calling: 'Marcando por Puerto 13...',
-              in_call: 'En llamada activa (IVR Res. 3280)...',
-              ending: 'Finalizando y guardando memoria...',
-              failed: 'Sin contacto / Buzón',
-            };
-            setResolutionDispatchState((prev) => ({
-              ...prev,
-              currentPhase: phaseLabels[st?.phase] || prev.currentPhase,
-            }));
-          },
-        });
+        for (let pIdx = 0; pIdx < failoverPorts.length; pIdx++) {
+          if (stopRequestedRef.current) break;
+          const portCfg = failoverPorts[pIdx];
+          winningPortLabel = portCfg.label;
+          const isFailoverAttempt = pIdx > 0;
+
+          setResolutionDispatchState((prev) => ({
+            ...prev,
+            currentPatientName: item.nombre || 'Paciente',
+            currentPatientDoc: item.documento || '',
+            currentPhase: isFailoverAttempt
+              ? `Failover SIP → Reintentando por ${portCfg.label} (${portCfg.callerNumber})...`
+              : `Marcando (${i + 1}/${total}) por ${portCfg.label}...`,
+          }));
+
+          callRes = await liveCallLifecycleService.executeLiveCall({
+            targetKey: isFailoverAttempt ? `${item.id}-p${portCfg.port}` : item.id,
+            phoneNumber: item.telefono,
+            antiVoicemailConfig: config,
+            openLogWindow: false,
+            uiOrigin: `Cronograma Res. 3280 (${portCfg.label}${isFailoverAttempt ? ' · Failover' : ''})`,
+            buttonLabel: 'Activar y Lanzar Resolución 3280',
+            patientData: {
+              patientId: item.patientId || item.pacienteId || null,
+              hospitalId: item.hospitalId || hospId || null,
+              doctorId: item.doctorId || item.doctor_id || user?.doctor_id || null,
+              slotTanda: item.slotId || batch.slotId || null,
+              gsmPort: portCfg.port,
+              callerNumber: portCfg.callerNumber,
+              phoneNumberId: portCfg.vapiPhoneNumberId,
+              routeMode: `vapi_issabel_port${portCfg.port}`,
+              nombre: item.nombre,
+              cedula: item.documento,
+              documento: item.documento,
+              programa3280: item.programa3280 || item.programaPrincipal || item.programa || 'Demanda Inducida Res. 3280',
+              hitoClinico: item.accion3280 || item.hitoClinico || 'Valoración Integral Res. 3280',
+              motivoLlamada: item.programa3280 || item.accion3280 || 'Demanda Inducida Res. 3280',
+              cursoVida: item.cursoVida || item.curso_vida,
+              curso_vida: item.curso_vida || item.cursoVida,
+              cursoVidaId: item.cursoVidaId || item.curso_vida_key,
+              birthdate: item.birthdate || item.fecha_nacimiento || null,
+              sex: item.sex || item.sexo || null,
+              edad: item.edad ?? null,
+              direccion: item.direccion || 'Santiago de Cali',
+            },
+            onStateChange: (st) => {
+              const phaseLabels = {
+                calling: `Marcando por ${portCfg.label} (${portCfg.callerNumber})...`,
+                in_call: `En llamada activa por ${portCfg.label} (IVR Res. 3280)...`,
+                ending: 'Finalizando, guardando memoria y asignando próximo puesto...',
+                failed: `Sin contacto en ${portCfg.label}`,
+              };
+              setResolutionDispatchState((prev) => ({
+                ...prev,
+                currentPhase: phaseLabels[st?.phase] || prev.currentPhase,
+              }));
+            },
+          });
+
+          if (callRes?.ok && callRes?.outcome === 'success') {
+            break;
+          }
+          const rawErr = callRes?.endedReason || callRes?.reason || callRes?.message || '';
+          // Hacer failover a otro puerto GSM SOLO si falló la troncal SIP/puerto (408, 503, failed-to-connect)
+          if (!isSipTrunkTransportFailure(rawErr)) {
+            break;
+          }
+        }
+
+        if (callRes && winningPortLabel) {
+          callRes = { ...callRes, winningPortLabel };
+        }
 
         const applied = applyRealCallOutcomeToSchedule(
           scheduleDataRef.current,
@@ -484,6 +546,8 @@ export default function IvrSchedulePage() {
       if (lastRetrySlotId && confirmed === 0) {
         setSelectedSlotId(lastRetrySlotId);
       }
+      // Refrescar puestos futuros Res. 3280 asignados durante la llamada
+      loadUpcomingFollowups();
 
       const finishedTime = new Date().toLocaleTimeString('es-CO', {
         hour: '2-digit',
@@ -538,6 +602,14 @@ export default function IvrSchedulePage() {
   useEffect(() => {
     if (!scheduleData?.items?.length) return;
     if (dispatchRunningRef.current) return;
+
+    // Si cambió el día operativo (monitor abierto de un día para otro), recargar cola automáticamente
+    const currentOpDate = resolveOperationalDateISO(nowTick);
+    if (scheduleData.fecha && scheduleData.fecha !== currentOpDate) {
+      loadDailySchedule(true);
+      loadUpcomingFollowups();
+      return;
+    }
 
     const todayIso = scheduleData.fecha;
     const nowMin = nowTick.getHours() * 60 + nowTick.getMinutes();
@@ -1279,6 +1351,40 @@ export default function IvrSchedulePage() {
             </div>
           </div>
 
+          {upcomingFollowups.length > 0 && (
+            <div
+              data-testid="res3280-upcoming-followups-strip"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-violet-200/80 dark:border-violet-800/60 text-[11px]"
+            >
+              <div className="flex items-start sm:items-center gap-2 text-violet-900 dark:text-violet-200 min-w-0">
+                <Calendar className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5 sm:mt-0" />
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-black">
+                    Próximo puesto futuro Res. 3280 ({upcomingFollowups.length}):
+                  </span>
+                  {upcomingFollowups.slice(0, 3).map((fup, idx) => (
+                    <span
+                      key={fup.id || idx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 border border-violet-200 dark:border-violet-800/60 font-semibold"
+                    >
+                      <span>{String(fup.scheduled_date).slice(0, 10)} ({fup.slot_hora || '10:00 AM'})</span>
+                      <span>·</span>
+                      <span className="truncate max-w-[220px]" title={fup.procedure_name}>{fup.procedure_name}</span>
+                      {fup.doctor_name ? <span className="opacity-75">· {fup.doctor_name}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handlePreviewNextResolutionPlan}
+                className="text-[10px] font-bold text-violet-700 dark:text-violet-300 hover:underline shrink-0 self-start sm:self-center"
+              >
+                Ver detalle →
+              </button>
+            </div>
+          )}
+
           {(resolutionDispatchState.running || resolutionDispatchState.lastRunSummary) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px]">
               <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-200">
@@ -1430,6 +1536,7 @@ export default function IvrSchedulePage() {
           <div className="w-full">
             <ResolutionAnnualMatrix
               selectedYear={selectedYear}
+              upcomingFollowups={upcomingFollowups}
               onYearChange={(y) => {
                 setSelectedYear(y);
                 loadRoadmapData(y, selectedMonth);
@@ -2448,6 +2555,36 @@ export default function IvrSchedulePage() {
                   ))}
                 </div>
               </div>
+
+              {/* Doctores asignados */}
+              {Array.isArray(planPreviewData.upcomingFollowups) && planPreviewData.upcomingFollowups.length > 0 && (
+                <div>
+                  <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                    Puesto Futuro Asignado en Cronograma (Siguiente Procedimiento Res. 3280)
+                  </h4>
+                  <div className="space-y-1.5">
+                    {planPreviewData.upcomingFollowups.map((fup, idx) => (
+                      <div key={fup.id || idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-violet-50/80 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/60">
+                        <div>
+                          <div className="font-bold text-violet-950 dark:text-violet-100">{fup.procedure_name}</div>
+                          <div className="text-[10px] text-violet-700 dark:text-violet-300">
+                            Fecha asignada: <strong>{String(fup.scheduled_date).slice(0, 10)}</strong> · Tanda {fup.slot_hora || '10:00 AM'}
+                            {fup.cups ? ` · CUPS ${fup.cups}` : ''}
+                            {fup.doctor_name ? ` · Prof.: ${fup.doctor_name}` : ''}
+                          </div>
+                          {fup.reason && (
+                            <div className="text-[10px] text-violet-600/90 dark:text-violet-300/80 mt-0.5">{fup.reason}</div>
+                          )}
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-violet-600 text-white shrink-0 self-start sm:self-center">
+                          Programado
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Doctores asignados */}
               {Array.isArray(planPreviewData.assignedDoctors) && planPreviewData.assignedDoctors.length > 0 && (

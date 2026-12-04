@@ -86,6 +86,7 @@ function ResolutionAnnualMatrix({
   selectedYear = 2026,
   onYearChange = () => {},
   onDownloadExcel = () => {},
+  upcomingFollowups = [],
 }) {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -1230,14 +1231,24 @@ function ResolutionAnnualMatrix({
                       const dayCamps = cellCampaigns.filter((c) =>
                         (c.fechas_ejecucion || c.config_frecuencia?.selectedDates || []).includes(d.isoDate)
                       );
+                      const dayFollowups = isCurso
+                        ? (upcomingFollowups || []).filter(
+                            (f) =>
+                              String(f?.scheduled_date || '').slice(0, 10) === d.isoDate &&
+                              canonicalizeCursoKey(f?.curso_vida) === canonicalizeCursoKey(item?.key || item?.id || item?.nombre)
+                          )
+                        : [];
                       const hasResCalls = resCallsCount > 0;
                       const hasCampCalls = dayCamps.length > 0;
-                      const hasCalls = hasResCalls || hasCampCalls;
+                      const hasFollowupSlot = dayFollowups.length > 0;
+                      const hasCalls = hasResCalls || hasCampCalls || hasFollowupSlot;
                       const isNonOp = d.isSunday || d.isHoliday;
 
                       let bgStyle = {};
                       if (hasCalls && !isNonOp) {
-                        if (hasCampCalls && hasResCalls) {
+                        if (hasFollowupSlot && !hasResCalls && !hasCampCalls) {
+                          bgStyle = { backgroundColor: '#7c3aed' };
+                        } else if (hasCampCalls && hasResCalls) {
                           bgStyle = {
                             background: `linear-gradient(135deg, ${pal.colorHex} 0%, ${pal.colorHex} 50%, #f59e0b 50%, #f59e0b 100%)`,
                           };
@@ -1265,6 +1276,8 @@ function ResolutionAnnualMatrix({
                               ? `${d.isoDate}: Festivo Colombia (No operativo)`
                               : d.isSunday
                               ? `${d.isoDate}: Domingo (No operativo)`
+                              : hasFollowupSlot
+                              ? `${d.isoDate}: ${dayFollowups.length} puesto(s) futuro(s) Res. 3280 (${dayFollowups.map((f) => f.procedure_name).join(', ')}) · Tanda ${dayFollowups[0]?.slot_hora || '10:00 AM'}`
                               : hasCalls
                               ? `${d.isoDate}: ${resCallsCount.toLocaleString('es-CO')} citas Res. 3280 (${item.nombre}) • ${dayCamps.length} campañas. Clic para ver pacientes reales.`
                               : isPast

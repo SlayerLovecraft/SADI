@@ -30,6 +30,34 @@ export const OPENVOX_PORT_13 = Object.freeze({
 });
 
 /**
+ * Pool ordenado de puertos OpenVox GSM activos registrados en Vapi (Issabel PBX).
+ * Siempre prioriza Puerto 13 como salida principal y hace failover automático solo
+ * ante errores de troncal/transporte SIP (408 timeout, 503 service unavailable,
+ * failed-to-connect), nunca ante ocupado/buzón/no contesta real del paciente.
+ */
+export const OPENVOX_VOICE_FAILOVER_POOL = Object.freeze([
+  OPENVOX_PORT_13,
+  Object.freeze({ port: 12, label: 'Puerto 12', callerNumber: '+573114001783', vapiPhoneNumberId: 'cd4813d0-06dd-429a-9fc0-7af9a33c3b20', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+  Object.freeze({ port: 15, label: 'Puerto 15', callerNumber: '+573009892991', vapiPhoneNumberId: 'f116269a-9e53-4057-a417-936c210c9453', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+  Object.freeze({ port: 11, label: 'Puerto 11', callerNumber: '+573114140689', vapiPhoneNumberId: '655c9b0e-0aba-4733-bd67-e115936ec733', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+  Object.freeze({ port: 16, label: 'Puerto 16', callerNumber: '+573018683189', vapiPhoneNumberId: 'c5ffa9f2-e308-486d-8b5d-d169783e1928', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+  Object.freeze({ port: 1, label: 'Puerto 1', callerNumber: '+573114001781', vapiPhoneNumberId: '11b4ad2c-5d3c-4728-83df-bca7fd9662b4', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+  Object.freeze({ port: 2, label: 'Puerto 2', callerNumber: '+573233536923', vapiPhoneNumberId: '9884a843-6c6b-4d47-8d70-914e19b1814f', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
+]);
+
+export function isSipTrunkTransportFailure(endedReasonOrMsg = '') {
+  const txt = String(endedReasonOrMsg || '').toLowerCase();
+  return (
+    txt.includes('sip-503') ||
+    txt.includes('503-service-unavailable') ||
+    txt.includes('sip-408') ||
+    txt.includes('408-request-timeout') ||
+    txt.includes('sip-outbound-call-failed-to-connect') ||
+    txt.includes('error-providerfault')
+  );
+}
+
+/**
  * Disponibilidad real de cada canal de comunicación en SADI.
  * Si un canal es `false` (ej. WhatsApp aún no integrado), la UI debe
  * mostrarlo deshabilitado en gris sin simular envíos.

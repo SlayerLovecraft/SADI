@@ -4,6 +4,7 @@
 // con datos clínicos en tiempo real, alertas de la Res. 3280 y documentos de historias clínicas
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
+import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { telemonitoringService } from './telemonitoringService';
 import { clinicalRecordsService, sanitizePatientFolder } from './clinicalRecordsService';
 import { getRequiredRIASAppointments, getCursoVida3280 } from './rias3280Engine';
@@ -387,41 +388,56 @@ ${atencionesSummary}
       import.meta.env.VITE_VAPI_PHONE_NUMBER_ID ||
       OPENVOX_INDIVIDUAL_PORT_CONFIG.vapiPhoneNumberId;
 
-    // Camino principal seguro: Edge Function `vapi-outbound-call` (Puerto 13 vía Vapi + Issabel PBX con Vapi AMD activo)
+    // Camino principal seguro: Edge Function `vapi-outbound-call` con recuperación automática de sesión/red
     const edgeStartedAt = Date.now();
     let edgeException = null;
     try {
-      const { data, error } = await supabase.functions.invoke('vapi-outbound-call', {
-        body: {
-          phoneNumber: formattedPhone,
-          phoneNumberId: targetPhoneNumberId,
-          gsmPort: patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port,
-          callerNumber: patientData.callerNumber || OPENVOX_INDIVIDUAL_PORT_CONFIG.callerNumber,
-          routeMode: patientData.routeMode || 'vapi_issabel_port13',
-          patientId: patientData.patientId || patientData.id || null,
-          hospitalId: patientData.hospitalId || patientData.hospital_id || null,
-          doctorId: patientData.doctorId || patientData.doctor_id || null,
-          slotTanda: patientData.slotTanda || patientData.slotId || null,
-          motivoLlamada: patientData.motivoLlamada || patientData.programa3280 || 'Demanda Inducida Res. 3280',
-          campaignContext: patientData.campaignContext || null,
-          patientData: {
-            ...patientData,
-            nombre: nombreCompleto,
-            es_menor_abc: isMinorABC,
-            saludo_hora: tiempoSaludo,
-            gsm_port: patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port,
-            caller_number: patientData.callerNumber || OPENVOX_INDIVIDUAL_PORT_CONFIG.callerNumber,
-          },
-          antiVoicemailConfig: antiVoicemailCfg,
-          assistantOverrides: {
-            ...minorFirstMessageOverride,
-            voicemailDetection,
-            voicemailMessage,
-            silenceTimeoutSeconds: 18,
-            variableValues
-          }
+      const invokeBody = {
+        phoneNumber: formattedPhone,
+        phoneNumberId: targetPhoneNumberId,
+        gsmPort: patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port,
+        callerNumber: patientData.callerNumber || OPENVOX_INDIVIDUAL_PORT_CONFIG.callerNumber,
+        routeMode: patientData.routeMode || 'vapi_issabel_port13',
+        patientId: patientData.patientId || patientData.id || null,
+        hospitalId: patientData.hospitalId || patientData.hospital_id || null,
+        doctorId: patientData.doctorId || patientData.doctor_id || null,
+        slotTanda: patientData.slotTanda || patientData.slotId || null,
+        motivoLlamada: patientData.motivoLlamada || patientData.programa3280 || 'Demanda Inducida Res. 3280',
+        campaignContext: patientData.campaignContext || null,
+        patientData: {
+          ...patientData,
+          nombre: nombreCompleto,
+          es_menor_abc: isMinorABC,
+          saludo_hora: tiempoSaludo,
+          gsm_port: patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port,
+          caller_number: patientData.callerNumber || OPENVOX_INDIVIDUAL_PORT_CONFIG.callerNumber,
+        },
+        antiVoicemailConfig: antiVoicemailCfg,
+        assistantOverrides: {
+          ...minorFirstMessageOverride,
+          voicemailDetection,
+          voicemailMessage,
+          silenceTimeoutSeconds: 28,
+          variableValues
         }
-      });
+      };
+
+      const invokeWithRetry = async () => {
+        const attempt = await runWithSupabaseAuthRecovery(
+          supabase,
+          () => supabase.functions.invoke('vapi-outbound-call', { body: invokeBody }),
+          25000,
+          'Timeout invocando vapi-outbound-call'
+        );
+        const errMsg = String(attempt?.error?.message || '').toLowerCase();
+        if (attempt?.error && (errMsg.includes('failed to send a request') || errMsg.includes('network') || errMsg.includes('timeout'))) {
+          await new Promise((r) => setTimeout(r, 900));
+          return await supabase.functions.invoke('vapi-outbound-call', { body: invokeBody });
+        }
+        return attempt;
+      };
+
+      const { data, error } = await invokeWithRetry();
 
       const edgeLatencyMs = Date.now() - edgeStartedAt;
 

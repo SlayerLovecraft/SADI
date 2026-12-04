@@ -18,6 +18,7 @@ import {
   loadPatientRes3280Memory,
   recordRes3280Cancellation,
   savePatientRes3280Memory,
+  scheduleNextRes3280FollowupSlot,
 } from "../_shared/res3280Memory.ts";
 
 const requireEnv = (key: string) => {
@@ -291,6 +292,16 @@ Deno.serve(async (req) => {
             name: p.spokenName,
             frequency: p.frequencyLabel,
           }));
+          // Asignar automáticamente un puesto futuro en el Cronograma para el siguiente procedimiento Res. 3280
+          const autoFollowup = await scheduleNextRes3280FollowupSlot(supabaseAdmin, {
+            patientId: resolvedPatientId,
+            patientDocument: resolvedDoc,
+            hospitalId: resolvedHospitalId,
+            patientDoctorId: resolvedDoctorId,
+            cursoVida,
+            planAfter,
+            sourceCallId: callId || null,
+          });
           results.push({
             name: tc.name,
             toolCallId: tc.id,
@@ -299,9 +310,23 @@ Deno.serve(async (req) => {
               guardadosSupabase: saveRes.savedSupabase,
               guardadosVps: saveRes.savedVps,
               pendientesRestantes: pendingList,
+              siguientePuestoFuturo: autoFollowup.scheduled && autoFollowup.followup
+                ? {
+                  procedureCode: autoFollowup.followup.procedure_code,
+                  procedureName: autoFollowup.followup.procedure_name,
+                  cups: autoFollowup.followup.cups,
+                  scheduledDate: autoFollowup.followup.scheduled_date,
+                  slotHora: autoFollowup.followup.slot_hora,
+                  dateSpoken: autoFollowup.followup.dateSpoken,
+                  doctorName: autoFollowup.followup.doctor_name,
+                  reason: autoFollowup.followup.reason,
+                }
+                : null,
               instruccion: pendingList.length > 0
                 ? "Pregunte al paciente cuál de estos procedimientos pendientes le interesa realizar y luego haga la pregunta IVR de agendamiento (1 para Sí, 2 para No, 3 para cancelar)."
-                : "El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo brevemente, despídase educadamente y ejecute endCall.",
+                : autoFollowup.scheduled && autoFollowup.followup
+                  ? `El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo, indíquele que quedó reservado un puesto futuro de renovación para ${autoFollowup.followup.spokenProcedure} el ${autoFollowup.followup.dateSpoken}, despídase educadamente y ejecute endCall.`
+                  : "El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo brevemente, despídase educadamente y ejecute endCall.",
             }),
           });
           continue;
@@ -339,10 +364,59 @@ Deno.serve(async (req) => {
             preferredPeriod: tc.args?.preferred_period || null,
             sourceCallId: callId || null,
           });
+          // Tras agendar este procedimiento, asignar puesto en un día futuro para OTRO procedimiento de su ciclo de vida
+          let nextFollowupSummary: Record<string, unknown> | null = null;
+          let followupSpokenNote = "";
+          if (bookRes.ok) {
+            const memAfterBook = await loadPatientRes3280Memory(supabaseAdmin, {
+              patientId: resolvedPatientId,
+              patientDocument: resolvedDoc,
+            });
+            const planAfterBook = evaluatePatientRes3280Plan({
+              birthdate: patRow?.birthdate || metadata?.birthdate,
+              sex: patRow?.sex || metadata?.sex,
+              cursoVida,
+              memoryRows: memAfterBook,
+            });
+            const anchorIso = bookRes.startAt
+              ? new Date(new Date(String(bookRes.startAt)).getTime() - 5 * 3600 * 1000).toISOString().slice(0, 10)
+              : null;
+            const fupRes = await scheduleNextRes3280FollowupSlot(supabaseAdmin, {
+              patientId: resolvedPatientId,
+              patientDocument: resolvedDoc,
+              hospitalId: resolvedHospitalId,
+              patientDoctorId: resolvedDoctorId,
+              cursoVida,
+              planAfter: planAfterBook,
+              excludeProcedureCode: procArg,
+              anchorDateIso: anchorIso,
+              workdaysOffset: 5,
+              sourceCallId: callId || null,
+            });
+            if (fupRes.scheduled && fupRes.followup) {
+              nextFollowupSummary = {
+                procedureCode: fupRes.followup.procedure_code,
+                procedureName: fupRes.followup.procedure_name,
+                cups: fupRes.followup.cups,
+                scheduledDate: fupRes.followup.scheduled_date,
+                slotHora: fupRes.followup.slot_hora,
+                dateSpoken: fupRes.followup.dateSpoken,
+                doctorName: fupRes.followup.doctor_name,
+                reason: fupRes.followup.reason,
+              };
+              followupSpokenNote = ` Además, le hemos reservado un puesto de seguimiento el ${fupRes.followup.dateSpoken} para coordinar su siguiente atención preventiva: ${fupRes.followup.spokenProcedure}.`;
+            }
+          }
           results.push({
             name: tc.name,
             toolCallId: tc.id,
-            result: JSON.stringify(bookRes),
+            result: JSON.stringify({
+              ...bookRes,
+              spokenConfirmation: bookRes.ok && bookRes.spokenConfirmation
+                ? `${bookRes.spokenConfirmation}${followupSpokenNote}`
+                : bookRes.spokenConfirmation,
+              siguientePuestoFuturo: nextFollowupSummary,
+            }),
           });
           continue;
         }
@@ -418,20 +492,40 @@ Deno.serve(async (req) => {
         transcript,
       });
 
-      const billableDuration = classification.isVoicemail ? 0 : rawDuration;
-      const costoCalculado = classification.isVoicemail ? 0 : billableDuration * 12;
+      const hasUserTurn = /\buser\s*:/i.test(transcript);
+      const isSilentNoAnswer =
+        !classification.isVoicemail &&
+        /silence-timed-out/i.test(endedReason) &&
+        !hasUserTurn;
+
+      const billableDuration = classification.isVoicemail || isSilentNoAnswer ? 0 : rawDuration;
+      const costoCalculado = classification.isVoicemail || isSilentNoAnswer ? 0 : billableDuration * 12;
 
       const updateFields: Record<string, unknown> = {
-        estado_llamada: classification.isVoicemail ? "buzon_cortado" : "completada",
+        estado_llamada: classification.isVoicemail
+          ? "buzon_cortado"
+          : isSilentNoAnswer
+            ? "no_contesta"
+            : "completada",
         duracion_segundos: billableDuration,
         transcripcion_completa: transcript || null,
-        resumen_ia: summary || (classification.isVoicemail ? "Contestador/buzón de voz detectado y cortado sin facturación." : null),
+        resumen_ia:
+          summary ||
+          (classification.isVoicemail
+            ? "Contestador/buzón de voz detectado y cortado sin facturación."
+            : isSilentNoAnswer
+              ? "Línea en silencio sin respuesta del paciente (silence-timed-out); reencolada para reintento."
+              : null),
         deteccion_buzon: classification.isVoicemail,
-        capa_deteccion: classification.isVoicemail ? classification.capa : "dtmf_human",
+        capa_deteccion: classification.isVoicemail ? classification.capa : (isSilentNoAnswer ? "silence_no_response" : "dtmf_human"),
         cobro_carrier_evitado: false,
-        sip_codigo_respuesta: 200,
-        motivo_corte: classification.isVoicemail ? (classification.reason || endedReason) : endedReason || "completed",
-        facturable_ips: !classification.isVoicemail && billableDuration > 0,
+        sip_codigo_respuesta: isSilentNoAnswer ? 480 : 200,
+        motivo_corte: classification.isVoicemail
+          ? (classification.reason || endedReason)
+          : isSilentNoAnswer
+            ? "silence-timed-out-no-response"
+            : endedReason || "completed",
+        facturable_ips: !classification.isVoicemail && !isSilentNoAnswer && billableDuration > 0,
         costo_sadi_cop: costoCalculado,
         updated_at: new Date().toISOString(),
       };
@@ -454,7 +548,7 @@ Deno.serve(async (req) => {
 
       updateFields.fallback_sms_enviado = fallbackSmsSent;
 
-      const isSuccessCall = !classification.isVoicemail && billableDuration > 0 &&
+      const isSuccessCall = !classification.isVoicemail && !isSilentNoAnswer && billableDuration > 0 &&
         !/(did-not-answer|busy|failed|error|rejected)/i.test(endedReason);
 
       if (callId || metadata?.patientId) {

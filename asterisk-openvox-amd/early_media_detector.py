@@ -952,6 +952,37 @@ def run_bridge_http_server():
                         )
                         """
                     )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS patient_res3280_followups (
+                            followup_id TEXT PRIMARY KEY,
+                            patient_id TEXT,
+                            patient_document TEXT,
+                            hospital_id TEXT,
+                            doctor_id TEXT,
+                            doctor_name TEXT,
+                            doctor_specialty TEXT,
+                            curso_vida TEXT,
+                            procedure_code TEXT NOT NULL,
+                            procedure_name TEXT,
+                            cups TEXT,
+                            scheduled_date TEXT NOT NULL,
+                            slot_id TEXT,
+                            slot_hora TEXT,
+                            reason TEXT,
+                            status TEXT NOT NULL DEFAULT 'programado',
+                            source_call_id TEXT,
+                            previous_procedure_code TEXT,
+                            updated_at TEXT NOT NULL
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_res3280_fup_patient
+                        ON patient_res3280_followups(patient_id, status, scheduled_date)
+                        """
+                    )
                     conn.commit()
 
         def get_patient_memory(self, patient_id: str = "", patient_document: str = "") -> dict:
@@ -1100,12 +1131,99 @@ def run_bridge_http_server():
                     conn.commit()
             return appt_id
 
+        def save_followup(self, payload: dict) -> str:
+            pid = str(payload.get("patientId") or "").strip()
+            doc = str(payload.get("patientDocument") or "").strip()
+            proc_code = str(payload.get("procedureCode") or "").strip()
+            fup_id = str(payload.get("id") or f"fup-{pid or doc}-{proc_code}").strip()
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            with self._lock:
+                with self._connect() as conn:
+                    # Cancelar puestos previos 'programado' para procedimientos ya completados si se indica
+                    completed_codes = payload.get("completedCodes") or []
+                    if isinstance(completed_codes, list) and completed_codes and (pid or doc):
+                        for cc in completed_codes:
+                            cc_str = str(cc or "").strip()
+                            if not cc_str:
+                                continue
+                            if pid:
+                                conn.execute(
+                                    "UPDATE patient_res3280_followups SET status='completado', updated_at=? WHERE patient_id=? AND procedure_code=? AND status='programado'",
+                                    (now_iso, pid, cc_str),
+                                )
+                    if payload.get("replaceOtherActive") and pid:
+                        conn.execute(
+                            "UPDATE patient_res3280_followups SET status='reprogramado', updated_at=? WHERE patient_id=? AND procedure_code!=? AND status='programado'",
+                            (now_iso, pid, proc_code),
+                        )
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO patient_res3280_followups (
+                            followup_id, patient_id, patient_document, hospital_id,
+                            doctor_id, doctor_name, doctor_specialty, curso_vida,
+                            procedure_code, procedure_name, cups, scheduled_date,
+                            slot_id, slot_hora, reason, status, source_call_id,
+                            previous_procedure_code, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            fup_id,
+                            pid or None,
+                            doc or None,
+                            payload.get("hospitalId"),
+                            payload.get("doctorId"),
+                            payload.get("doctorName"),
+                            payload.get("doctorSpecialty"),
+                            payload.get("cursoVida"),
+                            proc_code,
+                            payload.get("procedureName"),
+                            payload.get("cups"),
+                            str(payload.get("scheduledDate") or ""),
+                            str(payload.get("slotId") or "t5"),
+                            str(payload.get("slotHora") or "10:00 AM"),
+                            payload.get("reason"),
+                            str(payload.get("status") or "programado"),
+                            payload.get("sourceCallId"),
+                            payload.get("previousProcedureCode"),
+                            now_iso,
+                        ),
+                    )
+                    conn.commit()
+            return fup_id
+
+        def get_followups(self, patient_id: str = "", patient_document: str = "") -> list:
+            pid = str(patient_id or "").strip()
+            doc = str(patient_document or "").strip()
+            with self._lock:
+                with self._connect() as conn:
+                    if pid and doc:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_followups WHERE (patient_id=? OR patient_document=?) AND status='programado' ORDER BY scheduled_date ASC LIMIT 20",
+                            (pid, doc),
+                        ).fetchall()
+                    elif pid:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_followups WHERE patient_id=? AND status='programado' ORDER BY scheduled_date ASC LIMIT 20",
+                            (pid,),
+                        ).fetchall()
+                    elif doc:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_followups WHERE patient_document=? AND status='programado' ORDER BY scheduled_date ASC LIMIT 20",
+                            (doc,),
+                        ).fetchall()
+                    else:
+                        rows = conn.execute(
+                            "SELECT * FROM patient_res3280_followups WHERE status='programado' ORDER BY scheduled_date ASC LIMIT 50"
+                        ).fetchall()
+            return [dict(r) for r in rows]
+
         def stats(self) -> dict:
             with self._lock:
                 with self._connect() as conn:
                     mem_cnt = conn.execute("SELECT COUNT(*) FROM patient_res3280_memory").fetchone()[0]
                     appt_cnt = conn.execute("SELECT COUNT(*) FROM patient_res3280_appointments").fetchone()[0]
-            return {"memoryRecords": int(mem_cnt), "appointments": int(appt_cnt), "dbPath": self.db_path}
+                    fup_cnt = conn.execute("SELECT COUNT(*) FROM patient_res3280_followups WHERE status='programado'").fetchone()[0]
+            return {"memoryRecords": int(mem_cnt), "appointments": int(appt_cnt), "followups": int(fup_cnt), "dbPath": self.db_path}
 
     default_mem_db = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sadi_res3280_memory.db")
     res3280_memory_store = Res3280MemoryStore(os.environ.get("RES3280_MEMORY_DB_PATH") or default_mem_db)
@@ -1173,6 +1291,19 @@ def run_bridge_http_server():
             if self.path == "/sadi/res3280-memory/appointments":
                 appt_id = res3280_memory_store.save_appointment(data)
                 self._send(200, {"ok": True, "appointmentId": appt_id})
+                return
+
+            if self.path == "/sadi/res3280-memory/followups/upsert":
+                fup_id = res3280_memory_store.save_followup(data)
+                self._send(200, {"ok": True, "followupId": fup_id})
+                return
+
+            if self.path == "/sadi/res3280-memory/followups/get":
+                rows = res3280_memory_store.get_followups(
+                    patient_id=str(data.get("patientId") or ""),
+                    patient_document=str(data.get("patientDocument") or ""),
+                )
+                self._send(200, {"ok": True, "count": len(rows), "followups": rows})
                 return
 
             if self.path == "/sadi/email-inbox":

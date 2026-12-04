@@ -7,6 +7,7 @@ import {
 } from "../_shared/voicemailClassifier.ts";
 import { evaluatePatientRes3280Plan } from "../_shared/res3280Catalog.ts";
 import {
+  loadPatientRes3280Followups,
   loadPatientRes3280Memory,
   resolvePatientAssignedDoctors,
 } from "../_shared/res3280Memory.ts";
@@ -154,7 +155,10 @@ function classifyVapiLiveCall(vapiCall: Record<string, unknown>) {
   }
 
   // rawStatus === 'ended'
+  const hasUserTurn = /\buser\s*:/i.test(transcript);
+  const isSilentNoResponse = endedReason.includes("silence-timed-out") && !hasUserTurn;
   const failedByReason =
+    isSilentNoResponse ||
     UNANSWERED_OR_FAILED_REASONS.has(endedReason) ||
     endedReason.includes("error") ||
     endedReason.includes("failed") ||
@@ -170,7 +174,7 @@ function classifyVapiLiveCall(vapiCall: Record<string, unknown>) {
     vapiStatus: rawStatus,
     answered: wasAnswered,
     isSuccess: wasAnswered && !failedByReason,
-    endedReason,
+    endedReason: isSilentNoResponse ? "silence-timed-out-no-response" : endedReason,
     endedMessage,
     durationSeconds: wasAnswered ? Math.max(1, durationSeconds) : 0,
     transcript,
@@ -486,8 +490,9 @@ Deno.serve(async (req) => {
     // y doctores asignados al paciente para construir un plan clínico personalizado por edad y sexo.
     let res3280Plan: ReturnType<typeof evaluatePatientRes3280Plan> | null = null;
     let assignedDoctors: Awaited<ReturnType<typeof resolvePatientAssignedDoctors>> = [];
+    let upcomingFollowups: Awaited<ReturnType<typeof loadPatientRes3280Followups>> = [];
     if (!hasCampaignDialogue) {
-      const [memoryRows, docsList] = await Promise.all([
+      const [memoryRows, docsList, followupRows] = await Promise.all([
         loadPatientRes3280Memory(supabaseAdmin, {
           patientId: resolvedPatientId,
           patientDocument: resolvedDocument || null,
@@ -501,6 +506,10 @@ Deno.serve(async (req) => {
             cursoVida: mergedPatientData.curso_vida,
           }).cursoVida,
         }),
+        loadPatientRes3280Followups(supabaseAdmin, {
+          patientId: resolvedPatientId,
+          patientDocument: resolvedDocument || null,
+        }),
       ]);
       res3280Plan = evaluatePatientRes3280Plan({
         birthdate: mergedPatientData.birthdate,
@@ -509,6 +518,7 @@ Deno.serve(async (req) => {
         memoryRows,
       });
       assignedDoctors = docsList;
+      upcomingFollowups = followupRows;
     }
 
     const firstName = patientFullName.split(/\s+/)[0] || patientFullName;
@@ -968,7 +978,7 @@ Deno.serve(async (req) => {
         },
         voicemailDetection,
         voicemailMessage,
-        silenceTimeoutSeconds: 20,
+        silenceTimeoutSeconds: 28,
         server: serverBlock,
         serverMessages: ["status-update", "transcript", "tool-calls", "end-of-call-report"],
         variableValues: mergedVariableValues,
@@ -1031,6 +1041,7 @@ Deno.serve(async (req) => {
           }
           : null,
         assignedDoctors,
+        upcomingFollowups,
         firstMessage: resolvedFirstMessage || null,
         hasTools: Array.isArray((dynamicModelOverride as any)?.tools)
           ? (dynamicModelOverride as any).tools.map((t: any) => t?.function?.name)

@@ -604,3 +604,313 @@ export async function recordRes3280Cancellation(
     ).catch(() => null);
   }
 }
+
+export interface PatientRes3280FollowupRow {
+  id?: string;
+  patient_id: string;
+  patient_document?: string | null;
+  hospital_id?: string | null;
+  doctor_id?: string | null;
+  doctor_name?: string | null;
+  doctor_specialty?: string | null;
+  curso_vida: string;
+  procedure_code: string;
+  procedure_name: string;
+  cups?: string | null;
+  scheduled_date: string;
+  slot_id: string;
+  slot_hora: string;
+  reason?: string | null;
+  status: string;
+  source_call_id?: string | null;
+  previous_procedure_code?: string | null;
+  updated_at?: string;
+}
+
+function addColombiaWorkdays(baseIsoDate: string, workdaysToAdd: number): { isoDate: string; dateUtc: Date } {
+  const parts = String(baseIsoDate || "").slice(0, 10).split("-").map(Number);
+  const nowCo = new Date(Date.now() - 5 * 3600 * 1000);
+  const y = parts.length === 3 && Number.isFinite(parts[0]) ? parts[0] : nowCo.getUTCFullYear();
+  const m = parts.length === 3 && Number.isFinite(parts[1]) ? parts[1] - 1 : nowCo.getUTCMonth();
+  const d = parts.length === 3 && Number.isFinite(parts[2]) ? parts[2] : nowCo.getUTCDate();
+
+  // 10:00 AM Colombia = 15:00 UTC
+  const cursor = new Date(Date.UTC(y, m, d, 15, 0, 0));
+  let added = 0;
+  let guard = 0;
+  const target = Math.max(1, Math.round(workdaysToAdd));
+  while (added < target && guard < 400) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard += 1;
+    const coCheck = new Date(cursor.getTime() - 5 * 3600 * 1000);
+    const dow = coCheck.getUTCDay(); // 0 = domingo
+    const iso = `${coCheck.getUTCFullYear()}-${String(coCheck.getUTCMonth() + 1).padStart(2, "0")}-${String(coCheck.getUTCDate()).padStart(2, "0")}`;
+    if (dow === 0 || CO_HOLIDAYS.has(iso)) continue;
+    added += 1;
+  }
+  const finalCo = new Date(cursor.getTime() - 5 * 3600 * 1000);
+  const isoDate = `${finalCo.getUTCFullYear()}-${String(finalCo.getUTCMonth() + 1).padStart(2, "0")}-${String(finalCo.getUTCDate()).padStart(2, "0")}`;
+  return { isoDate, dateUtc: cursor };
+}
+
+function nextColombiaWorkdayOnOrAfter(isoInput: string): { isoDate: string; dateUtc: Date } {
+  const clean = String(isoInput || "").slice(0, 10);
+  const parts = clean.split("-").map(Number);
+  const cursor = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 15, 0, 0));
+  let guard = 0;
+  while (guard < 30) {
+    const coCheck = new Date(cursor.getTime() - 5 * 3600 * 1000);
+    const dow = coCheck.getUTCDay();
+    const iso = `${coCheck.getUTCFullYear()}-${String(coCheck.getUTCMonth() + 1).padStart(2, "0")}-${String(coCheck.getUTCDate()).padStart(2, "0")}`;
+    if (dow !== 0 && !CO_HOLIDAYS.has(iso)) {
+      return { isoDate: iso, dateUtc: cursor };
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard += 1;
+  }
+  return { isoDate: clean, dateUtc: cursor };
+}
+
+/**
+ * Carga los puestos futuros programados de Resolución 3280 (Supabase + fallback VPS).
+ */
+export async function loadPatientRes3280Followups(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  params: { patientId?: string | null; patientDocument?: string | null },
+): Promise<PatientRes3280FollowupRow[]> {
+  const pid = String(params.patientId || "").trim();
+  const doc = String(params.patientDocument || "").trim();
+  if (!pid && !doc) return [];
+
+  try {
+    let q = supabaseAdmin
+      .from("patient_res3280_followups")
+      .select("*")
+      .eq("status", "programado")
+      .order("scheduled_date", { ascending: true })
+      .limit(10);
+    if (pid) q = q.eq("patient_id", pid);
+    else q = q.eq("patient_document", doc);
+
+    const { data, error } = await q;
+    if (!error && Array.isArray(data) && data.length > 0) {
+      return data as PatientRes3280FollowupRow[];
+    }
+  } catch { /* fallback VPS */ }
+
+  const vpsResp = await callVpsBridge("/sadi/res3280-memory/followups/get", {
+    patientId: pid || null,
+    patientDocument: doc || null,
+  });
+  const rows = Array.isArray(vpsResp?.followups) ? vpsResp.followups : [];
+  return rows.map((r: Record<string, unknown>) => ({
+    id: String(r.followup_id || ""),
+    patient_id: String(r.patient_id || pid),
+    patient_document: (r.patient_document as string) || doc || null,
+    hospital_id: (r.hospital_id as string) || null,
+    doctor_id: (r.doctor_id as string) || null,
+    doctor_name: (r.doctor_name as string) || null,
+    doctor_specialty: (r.doctor_specialty as string) || null,
+    curso_vida: String(r.curso_vida || ""),
+    procedure_code: String(r.procedure_code || ""),
+    procedure_name: String(r.procedure_name || ""),
+    cups: (r.cups as string) || null,
+    scheduled_date: String(r.scheduled_date || ""),
+    slot_id: String(r.slot_id || "t5"),
+    slot_hora: String(r.slot_hora || "10:00 AM"),
+    reason: (r.reason as string) || null,
+    status: String(r.status || "programado"),
+    source_call_id: (r.source_call_id as string) || null,
+    previous_procedure_code: (r.previous_procedure_code as string) || null,
+    updated_at: (r.updated_at as string) || undefined,
+  }));
+}
+
+/**
+ * Tras registrar las respuestas de la llamada Res. 3280 (o agendar una cita), asigna
+ * automáticamente un puesto futuro en el Cronograma para el SIGUIENTE procedimiento
+ * pendiente del curso de vida del paciente (o la próxima renovación periódica si ya cumplió todos).
+ */
+export async function scheduleNextRes3280FollowupSlot(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  params: {
+    patientId: string | null;
+    patientDocument?: string | null;
+    hospitalId?: string | null;
+    patientDoctorId?: string | null;
+    cursoVida: string;
+    planAfter: {
+      pendingMandatory: Res3280ProcedureDef[];
+      completedValid: Array<{ procedure: Res3280ProcedureDef; memory: PatientRes3280MemoryRow }>;
+    };
+    excludeProcedureCode?: string | null;
+    anchorDateIso?: string | null;
+    workdaysOffset?: number;
+    sourceCallId?: string | null;
+  },
+): Promise<{
+  scheduled: boolean;
+  followup?: PatientRes3280FollowupRow & { dateSpoken: string; spokenProcedure: string };
+}> {
+  const pid = String(params.patientId || "").trim();
+  if (!pid) return { scheduled: false };
+
+  const excluded = String(params.excludeProcedureCode || "").trim().toLowerCase();
+  const completedCodes = (params.planAfter?.completedValid || []).map((c) => c.procedure.code);
+  if (excluded && !completedCodes.includes(excluded)) {
+    completedCodes.push(excluded);
+  }
+
+  // Marcar como completados los puestos previos de procedimientos ya cumplidos/agendados
+  if (completedCodes.length > 0) {
+    await Promise.resolve(
+      supabaseAdmin
+        .from("patient_res3280_followups")
+        .update({ status: "completado", updated_at: new Date().toISOString() } as any)
+        .eq("patient_id", pid)
+        .eq("status", "programado")
+        .in("procedure_code", completedCodes),
+    ).catch(() => null);
+  }
+
+  const remainingPending = (params.planAfter?.pendingMandatory || []).filter(
+    (p) => p.code.toLowerCase() !== excluded,
+  );
+
+  let targetProc: Res3280ProcedureDef | null = null;
+  let targetDateInfo: { isoDate: string; dateUtc: Date } | null = null;
+  let reason = "";
+
+  const nowCo = new Date(Date.now() - 5 * 3600 * 1000);
+  const todayCoIso = `${nowCo.getUTCFullYear()}-${String(nowCo.getUTCMonth() + 1).padStart(2, "0")}-${String(nowCo.getUTCDate()).padStart(2, "0")}`;
+  const anchorIso = String(params.anchorDateIso || todayCoIso).slice(0, 10);
+
+  if (remainingPending.length > 0) {
+    targetProc = remainingPending[0];
+    const offset = Number(params.workdaysOffset) > 0 ? Number(params.workdaysOffset) : (excluded ? 5 : 7);
+    targetDateInfo = addColombiaWorkdays(anchorIso, offset);
+    reason = excluded
+      ? `Siguiente procedimiento pendiente Res. 3280 tras agendar ${excluded} (+${offset} días hábiles)`
+      : `Seguimiento automático Res. 3280 para siguiente procedimiento pendiente (+${offset} días hábiles)`;
+  } else {
+    // Todos los obligatorios están cumplidos: programar la próxima renovación periódica (ej. profilaxis 12m, odontología 24m)
+    const periodicDue = (params.planAfter?.completedValid || [])
+      .filter((c) => c.memory?.next_due_at)
+      .sort((a, b) => new Date(String(a.memory.next_due_at)).getTime() - new Date(String(b.memory.next_due_at)).getTime());
+
+    if (periodicDue.length > 0) {
+      targetProc = periodicDue[0].procedure;
+      targetDateInfo = nextColombiaWorkdayOnOrAfter(String(periodicDue[0].memory.next_due_at).slice(0, 10));
+      reason = `Renovación periódica Res. 3280 (${targetProc.frequencyLabel || "periódico"})`;
+    }
+  }
+
+  if (!targetProc || !targetDateInfo) {
+    return { scheduled: false };
+  }
+
+  const doctors = await resolvePatientAssignedDoctors(supabaseAdmin, {
+    patientDoctorId: params.patientDoctorId || null,
+    hospitalId: params.hospitalId || null,
+    cursoVida: params.cursoVida,
+  });
+  const chosenDoc = chooseDoctorForProcedure(doctors, targetProc, null);
+
+  // Tanda operativa diurna (10:00 AM = t5 por defecto; variar a 10:30 AM si odontología)
+  const slotId = targetProc.specialtyHint === "odontologia" ? "t6" : "t5";
+  const slotHora = slotId === "t6" ? "10:30 AM" : "10:00 AM";
+  const nowIso = new Date().toISOString();
+
+  // Reemplazar otro puesto futuro 'programado' antiguo para evitar duplicados acumulados del mismo paciente
+  await Promise.resolve(
+    supabaseAdmin
+      .from("patient_res3280_followups")
+      .update({ status: "reprogramado", updated_at: nowIso } as any)
+      .eq("patient_id", pid)
+      .eq("status", "programado")
+      .neq("procedure_code", targetProc.code),
+  ).catch(() => null);
+
+  const rowPayload: PatientRes3280FollowupRow = {
+    patient_id: pid,
+    patient_document: params.patientDocument || null,
+    hospital_id: params.hospitalId || null,
+    doctor_id: chosenDoc?.doctor_id || null,
+    doctor_name: chosenDoc?.doctor_name || null,
+    doctor_specialty: chosenDoc?.doctor_specialty || null,
+    curso_vida: params.cursoVida,
+    procedure_code: targetProc.code,
+    procedure_name: targetProc.name,
+    cups: targetProc.cups || null,
+    scheduled_date: targetDateInfo.isoDate,
+    slot_id: slotId,
+    slot_hora: slotHora,
+    reason,
+    status: "programado",
+    source_call_id: params.sourceCallId || null,
+    previous_procedure_code: excluded || null,
+    updated_at: nowIso,
+  };
+
+  let savedId: string | undefined;
+  try {
+    const { data: existing } = await supabaseAdmin
+      .from("patient_res3280_followups")
+      .select("id")
+      .eq("patient_id", pid)
+      .eq("procedure_code", targetProc.code)
+      .eq("status", "programado")
+      .maybeSingle();
+
+    if (existing?.id) {
+      const { data: upd } = await supabaseAdmin
+        .from("patient_res3280_followups")
+        .update(rowPayload as any)
+        .eq("id", existing.id)
+        .select("id")
+        .single();
+      savedId = upd?.id || existing.id;
+    } else {
+      const { data: ins } = await supabaseAdmin
+        .from("patient_res3280_followups")
+        .insert(rowPayload as any)
+        .select("id")
+        .single();
+      savedId = ins?.id;
+    }
+  } catch { /* fallback VPS backup still runs */ }
+
+  await callVpsBridge("/sadi/res3280-memory/followups/upsert", {
+    id: savedId || `fup-${pid}-${targetProc.code}`,
+    patientId: pid,
+    patientDocument: params.patientDocument || null,
+    hospitalId: params.hospitalId || null,
+    doctorId: chosenDoc?.doctor_id || null,
+    doctorName: chosenDoc?.doctor_name || null,
+    doctorSpecialty: chosenDoc?.doctor_specialty || null,
+    cursoVida: params.cursoVida,
+    procedureCode: targetProc.code,
+    procedureName: targetProc.name,
+    cups: targetProc.cups || null,
+    scheduledDate: targetDateInfo.isoDate,
+    slotId,
+    slotHora,
+    reason,
+    status: "programado",
+    sourceCallId: params.sourceCallId || null,
+    previousProcedureCode: excluded || null,
+    completedCodes,
+    replaceOtherActive: true,
+  });
+
+  const spoken = formatSpokenColombiaDateTime(targetDateInfo.dateUtc);
+  return {
+    scheduled: true,
+    followup: {
+      ...rowPayload,
+      id: savedId,
+      dateSpoken: spoken.dateSpoken,
+      spokenProcedure: targetProc.spokenName || targetProc.name,
+    },
+  };
+}
