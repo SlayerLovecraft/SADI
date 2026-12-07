@@ -318,10 +318,10 @@ export const handler = async (req: Request): Promise<Response> => {
                 }
                 : null,
               instruccion: pendingList.length > 0
-                ? "Pregunte al paciente cuál de estos procedimientos pendientes le interesa realizar y luego haga la pregunta IVR de agendamiento (1 para Sí, 2 para No, 3 para cancelar)."
+                ? "PROHIBIDO repetir o enumerar los procedimientos pendientes como relleno. Diga directamente y en español exacto: 'Para continuar, por favor indíqueme si desea agendar una cita para alguno de esos temas que tiene pendiente.' SOLO si el paciente pregunta cuáles eran, menciónelos en español natural fluido sin números ni otros idiomas. Luego, cuando elija cuál tema desea, haga la pregunta IVR: '¿Desea asignar una cita con uno de nuestros profesionales? Marque 1 para Sí, 2 para No, o 3 para cancelar.'"
                 : autoFollowup.scheduled && autoFollowup.followup
-                  ? `El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo, indíquele que quedó reservado un puesto futuro de renovación para ${autoFollowup.followup.spokenProcedure} el ${autoFollowup.followup.dateSpoken}, despídase educadamente y ejecute endCall.`
-                  : "El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo brevemente, despídase educadamente y ejecute endCall.",
+                  ? `El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo en español, indíquele que quedó reservado un puesto futuro de renovación para ${autoFollowup.followup.spokenProcedure} el ${autoFollowup.followup.dateSpoken}, despídase en español y ejecute endCall sin decir palabras en inglés.`
+                  : "El paciente ya cumplió todos los procedimientos obligatorios vigentes de su etapa. Felicítelo brevemente en español, despídase educadamente y ejecute endCall sin decir palabras en inglés.",
             }),
           });
           continue;
@@ -411,6 +411,7 @@ export const handler = async (req: Request): Promise<Response> => {
                 ? `${bookRes.spokenConfirmation}${followupSpokenNote}`
                 : bookRes.spokenConfirmation,
               siguientePuestoFuturo: nextFollowupSummary,
+              instruccion: "Lea en español de Colombia claro y pausado la confirmación de la cita (fecha, hora, Doctora/Doctor y E P S Sádi Salud), repita brevemente el día y la hora, diga 'Muchas gracias por su tiempo, que tenga un excelente día.' y ejecute endCall inmediatamente sin pronunciar ninguna palabra en inglés.",
             }),
           });
           continue;
@@ -433,7 +434,7 @@ export const handler = async (req: Request): Promise<Response> => {
             result: JSON.stringify({
               ok: true,
               status: reason,
-              instruccion: "Despídase de forma breve y cordial, y ejecute endCall inmediatamente.",
+              instruccion: "Despídase de forma breve y cordial 100% en español ('Muchas gracias por su tiempo, que tenga un excelente día.') y ejecute endCall inmediatamente sin pronunciar ninguna palabra en inglés.",
             }),
           });
           continue;

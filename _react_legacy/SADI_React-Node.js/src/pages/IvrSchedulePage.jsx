@@ -498,7 +498,7 @@ export default function IvrSchedulePage() {
             },
           });
 
-          if (callRes?.ok && callRes?.outcome === 'success') {
+          if (callRes?.blockedByRecallGuard || (callRes?.ok && callRes?.outcome === 'success')) {
             break;
           }
           const rawErr = String(callRes?.endedReason || callRes?.reason || callRes?.message || '');

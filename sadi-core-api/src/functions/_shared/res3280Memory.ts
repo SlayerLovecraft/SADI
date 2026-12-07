@@ -13,6 +13,17 @@ import {
   resolveEffectiveStageKey,
 } from "./res3280Catalog.ts";
 
+export function ttsSpanishSafe(text: string): string {
+  return String(text || "")
+    .replace(/Resoluci[oó]n\s*3280|Res\.?\s*3280|\b3280\b/gi, "resolución treinta y dos ochenta del dos mil dieciocho")
+    .replace(/\bEPS\b/g, "E P S")
+    .replace(/\bIPS\b/g, "I P S")
+    .replace(/\bSADI\b/g, "Sádi")
+    .replace(/\bSadi\b/g, "Sádi")
+    .replace(/\bDra\.\s*/gi, "Doctora ")
+    .replace(/\bDr\.\s*/gi, "Doctor ");
+}
+
 const DEFAULT_VPS_BRIDGE_URL = "https://openvox.apropiatic.com.co";
 
 function getVpsBridgeConfig() {
@@ -552,6 +563,10 @@ export async function bookRes3280Appointment(
     status: "confirmada",
   });
 
+  const spokenDoctor = ttsSpanishSafe(chosenDoc.doctor_name);
+  const spokenHosp = ttsSpanishSafe(hospName);
+  const spokenProcClean = ttsSpanishSafe(spokenProc);
+
   return {
     ok: true,
     appointmentId: inserted.id,
@@ -559,12 +574,12 @@ export async function bookRes3280Appointment(
     doctorName: chosenDoc.doctor_name,
     doctorSpecialty: chosenDoc.doctor_specialty,
     procedureName: procLabel,
-    spokenProcedure: spokenProc,
+    spokenProcedure: spokenProcClean,
     startAt: selectedStartUtc.toISOString(),
     dateSpoken: spoken.dateSpoken,
     timeSpoken: spoken.timeSpoken,
     hospitalName: hospName,
-    spokenConfirmation: `Su cita para ${spokenProc} quedó agendada para el ${spoken.dateSpoken} a ${spoken.timeSpoken}, con ${chosenDoc.doctor_name}, en ${hospName}.`,
+    spokenConfirmation: `Su cita de ${spokenProcClean} quedó agendada para el ${spoken.dateSpoken} a ${spoken.timeSpoken}, con ${spokenDoctor}, en ${spokenHosp}.`,
   };
 }
 
@@ -912,5 +927,232 @@ export async function scheduleNextRes3280FollowupSlot(
       dateSpoken: spoken.dateSpoken,
       spokenProcedure: targetProc.spokenName || targetProc.name,
     },
+  };
+}
+
+export interface Res3280RecallEligibility {
+  eligible: boolean;
+  reason:
+    | "elegible_sin_contacto_previo"
+    | "elegible_asistio_cita_previa"
+    | "elegible_cumplio_anio_nuevo"
+    | "elegible_prioridad_cambio_curso"
+    | "cita_pendiente_programada"
+    | "ya_contactado_exitosamente";
+  message: string;
+  pendingAppointment?: {
+    id: string;
+    start_at: string;
+    status: string;
+    notes?: string | null;
+  } | null;
+  lastCompletedCallAt?: string | null;
+}
+
+function computeAgeOnDate(birthdateRaw: unknown, refDate: Date): number | null {
+  if (!birthdateRaw) return null;
+  const s = String(birthdateRaw).slice(0, 10);
+  const parts = s.split("-").map(Number);
+  if (parts.length !== 3 || !Number.isFinite(parts[0])) return null;
+  let age = refDate.getUTCFullYear() - parts[0];
+  const m = (refDate.getUTCMonth() + 1) - parts[1];
+  if (m < 0 || (m === 0 && refDate.getUTCDate() < parts[2])) age -= 1;
+  return age >= 0 ? age : null;
+}
+
+function isApproachingCursoBoundaryWithinDays(birthdateRaw: unknown, nowDate: Date, maxDays = 30): { approaching: boolean; turningAge: number | null; daysUntil: number | null } {
+  // Límites superiores de Curso de Vida Res. 3280: 5->6, 11->12, 17->18, 28->29, 59->60
+  const BOUNDARY_AGES = new Set([6, 12, 18, 29, 60]);
+  if (!birthdateRaw) return { approaching: false, turningAge: null, daysUntil: null };
+  const s = String(birthdateRaw).slice(0, 10);
+  const parts = s.split("-").map(Number);
+  if (parts.length !== 3 || !Number.isFinite(parts[0])) return { approaching: false, turningAge: null, daysUntil: null };
+
+  const nowCo = new Date(nowDate.getTime() - 5 * 3600 * 1000);
+  const curY = nowCo.getUTCFullYear();
+  let nextBday = new Date(Date.UTC(curY, parts[1] - 1, parts[2]));
+  const todayUtc = new Date(Date.UTC(curY, nowCo.getUTCMonth(), nowCo.getUTCDate()));
+  if (nextBday.getTime() < todayUtc.getTime()) {
+    nextBday = new Date(Date.UTC(curY + 1, parts[1] - 1, parts[2]));
+  }
+  const daysUntil = Math.round((nextBday.getTime() - todayUtc.getTime()) / 86400000);
+  const turningAge = nextBday.getUTCFullYear() - parts[0];
+  return {
+    approaching: daysUntil >= 0 && daysUntil <= maxDays && BOUNDARY_AGES.has(turningAge),
+    turningAge,
+    daysUntil,
+  };
+}
+
+/**
+ * Control clínico anti-rellamada (Resolución 3280):
+ * - Si el paciente YA tiene una cita programada/confirmada pendiente por asistir -> NO llamar.
+ * - Si el paciente YA atendió exitosamente su llamada de Resolución 3280 -> NO volver a llamar,
+ *   EXCEPTO cuando:
+ *     1) Ya asistió a su cita pendiente anterior y aún tiene procedimientos Res. 3280 pendientes, O
+ *     2) Cumplió un año más desde su última llamada exitosa y la Res. 3280 habilita nuevos procedimientos, O
+ *     3) Tiene prioridad clínica alta (materno/cáncer/riesgo prioritario), su curso de vida está por
+ *        pasar el límite de edad (<=30 días) y han pasado al menos 7 días desde la última llamada.
+ */
+export async function evaluateRes3280RecallEligibility(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  params: {
+    patientId?: string | null;
+    birthdate?: unknown;
+    gruposRiesgo?: unknown;
+    esGestante?: boolean;
+    pendingMandatoryCount?: number;
+    now?: Date;
+  },
+): Promise<Res3280RecallEligibility> {
+  const pid = String(params.patientId || "").trim();
+  if (!pid) {
+    return {
+      eligible: true,
+      reason: "elegible_sin_contacto_previo",
+      message: "Paciente elegible para contacto de Resolución 3280.",
+    };
+  }
+
+  const now = params.now || new Date();
+  // Inicio del día actual en Colombia (UTC-5)
+  const nowCo = new Date(now.getTime() - 5 * 3600 * 1000);
+  const startOfTodayUtc = new Date(
+    Date.UTC(nowCo.getUTCFullYear(), nowCo.getUTCMonth(), nowCo.getUTCDate(), 5, 0, 0),
+  );
+
+  const [apptsRes, sessionsRes] = await Promise.all([
+    Promise.resolve(
+      supabaseAdmin
+        .from("appointments")
+        .select("id, start_at, end_at, status, notes, updated_at")
+        .eq("patient_id", pid)
+        .order("start_at", { ascending: false })
+        .limit(20),
+    ).catch(() => ({ data: [] })),
+    Promise.resolve(
+      supabaseAdmin
+        .from("vapi_agent_sessions")
+        .select("id, vapi_call_id, estado_llamada, duracion_segundos, motivo_llamada, created_at")
+        .eq("patient_id", pid)
+        .eq("estado_llamada", "completada")
+        .gt("duracion_segundos", 0)
+        .order("created_at", { ascending: false })
+        .limit(15),
+    ).catch(() => ({ data: [] })),
+  ]);
+
+  const appts = Array.isArray((apptsRes as any)?.data) ? (apptsRes as any).data : [];
+  const sessions = Array.isArray((sessionsRes as any)?.data) ? (sessionsRes as any).data : [];
+
+  const CANCELLED_OR_CLOSED = new Set([
+    "cancelada",
+    "cancelled",
+    "completada",
+    "completed",
+    "atendida",
+    "no_show",
+    "inasistio",
+    "inasistente",
+  ]);
+  const ATTENDED_STATUSES = new Set(["completada", "completed", "atendida"]);
+
+  // 1) Bloqueo absoluto si tiene una cita futura/pendiente ya agendada
+  const upcomingPending = appts.find((a: any) => {
+    const st = String(a?.status || "").trim().toLowerCase();
+    if (CANCELLED_OR_CLOSED.has(st)) return false;
+    const startMs = Date.parse(String(a?.start_at || ""));
+    return Number.isFinite(startMs) && startMs >= startOfTodayUtc.getTime();
+  });
+
+  if (upcomingPending) {
+    const dtSpoken = formatSpokenColombiaDateTime(new Date(upcomingPending.start_at));
+    return {
+      eligible: false,
+      reason: "cita_pendiente_programada",
+      message: `Bloqueo anti-rellamada: el paciente ya tiene cita confirmada para el ${dtSpoken.dateSpoken} a ${dtSpoken.timeSpoken}. No se volverá a llamar hasta que asista a esa cita.`,
+      pendingAppointment: {
+        id: String(upcomingPending.id),
+        start_at: String(upcomingPending.start_at),
+        status: String(upcomingPending.status || "confirmada"),
+        notes: upcomingPending.notes || null,
+      },
+    };
+  }
+
+  // 2) Verificar si ya atendió exitosamente una llamada de Resolución 3280 (no campaña)
+  const lastRes3280Success = sessions.find((s: any) => {
+    const mot = String(s?.motivo_llamada || "").trim();
+    return !/^campa[nñ]a\s*:/i.test(mot);
+  });
+
+  if (!lastRes3280Success) {
+    return {
+      eligible: true,
+      reason: "elegible_sin_contacto_previo",
+      message: "Sin contacto exitoso previo de Resolución 3280; elegible para llamada.",
+    };
+  }
+
+  const lastCallMs = Date.parse(String(lastRes3280Success.created_at || ""));
+  const lastCallDate = Number.isFinite(lastCallMs) ? new Date(lastCallMs) : now;
+  const hasPendingProcs = (params.pendingMandatoryCount ?? 1) > 0;
+
+  // Excepción A: Ya asistió a su cita posterior a la última llamada y aún tiene procedimientos pendientes
+  const attendedAfterCall = appts.find((a: any) => {
+    const st = String(a?.status || "").trim().toLowerCase();
+    if (!ATTENDED_STATUSES.has(st)) return false;
+    const refMs = Date.parse(String(a?.updated_at || a?.end_at || a?.start_at || ""));
+    return Number.isFinite(refMs) && Number.isFinite(lastCallMs) && refMs > lastCallMs;
+  });
+  if (attendedAfterCall && hasPendingProcs) {
+    return {
+      eligible: true,
+      reason: "elegible_asistio_cita_previa",
+      message: "Paciente asistió a su cita previa y tiene procedimientos pendientes de Res. 3280.",
+      lastCompletedCallAt: String(lastRes3280Success.created_at),
+    };
+  }
+
+  // Excepción B: Cumplió un año más desde la última llamada exitosa y existen casos nuevos/pendientes
+  const ageAtLastCall = computeAgeOnDate(params.birthdate, lastCallDate);
+  const ageNow = computeAgeOnDate(params.birthdate, nowCo);
+  if (ageAtLastCall !== null && ageNow !== null && ageNow > ageAtLastCall && hasPendingProcs) {
+    return {
+      eligible: true,
+      reason: "elegible_cumplio_anio_nuevo",
+      message: `Paciente cumplió ${ageNow} años después de su última llamada exitosa; elegible para revisión Res. 3280.`,
+      lastCompletedCallAt: String(lastRes3280Success.created_at),
+    };
+  }
+
+  // Excepción C: Tema de prioridad clínica + curso de vida próximo a cambiar de límite (<= 30 días) + >= 7 días desde última llamada
+  const riesgosArr = Array.isArray(params.gruposRiesgo) ? params.gruposRiesgo.filter(Boolean) : [];
+  const isHighPriority =
+    Boolean(params.esGestante) ||
+    riesgosArr.some((g: unknown) =>
+      /materno|gestan|c[aá]ncer|oncol|cardio|hipert|diabet|renal|priorit/i.test(String(g || "")),
+    );
+  const boundary = isApproachingCursoBoundaryWithinDays(params.birthdate, now, 30);
+  const daysSinceLastCall = Number.isFinite(lastCallMs) ? (now.getTime() - lastCallMs) / 86400000 : 0;
+
+  if (isHighPriority && boundary.approaching && hasPendingProcs && daysSinceLastCall >= 7) {
+    return {
+      eligible: true,
+      reason: "elegible_prioridad_cambio_curso",
+      message: `Paciente prioritario próximo a cambio de curso de vida (${boundary.turningAge} años en ${boundary.daysUntil} días).`,
+      lastCompletedCallAt: String(lastRes3280Success.created_at),
+    };
+  }
+
+  const lastCallDateIso = Number.isFinite(lastCallMs)
+    ? new Date(lastCallMs - 5 * 3600 * 1000).toISOString().slice(0, 10)
+    : nowCo.toISOString().slice(0, 10);
+
+  return {
+    eligible: false,
+    reason: "ya_contactado_exitosamente",
+    message: `Bloqueo anti-rellamada: el paciente ya atendió exitosamente su llamada de Resolución 3280 el ${lastCallDateIso}. No se volverá a llamar hasta que asista a su cita, cumpla un año más o requiera atención prioritaria por cambio de curso de vida.`,
+    lastCompletedCallAt: String(lastRes3280Success.created_at),
   };
 }

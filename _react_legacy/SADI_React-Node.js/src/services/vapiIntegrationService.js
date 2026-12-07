@@ -357,8 +357,13 @@ ${atencionesSummary}
     const nombreCompleto = String(patientData.nombre || patientData.name || 'Paciente').trim() || 'Paciente';
     const isMinorABC = isMinorCursoVidaABC(patientData);
     const minorOpening = isMinorABC ? buildMinorAcudienteOpening(nombreCompleto) : null;
-    const hospitalNombre = patientData.hospital_nombre || patientData.hospitalName || 'Hospital Central SADI';
-    const programaVoz = (patientData.programa3280 || patientData.programa || patientData.program || 'Valoración Preventiva').replace(/3280|Resolución 3280/gi, 'resolución treintaidos ochenta, del dos mil dieciocho');
+    const hospitalNombre = patientData.hospital_nombre || patientData.hospitalName || 'E P S Sádi Salud';
+    const hospitalVoz = String(hospitalNombre)
+      .replace(/\bEPS\b/g, 'E P S')
+      .replace(/\bIPS\b/g, 'I P S')
+      .replace(/\bSADI\b/g, 'Sádi')
+      .replace(/\bSadi\b/g, 'Sádi');
+    const programaVoz = (patientData.programa3280 || patientData.programa || patientData.program || 'Valoración Preventiva').replace(/3280|Resolución 3280/gi, 'resolución treinta y dos ochenta del dos mil dieciocho');
 
     const variableValues = {
       name: nombreCompleto.split(' ')[0],
@@ -366,18 +371,18 @@ ${atencionesSummary}
       documento: String(patientData.documento || patientData.document || patientData.cedula || '1006010518'),
       cedula_ultimos_3: formatLast3DigitsInWords(patientData.documento || patientData.document || patientData.cedula || '518'),
       programa_3280: programaVoz,
-      hospital_nombre: hospitalNombre,
+      hospital_nombre: hospitalVoz,
       direccion: patientData.direccion || patientData.address || 'Calle 15 #14-112',
       curso_vida: patientData.cursoVida || patientData.curso_vida || '',
       es_menor_abc: isMinorABC ? 'true' : 'false',
       saludo_hora: tiempoSaludo,
-      saludo_inicial: minorOpening || `Hola! ${tiempoSaludo}, me comunico con ${nombreCompleto}.`,
+      saludo_inicial: minorOpening || `Hola, ${tiempoSaludo}, me comunico con ${nombreCompleto}.`,
       anti_voicemail: antiVoicemailCfg.antiVoicemail ? 'true' : 'false'
     };
 
     const minorFirstMessageOverride = isMinorABC
       ? {
-        firstMessage: `${minorOpening} Le habla el asistente clínico de SADI en convenio con ${hospitalNombre} para coordinar la atención preventiva de ${nombreCompleto} bajo la ${programaVoz}. ¿Me confirma si hablo con el acudiente responsable? Marque 1 para Sí, 2 para No, o 3 si desea cancelar.`
+        firstMessage: `${minorOpening} Le habla el asistente clínico de Sádi, en convenio con ${hospitalVoz}, para coordinar la atención preventiva de ${nombreCompleto} bajo la ${programaVoz}. ¿Me confirma por favor si hablo con la persona o acudiente responsable? Puede responderme sí o no.`
       }
       : {};
 
@@ -413,8 +418,9 @@ ${atencionesSummary}
         antiVoicemailConfig: antiVoicemailCfg,
         assistantOverrides: {
           ...minorFirstMessageOverride,
+          endCallMessage: '',
           voicemailDetection,
-          voicemailMessage,
+          voicemailMessage: '',
           silenceTimeoutSeconds: 28,
           variableValues
         }
@@ -442,6 +448,11 @@ ${atencionesSummary}
       if (!error && data) {
         return {
           ok: Boolean(data.ok ?? true),
+          skipped: Boolean(data.skipped),
+          blockedByRecallGuard: Boolean(data.blockedByRecallGuard),
+          reason: data.reason || null,
+          message: data.message || null,
+          eligibility: data.eligibility || null,
           status: data.status || 200,
           mode: data.mode || 'vapi_edge_function',
           edgeLatencyMs,

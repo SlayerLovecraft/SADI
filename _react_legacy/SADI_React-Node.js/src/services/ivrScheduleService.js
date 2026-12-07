@@ -210,7 +210,7 @@ export function selectResolutionBatchToDispatch(
     (Number(a?.ordenCola) || 0) - (Number(b?.ordenCola) || 0);
 
   const allPending = dialable
-    .filter((it) => it.estado === 'programada' || it.estado === 'en_reintento')
+    .filter((it) => !it.recallBlocked && (it.estado === 'programada' || it.estado === 'en_reintento'))
     .sort(sortByPriority);
 
   const effectiveLimit = Math.max(0, Math.min(Number(maxBatchSize) || MAX_PATIENTS_PER_BATCH, Number(remainingQuota ?? DAILY_CALL_CAPACITY)));
@@ -250,10 +250,13 @@ export function selectResolutionBatchToDispatch(
       }
     }
   } else if (allowAlreadyContactedFallback && dialable.length > 0) {
-    isRelaunch = true;
-    const sortedDialable = [...dialable].sort(sortByPriority);
-    chosenSlotId = preferredSlotId || sortedDialable[0]?.slotId || IVR_TIME_SLOTS[0].id;
-    candidates = sortedDialable;
+    const eligibleForFallback = dialable.filter((it) => !it.recallBlocked);
+    if (eligibleForFallback.length > 0) {
+      isRelaunch = true;
+      const sortedDialable = [...eligibleForFallback].sort(sortByPriority);
+      chosenSlotId = preferredSlotId || sortedDialable[0]?.slotId || IVR_TIME_SLOTS[0].id;
+      candidates = sortedDialable;
+    }
   }
 
   const slotObj = IVR_TIME_SLOTS.find((s) => s.id === chosenSlotId) || IVR_TIME_SLOTS[0];
@@ -432,12 +435,29 @@ export function applyRealCallOutcomeToSchedule(
     const nextIntentos = (item.intentos || 0) + 1;
     item.intentos = nextIntentos;
 
+    const isBlockedByRecall = Boolean(callResult?.blockedByRecallGuard);
     const isSuccess = Boolean(callResult?.ok && callResult?.outcome === 'success');
     const durationSec = Math.max(0, Math.round(Number(callResult?.durationSeconds || 0)));
     const reason = String(callResult?.endedReason || callResult?.reason || callResult?.message || '').trim();
 
+    if (isBlockedByRecall) {
+      item.intentos = rawItem.intentos || 0;
+      item.estado = 'confirmada';
+      item.recallBlocked = true;
+      item.recallBlockReason = callResult?.reason || 'ya_contactado_exitosamente';
+      item.resultadoDTMF = '1_confirmo';
+      item.deteccionBuzon = false;
+      item.ultimaInteraccion =
+        callResult?.message ||
+        `${nowStr} - Bloqueo anti-rellamada: paciente ya tiene cita agendada o llamada Res. 3280 exitosa`;
+      outcomeType = 'confirmed';
+      return item;
+    }
+
     if (isSuccess) {
       item.estado = 'confirmada';
+      item.recallBlocked = true;
+      item.recallBlockReason = 'ya_contactado_exitosamente';
       item.resultadoDTMF = '1_confirmo';
       item.deteccionBuzon = false;
       item.ultimaInteraccion = `${nowStr} - Llamada Res. 3280 completada (${durationSec}s)`;
@@ -507,6 +527,195 @@ export function applyRealCallOutcomeToSchedule(
   }
 
   return { schedule: updatedSchedule, outcomeType, nextRetrySlotHora };
+}
+
+function computeAgeYearsOnDate(birthdateRaw, refDate) {
+  if (!birthdateRaw) return null;
+  const parts = String(birthdateRaw).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || !Number.isFinite(parts[0])) return null;
+  let age = refDate.getUTCFullYear() - parts[0];
+  const m = refDate.getUTCMonth() + 1 - parts[1];
+  if (m < 0 || (m === 0 && refDate.getUTCDate() < parts[2])) age -= 1;
+  return age >= 0 ? age : null;
+}
+
+function isApproachingCursoLimit(birthdateRaw, nowDate = new Date(), maxDays = 30) {
+  const BOUNDARY_AGES = new Set([6, 12, 18, 29, 60]);
+  if (!birthdateRaw) return false;
+  const parts = String(birthdateRaw).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || !Number.isFinite(parts[0])) return false;
+  const nowCo = new Date(nowDate.getTime() - 5 * 3600 * 1000);
+  const curY = nowCo.getUTCFullYear();
+  let nextBday = new Date(Date.UTC(curY, parts[1] - 1, parts[2]));
+  const todayUtc = new Date(Date.UTC(curY, nowCo.getUTCMonth(), nowCo.getUTCDate()));
+  if (nextBday.getTime() < todayUtc.getTime()) {
+    nextBday = new Date(Date.UTC(curY + 1, parts[1] - 1, parts[2]));
+  }
+  const daysUntil = Math.round((nextBday.getTime() - todayUtc.getTime()) / 86400000);
+  const turningAge = nextBday.getUTCFullYear() - parts[0];
+  return daysUntil >= 0 && daysUntil <= maxDays && BOUNDARY_AGES.has(turningAge);
+}
+
+/**
+ * Hidrata en tiempo real el control clínico anti-rellamada desde PostgreSQL SADI:
+ * - Si un paciente ya tiene una cita programada/confirmada pendiente por asistir, O
+ * - Ya atendió exitosamente su llamada de Res. 3280 (sin haber asistido aún a cita previa,
+ *   sin haber cumplido un año nuevo y sin prioridad próxima a cambio de curso de vida),
+ * queda bloqueado para nuevas llamadas automáticas (`recallBlocked: true`, `estado: 'confirmada'`).
+ */
+export async function hydrateScheduleRecallGuards(schedule, nowDate = new Date()) {
+  if (!schedule || !Array.isArray(schedule.items) || schedule.items.length === 0) {
+    return schedule;
+  }
+
+  const uniquePids = Array.from(
+    new Set(
+      schedule.items
+        .map((it) => sanitizeUuid(it?.patientId || it?.pacienteId))
+        .filter(Boolean)
+    )
+  );
+  if (uniquePids.length === 0) return schedule;
+
+  const nowCo = new Date(nowDate.getTime() - 5 * 3600 * 1000);
+  const startOfTodayUtc = new Date(
+    Date.UTC(nowCo.getUTCFullYear(), nowCo.getUTCMonth(), nowCo.getUTCDate(), 5, 0, 0)
+  );
+
+  const apptsByPid = new Map();
+  const callsByPid = new Map();
+
+  try {
+    const CHUNK = 100;
+    for (let i = 0; i < uniquePids.length; i += CHUNK) {
+      const slice = uniquePids.slice(i, i + CHUNK);
+      const [apptsRes, sessionsRes] = await Promise.all([
+        Promise.resolve(
+          supabase
+            .from('appointments')
+            .select('id, patient_id, start_at, end_at, status, notes, updated_at')
+            .in('patient_id', slice)
+            .order('start_at', { ascending: false })
+            .limit(400)
+        ).catch(() => ({ data: [] })),
+        Promise.resolve(
+          supabase
+            .from('vapi_agent_sessions')
+            .select('id, patient_id, estado_llamada, duracion_segundos, motivo_llamada, created_at')
+            .in('patient_id', slice)
+            .eq('estado_llamada', 'completada')
+            .gt('duracion_segundos', 0)
+            .order('created_at', { ascending: false })
+            .limit(400)
+        ).catch(() => ({ data: [] })),
+      ]);
+
+      for (const a of apptsRes?.data || []) {
+        const pid = String(a?.patient_id || '');
+        if (!pid) continue;
+        if (!apptsByPid.has(pid)) apptsByPid.set(pid, []);
+        apptsByPid.get(pid).push(a);
+      }
+      for (const s of sessionsRes?.data || []) {
+        const pid = String(s?.patient_id || '');
+        const mot = String(s?.motivo_llamada || '').trim();
+        if (!pid || /^campa[nñ]a\s*:/i.test(mot)) continue;
+        if (!callsByPid.has(pid)) callsByPid.set(pid, []);
+        callsByPid.get(pid).push(s);
+      }
+    }
+  } catch {
+    return schedule;
+  }
+
+  const CLOSED_APPT = new Set(['cancelada', 'cancelled', 'completada', 'completed', 'atendida', 'no_show', 'inasistio', 'inasistente']);
+  const ATTENDED_APPT = new Set(['completada', 'completed', 'atendida']);
+
+  let changed = false;
+  const nextItems = schedule.items.map((item) => {
+    const pid = sanitizeUuid(item?.patientId || item?.pacienteId);
+    if (!pid) return item;
+
+    const pAppts = apptsByPid.get(pid) || [];
+    const pCalls = callsByPid.get(pid) || [];
+
+    const upcoming = pAppts.find((a) => {
+      const st = String(a?.status || '').trim().toLowerCase();
+      if (CLOSED_APPT.has(st)) return false;
+      const ms = Date.parse(String(a?.start_at || ''));
+      return Number.isFinite(ms) && ms >= startOfTodayUtc.getTime();
+    });
+
+    if (upcoming) {
+      changed = true;
+      const dtLabel = new Date(upcoming.start_at).toLocaleString('es-CO', {
+        timeZone: 'America/Bogota',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return {
+        ...item,
+        estado: 'confirmada',
+        recallBlocked: true,
+        recallBlockReason: 'cita_pendiente_programada',
+        upcomingAppointmentAt: upcoming.start_at,
+        resultadoDTMF: '1_confirmo',
+        ultimaInteraccion: `Cita ya programada (${dtLabel}) · No re-llamar hasta asistir`,
+      };
+    }
+
+    const lastCall = pCalls[0] || null;
+    if (lastCall) {
+      const lastMs = Date.parse(String(lastCall.created_at || ''));
+      const lastDate = Number.isFinite(lastMs) ? new Date(lastMs) : nowDate;
+      const attendedAfter = pAppts.some((a) => {
+        const st = String(a?.status || '').trim().toLowerCase();
+        if (!ATTENDED_APPT.has(st)) return false;
+        const ms = Date.parse(String(a?.updated_at || a?.end_at || a?.start_at || ''));
+        return Number.isFinite(ms) && Number.isFinite(lastMs) && ms > lastMs;
+      });
+      const ageAtCall = computeAgeYearsOnDate(item.birthdate || item.fecha_nacimiento, lastDate);
+      const ageNow = computeAgeYearsOnDate(item.birthdate || item.fecha_nacimiento, nowCo);
+      const turnedOlder = ageAtCall !== null && ageNow !== null && ageNow > ageAtCall;
+      const daysSince = Number.isFinite(lastMs) ? (nowDate.getTime() - lastMs) / 86400000 : 0;
+      const priorityBoundaryReopen =
+        Number(item.prioridad || 5) <= 3 &&
+        isApproachingCursoLimit(item.birthdate || item.fecha_nacimiento, nowDate, 30) &&
+        daysSince >= 7;
+
+      if (!attendedAfter && !turnedOlder && !priorityBoundaryReopen) {
+        changed = true;
+        const callDateLabel = Number.isFinite(lastMs)
+          ? new Date(lastMs).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })
+          : getColombiaTodayIso(nowDate);
+        return {
+          ...item,
+          estado: 'confirmada',
+          recallBlocked: true,
+          recallBlockReason: 'ya_contactado_exitosamente',
+          lastCompletedCallAt: lastCall.created_at,
+          resultadoDTMF: '1_confirmo',
+          ultimaInteraccion: `Llamada Res. 3280 atendida (${callDateLabel}) · No re-llamar`,
+        };
+      }
+    }
+
+    return item;
+  });
+
+  if (!changed) return schedule;
+
+  const updated = {
+    ...schedule,
+    items: nextItems,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(updated));
+  } catch { }
+  return updated;
 }
 
 export const ivrScheduleService = {
@@ -656,7 +865,7 @@ export const ivrScheduleService = {
             Array.isArray(parsed.alternateChannelItems)
           ) {
             const rolled = rolloverPastPendingSlots(parsed, new Date());
-            return rolled.schedule;
+            return await hydrateScheduleRecallGuards(rolled.schedule);
           }
         }
       } catch (e) {
@@ -933,7 +1142,7 @@ export const ivrScheduleService = {
       });
     }
 
-    const scheduleData = {
+    const scheduleData = await hydrateScheduleRecallGuards({
       schemaVersion: SCHEDULE_SCHEMA_VERSION,
       fecha: opDateISO,
       dailyCap: DAILY_CALL_CAPACITY,
@@ -948,7 +1157,7 @@ export const ivrScheduleService = {
       overflowItems: overflowAlt,
       alternateChannelItems,
       updatedAt: new Date().toISOString(),
-    };
+    });
 
     // Solo cachear en localStorage cuando hay datos reales válidos (evita envenenamiento de caché con 0 pacientes)
     if (scheduleItems.length > 0 && totalUniversoBD > 0) {
