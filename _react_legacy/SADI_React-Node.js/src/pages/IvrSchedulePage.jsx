@@ -49,8 +49,7 @@ import { callTraceLoggerService } from '@/services/callTraceLoggerService';
 import { vapiIntegrationService } from '@/services/vapiIntegrationService';
 import { isLocalSinglePatientMode, getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
-  OPENVOX_VOICE_FAILOVER_POOL,
-  SADI_CLOUD_VOICE_BACKUP,
+  OPENVOX_PORT_13,
   isSipTrunkTransportFailure,
 } from '@/lib/sadiCore';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
@@ -403,13 +402,8 @@ export default function IvrSchedulePage() {
       return r;
     };
 
-    // Secuencia inteligente de salida:
-    // 1) OpenVox Puerto 13 (principal $0 GSM) -> 2) Puerto 12 (respaldo SIM si solo 13 está ocupado)
-    // -> 3) Troncal SADI Cloud (+12762765146) si el gateway Issabel/OpenVox no conecta
-    const failoverPorts = [
-      ...OPENVOX_VOICE_FAILOVER_POOL.slice(0, 2),
-      SADI_CLOUD_VOICE_BACKUP,
-    ];
+    // Salida exclusiva por SIM OpenVox GSM 3032 — de momento estrictamente por Puerto 13 (+573106783338), nunca Twilio.
+    const failoverPorts = [OPENVOX_PORT_13];
 
     setResolutionDispatchState((prev) => ({
       ...prev,
@@ -421,7 +415,7 @@ export default function IvrSchedulePage() {
       humanEscalated: 0,
       currentPatientName: batch.items[0]?.nombre || '',
       currentPatientDoc: batch.items[0]?.documento || '',
-      currentPhase: 'Iniciando llamada Res. 3280...',
+      currentPhase: 'Iniciando llamada Res. 3280 (OpenVox Puerto 13)...',
       slotHora: batch.slotHora || '',
     }));
 
@@ -444,11 +438,7 @@ export default function IvrSchedulePage() {
             ...prev,
             currentPatientName: item.nombre || 'Paciente',
             currentPatientDoc: item.documento || '',
-            currentPhase: portCfg.isCloudBackup
-              ? `Failover automático → Marcando por ${portCfg.label} (${portCfg.callerNumber})...`
-              : isFailoverAttempt
-                ? `Failover SIP → Reintentando por ${portCfg.label} (${portCfg.callerNumber})...`
-                : `Marcando (${i + 1}/${total}) por ${portCfg.label}...`,
+            currentPhase: `Marcando (${i + 1}/${total}) por OpenVox ${portCfg.label} (${portCfg.callerNumber})...`,
           }));
 
           callRes = await liveCallLifecycleService.executeLiveCall({
@@ -457,8 +447,7 @@ export default function IvrSchedulePage() {
             antiVoicemailConfig: config,
             openLogWindow: false,
             suppressFailoverSideEffects: hasNextTrunk,
-            autoCloudBackupFailover: false,
-            uiOrigin: `Cronograma Res. 3280 (${portCfg.label}${isFailoverAttempt ? ' · Failover' : ''})`,
+            uiOrigin: `Cronograma Res. 3280 (OpenVox ${portCfg.label})`,
             buttonLabel: 'Activar y Lanzar Resolución 3280',
             patientData: {
               patientId: item.patientId || item.pacienteId || null,
@@ -468,8 +457,7 @@ export default function IvrSchedulePage() {
               gsmPort: portCfg.port,
               callerNumber: portCfg.callerNumber,
               phoneNumberId: portCfg.vapiPhoneNumberId,
-              isCloudBackup: Boolean(portCfg.isCloudBackup),
-              routeMode: portCfg.isCloudBackup ? 'vapi_cloud_backup' : `vapi_issabel_port${portCfg.port}`,
+              routeMode: `vapi_issabel_port${portCfg.port}`,
               nombre: item.nombre,
               cedula: item.documento,
               documento: item.documento,
@@ -486,10 +474,10 @@ export default function IvrSchedulePage() {
             },
             onStateChange: (st) => {
               const phaseLabels = {
-                calling: `Marcando por ${portCfg.label} (${portCfg.callerNumber})...`,
-                in_call: `En llamada activa por ${portCfg.label} (IVR Res. 3280)...`,
+                calling: `Marcando por OpenVox ${portCfg.label} (${portCfg.callerNumber})...`,
+                in_call: `En llamada activa por OpenVox ${portCfg.label} (Res. 3280)...`,
                 ending: 'Finalizando, guardando memoria y asignando próximo puesto...',
-                failed: `Sin contacto en ${portCfg.label}`,
+                failed: `Sin contacto en OpenVox ${portCfg.label}`,
               };
               setResolutionDispatchState((prev) => ({
                 ...prev,
@@ -502,20 +490,8 @@ export default function IvrSchedulePage() {
             break;
           }
           const rawErr = String(callRes?.endedReason || callRes?.reason || callRes?.message || '');
-          // Hacer failover a otro puerto/troncal SOLO si falló el transporte SIP (408, 503, failed-to-connect)
           if (!isSipTrunkTransportFailure(rawErr)) {
             break;
-          }
-          // Si todo el gateway Issabel/OpenVox no pudo conectar (failed-to-connect), saltar directo a Troncal Cloud Backup
-          if (
-            !portCfg.isCloudBackup &&
-            rawErr.toLowerCase().includes('failed-to-connect') &&
-            pIdx < failoverPorts.length - 1
-          ) {
-            const cloudIdx = failoverPorts.findIndex((p) => p.isCloudBackup);
-            if (cloudIdx > pIdx) {
-              pIdx = cloudIdx - 1; // El for incrementará a cloudIdx en la siguiente iteración
-            }
           }
         }
 

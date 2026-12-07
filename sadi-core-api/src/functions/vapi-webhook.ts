@@ -500,23 +500,8 @@ export const handler = async (req: Request): Promise<Response> => {
         !hasUserTurn;
 
       // Fallo puro de transporte SIP antes de establecer timbre con el paciente:
-      // 1) Abrir circuit breaker de OpenVox por 10 min para enrutar directo por SADI Cloud Backup
-      // 2) Marcar como 'fallida' ($0 COP), NO como 'no_contesta' y NO escalar falsamente a enfermería.
+      // marcar como 'fallida' ($0 COP), NO como 'no_contesta' y NO escalar falsamente a enfermería.
       if (isSipTrunkFailure) {
-        try {
-          const fs = await import("node:fs");
-          fs.writeFileSync(
-            "/tmp/sadi_openvox_trunk_circuit.json",
-            JSON.stringify({
-              downUntilMs: Date.now() + 10 * 60 * 1000,
-              reason: endedReason || "sip-outbound-call-failed-to-connect",
-              trippedAt: new Date().toISOString(),
-            }),
-            "utf8",
-          );
-        } catch {
-          // ignore
-        }
         if (callId) {
           await Promise.resolve(
             supabaseAdmin
