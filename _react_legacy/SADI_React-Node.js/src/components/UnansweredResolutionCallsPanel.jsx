@@ -135,7 +135,7 @@ export default function UnansweredResolutionCallsPanel({ hospitalId = null }) {
   return (
     <div
       data-testid="hospital-unanswered-res3280-panel"
-      className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden"
+      className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-300 dark:border-slate-700 shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] overflow-hidden"
     >
       <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-[#1F3A5F] to-[#0F7C8C] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-0.5">
@@ -199,7 +199,7 @@ export default function UnansweredResolutionCallsPanel({ hospitalId = null }) {
                 <th className="px-4 py-2.5 text-right font-extrabold">Estado / Acción</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {items.slice(0, 25).map((item) => {
                 const isSending = sendingId === item.patient_id;
                 const currentDocId = selectedDoctorMap[item.patient_id] ?? item.assigned_doctor_id ?? '';

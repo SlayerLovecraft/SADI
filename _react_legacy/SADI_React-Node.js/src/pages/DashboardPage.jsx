@@ -448,7 +448,7 @@ const DashboardPage = () => {
       icon: PhoneCall,
       color: '#0D9488',
       iconBg: 'bg-teal-600',
-      cardBg: 'bg-teal-50/60 dark:bg-teal-950/30 border-teal-200/80 dark:border-teal-800/60',
+      cardBg: 'bg-teal-50/80 dark:bg-teal-950/35 border-teal-300 dark:border-teal-700/80 shadow-sm',
       valueColor: 'text-teal-700 dark:text-teal-300',
     },
     {
@@ -459,7 +459,7 @@ const DashboardPage = () => {
       icon: Smartphone,
       color: '#EA580C',
       iconBg: 'bg-orange-500',
-      cardBg: 'bg-orange-50/60 dark:bg-orange-950/30 border-orange-200/80 dark:border-orange-800/60',
+      cardBg: 'bg-orange-50/80 dark:bg-orange-950/35 border-orange-300 dark:border-orange-700/80 shadow-sm',
       valueColor: 'text-orange-700 dark:text-orange-300',
     },
     {
@@ -470,7 +470,7 @@ const DashboardPage = () => {
       icon: Mail,
       color: '#6366F1',
       iconBg: 'bg-indigo-500',
-      cardBg: 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200/80 dark:border-indigo-800/60',
+      cardBg: 'bg-indigo-50/80 dark:bg-indigo-950/35 border-indigo-300 dark:border-indigo-700/80 shadow-sm',
       valueColor: 'text-indigo-700 dark:text-indigo-300',
     },
     {
@@ -483,9 +483,9 @@ const DashboardPage = () => {
       disabled: whatsappUnavailable,
       iconBg: whatsappUnavailable ? 'bg-slate-400 dark:bg-slate-600' : 'bg-emerald-500',
       cardBg: whatsappUnavailable
-        ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80 opacity-65 cursor-not-allowed'
-        : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60',
-      valueColor: whatsappUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-700 dark:text-emerald-300',
+        ? 'bg-slate-100 dark:bg-slate-800/50 border-slate-300 dark:border-slate-700 opacity-75 cursor-not-allowed'
+        : 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700/80 shadow-sm',
+      valueColor: whatsappUnavailable ? 'text-slate-500 dark:text-slate-400' : 'text-emerald-700 dark:text-emerald-300',
     },
   ];
 
@@ -582,11 +582,11 @@ const DashboardPage = () => {
         <meta name="description" content="Tablero ejecutivo de analíticas y demanda inducida SADI" />
       </Helmet>
 
-      <div className="space-y-6 pb-8">
+      <div className="-m-2 sm:-m-4 lg:-m-6 p-3 sm:p-5 lg:p-6 min-h-[calc(100vh-3.5rem)] bg-[#E7EDF4] dark:bg-slate-950 space-y-6 pb-10">
         {/* ================================================================= */}
         {/* ENCABEZADO EJECUTIVO DE ANALÍTICAS (CERO EMOJIS · SVG PURO)       */}
         {/* ================================================================= */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-[#102A4C] to-[#0F4C5C] text-white p-5 sm:p-6 shadow-lg border border-slate-800/80">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-[#102A4C] to-[#0F4C5C] text-white p-5 sm:p-6 shadow-lg border border-slate-700/90">
           <svg
             aria-hidden="true"
             className="pointer-events-none absolute right-0 top-0 h-full w-72 opacity-15"
@@ -646,11 +646,11 @@ const DashboardPage = () => {
           <button
             type="button"
             onClick={() => navigate('/patients')}
-            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all flex flex-col justify-between gap-3"
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] border-t-blue-600 rounded-2xl p-5 shadow-[0_3px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-lg hover:border-blue-500 dark:hover:border-blue-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Población Censada
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
@@ -659,12 +659,12 @@ const DashboardPage = () => {
                     : stats.totalPatients}
                 </p>
               </div>
-              <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/60">
+              <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 shadow-sm">
                 <Users className="h-5 w-5" />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-slate-100 dark:bg-slate-800">
+            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800">
                 {demographyItems.map((d) => (
                   <div
                     key={d.key}
@@ -673,7 +673,7 @@ const DashboardPage = () => {
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
                 <span>Pacientes reales en BD SADI</span>
                 <span className="inline-flex items-center gap-0.5 font-bold text-blue-600 dark:text-blue-400 group-hover:translate-x-0.5 transition-transform">
                   Pacientes <ArrowUpRight className="w-3 h-3" />
@@ -686,11 +686,11 @@ const DashboardPage = () => {
           <button
             type="button"
             onClick={() => navigate('/reports')}
-            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-emerald-300 dark:hover:border-emerald-700 transition-all flex flex-col justify-between gap-3"
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] border-t-emerald-600 rounded-2xl p-5 shadow-[0_3px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-lg hover:border-emerald-500 dark:hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Efectividad Multicanal
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-emerald-700 dark:text-emerald-400 tracking-tight mt-1">
@@ -708,7 +708,7 @@ const DashboardPage = () => {
                 label={`${Math.round(parseFloat(effectiveness.pctEfectivas) || 0)}%`}
               />
             </div>
-            <div className="flex items-center justify-between gap-2 text-[10.5px] pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 text-[10.5px] pt-2 border-t border-slate-200 dark:border-slate-800">
               <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {effectiveness.efectivas} efectivas
@@ -724,16 +724,16 @@ const DashboardPage = () => {
           <button
             type="button"
             onClick={() => navigate('/ivr-schedule')}
-            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-teal-300 dark:hover:border-teal-700 transition-all flex flex-col justify-between gap-3"
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] border-t-teal-600 rounded-2xl p-5 shadow-[0_3px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-lg hover:border-teal-500 dark:hover:border-teal-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Cupo Diario Voz IA
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
                   {remainingToday}
-                  <span className="text-sm font-bold text-slate-400 dark:text-slate-500"> / {dailyCap}</span>
+                  <span className="text-sm font-bold text-slate-500 dark:text-slate-400"> / {dailyCap}</span>
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Disponibles hoy · {usedToday} realizadas
@@ -747,7 +747,7 @@ const DashboardPage = () => {
                 label={`${usedQuotaPct}%`}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
               <span>Res. 3280: {Number(quotaStatus?.reserved_resolucion || 0)} res.</span>
               <span className="inline-flex items-center gap-0.5 font-bold text-teal-700 dark:text-teal-400 group-hover:translate-x-0.5 transition-transform">
                 Cronograma <ArrowUpRight className="w-3 h-3" />
@@ -759,11 +759,11 @@ const DashboardPage = () => {
           <button
             type="button"
             onClick={() => setTraceChannelFilter('all')}
-            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-700 transition-all flex flex-col justify-between gap-3"
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] border-t-indigo-600 rounded-2xl p-5 shadow-[0_3px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-lg hover:border-indigo-500 dark:hover:border-indigo-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Intervenciones Totales
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
@@ -773,11 +773,11 @@ const DashboardPage = () => {
                   Tasa de entrega: <strong className="text-indigo-700 dark:text-indigo-300">{stats.deliveryRate}%</strong>
                 </p>
               </div>
-              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/60">
+              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 shadow-sm">
                 <Radio className="h-5 w-5" />
               </div>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
               <span>Llamadas, SMS y E-Mail</span>
               <span className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400">
                 <Eye className="w-3 h-3" />
@@ -790,17 +790,17 @@ const DashboardPage = () => {
         {/* ================================================================= */}
         {/* SECCIÓN PRINCIPAL DE ANALÍTICAS MINIMALIZADAS (6 GRÁFICAS -> MÓDULOS) */}
         {/* ================================================================= */}
-        <div className="space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <section className="rounded-2xl bg-slate-200/60 dark:bg-slate-900/50 border border-slate-300/95 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-300/80 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white">
+              <span className="p-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white shadow-sm">
                 <Layers className="w-4 h-4" />
               </span>
               <div>
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
                   Centro de Analíticas por Módulo
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Vistas minimalizadas en tiempo real de todas las secciones de SADI · Haz clic en cualquiera para profundizar
                 </p>
               </div>
@@ -835,35 +835,35 @@ const DashboardPage = () => {
               onNavigate={() => navigate('/billing')}
             />
           </div>
-        </div>
+        </section>
 
         {/* ================================================================= */}
         {/* DETALLE OPERATIVO: COMUNICACIONES POR CANAL + DEMOGRAFÍA SVG      */}
         {/* ================================================================= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Izquierda (7 cols): Comunicaciones por Canal + Donut SVG */}
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl overflow-hidden shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] flex flex-col justify-between">
+            <div className="flex flex-wrap items-start justify-between gap-3 px-5 sm:px-6 py-4 bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200 dark:border-slate-700">
               <div>
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
                   Comunicaciones Realizadas por Canal
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Haz clic en un canal activo para inspeccionar su trazabilidad paciente por paciente
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setTraceChannelFilter('all')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 shadow-sm transition-colors"
               >
                 <Eye className="h-3.5 w-3.5" />
                 Ver historial ({totalCommunications.toLocaleString('es-CO')})
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] items-center gap-5">
-              <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800">
+            <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[148px_1fr] items-center gap-5 flex-1">
+              <div className="flex flex-col items-center justify-center p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-300/90 dark:border-slate-700 shadow-sm">
                 <SvgDonutChart
                   segments={channelDonutSegments}
                   size={116}
@@ -871,7 +871,7 @@ const DashboardPage = () => {
                   centerValue={totalCommunications.toLocaleString('es-CO')}
                   centerLabel="Acumulado"
                 />
-                <span className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <span className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Mix de canales
                 </span>
               </div>
@@ -898,7 +898,7 @@ const DashboardPage = () => {
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                           {channel.label}
                         </span>
-                        <div className={`${channel.iconBg} p-2 rounded-lg shadow-2xs`}>
+                        <div className={`${channel.iconBg} p-2 rounded-lg shadow-sm`}>
                           <Icon className="h-4 w-4 text-white" />
                         </div>
                       </div>
@@ -907,12 +907,12 @@ const DashboardPage = () => {
                           {channel.value.toLocaleString('es-CO')}
                         </p>
                         {!channel.disabled && (
-                          <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                          <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400">
                             {sharePct}%
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                         {channel.caption}
                       </p>
                     </button>
@@ -923,27 +923,27 @@ const DashboardPage = () => {
           </div>
 
           {/* Derecha (5 cols): Demografía Vectorial SVG (SIN emojis) + Estado de Campañas */}
-          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
-            {/* Bloque Demografía -> /patients */}
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <div>
-                  <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
-                    Demografía Clínica
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Distribución por sexo y ciclo etario
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/patients')}
-                  className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
-                >
-                  Pacientes <ArrowUpRight className="w-3 h-3" />
-                </button>
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl overflow-hidden shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] flex flex-col justify-between">
+            {/* Cabecera Demografía -> /patients */}
+            <div className="flex items-center justify-between gap-2 px-5 sm:px-6 py-4 bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200 dark:border-slate-700">
+              <div>
+                <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  Demografía Clínica
+                </h2>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  Distribución por sexo y ciclo etario
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => navigate('/patients')}
+                className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 shadow-sm transition-colors"
+              >
+                Pacientes <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
 
+            <div className="p-5 sm:p-6 space-y-5 flex-1 flex flex-col justify-between">
               <div className="flex items-center gap-4">
                 <SvgDonutChart
                   segments={demographyItems}
@@ -960,17 +960,17 @@ const DashboardPage = () => {
                       <div key={demo.key} className="space-y-1">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
-                            <span className={`p-1 rounded-md ${demo.iconClass}`}>
+                            <span className={`p-1 rounded-md border border-slate-200/80 dark:border-slate-700 ${demo.iconClass}`}>
                               <DemographyVectorIcon type={demo.key} className="w-3.5 h-3.5" />
                             </span>
                             {demo.label}
                           </span>
                           <span className="font-bold text-slate-900 dark:text-white">
                             {demo.value.toLocaleString('es-CO')}
-                            <span className="text-[10px] font-medium text-slate-400 ml-1">({pct}%)</span>
+                            <span className="text-[10px] font-medium text-slate-500 ml-1">({pct}%)</span>
                           </span>
                         </div>
-                        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                        <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                           <div
                             className={`${demo.barClass} h-full rounded-full transition-all duration-500`}
                             style={{ width: `${(demo.value / totalDemography) * 100}%` }}
@@ -981,45 +981,45 @@ const DashboardPage = () => {
                   })}
                 </div>
               </div>
-            </div>
 
-            {/* Bloque Estado de Campañas -> /campaigns */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <Send className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    Estado de Campañas ({totalCampaignsCount})
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/campaigns')}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  Gestionar <ArrowUpRight className="w-3 h-3" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                {[
-                  { label: 'En progreso', value: campaignStats.enProgreso, accent: 'text-blue-700 dark:text-blue-300', dot: 'bg-blue-500', bg: 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-200/70 dark:border-blue-800/60' },
-                  { label: 'Completadas', value: campaignStats.completadas, accent: 'text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500', bg: 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200/70 dark:border-emerald-800/60' },
-                  { label: 'Programadas', value: campaignStats.programadas, accent: 'text-amber-700 dark:text-amber-300', dot: 'bg-amber-500', bg: 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-800/60' },
-                ].map((st) => (
+              {/* Bloque Estado de Campañas -> /campaigns */}
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <Send className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Estado de Campañas ({totalCampaignsCount})
+                    </h3>
+                  </div>
                   <button
-                    key={st.label}
                     type="button"
                     onClick={() => navigate('/campaigns')}
-                    className={`rounded-xl border px-3 py-2.5 text-left transition-all hover:shadow-xs ${st.bg}`}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
                   >
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                      <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
-                      <span className="truncate">{st.label}</span>
-                    </div>
-                    <p className={`text-lg font-black mt-0.5 ${st.accent}`}>{st.value}</p>
+                    Gestionar <ArrowUpRight className="w-3 h-3" />
                   </button>
-                ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { label: 'En progreso', value: campaignStats.enProgreso, accent: 'text-blue-700 dark:text-blue-300', dot: 'bg-blue-600', bg: 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800' },
+                    { label: 'Completadas', value: campaignStats.completadas, accent: 'text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-600', bg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800' },
+                    { label: 'Programadas', value: campaignStats.programadas, accent: 'text-amber-700 dark:text-amber-300', dot: 'bg-amber-600', bg: 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800' },
+                  ].map((st) => (
+                    <button
+                      key={st.label}
+                      type="button"
+                      onClick={() => navigate('/campaigns')}
+                      className={`rounded-xl border px-3 py-2.5 text-left shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${st.bg}`}
+                    >
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                        <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                        <span className="truncate">{st.label}</span>
+                      </div>
+                      <p className={`text-lg font-black mt-0.5 ${st.accent}`}>{st.value}</p>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -1046,11 +1046,11 @@ const DashboardPage = () => {
       {/* ================================================================= */}
       {traceChannelFilter && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setTraceChannelFilter(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">

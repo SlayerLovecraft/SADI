@@ -30,6 +30,47 @@ const formatCop = (val) => {
   return `$${v.toLocaleString('es-CO')} COP`;
 };
 
+const CURSO_HEX_BY_ID = {
+  A: '#059669',
+  B: '#0D9488',
+  C: '#0284C7',
+  D: '#2563EB',
+  E: '#4F46E5',
+  F: '#7C3AED',
+  G: '#DB2777',
+  H: '#EA580C',
+  I: '#D97706',
+  J: '#0891B2',
+};
+
+const TW_BG_TO_HEX = {
+  'bg-emerald-600': '#059669',
+  'bg-emerald-500': '#10B981',
+  'bg-teal-600': '#0D9488',
+  'bg-teal-500': '#14B8A6',
+  'bg-cyan-600': '#0891B2',
+  'bg-sky-600': '#0284C7',
+  'bg-blue-600': '#2563EB',
+  'bg-blue-500': '#3B82F6',
+  'bg-indigo-600': '#4F46E5',
+  'bg-indigo-500': '#6366F1',
+  'bg-violet-600': '#7C3AED',
+  'bg-purple-600': '#9333EA',
+  'bg-fuchsia-600': '#C026D3',
+  'bg-pink-600': '#DB2777',
+  'bg-rose-600': '#E11D48',
+  'bg-amber-600': '#D97706',
+  'bg-orange-600': '#EA580C',
+};
+
+const resolveHexColor = (rawColor, fallbackId = '') => {
+  const str = String(rawColor || '').trim();
+  if (str.startsWith('#') || str.startsWith('rgb') || str.startsWith('hsl')) return str;
+  if (TW_BG_TO_HEX[str]) return TW_BG_TO_HEX[str];
+  const idKey = String(fallbackId || '').trim().toUpperCase();
+  return CURSO_HEX_BY_ID[idKey] || '#2563EB';
+};
+
 /**
  * Iconos vectoriales clínicos SVG para demografía (reemplaza cualquier emoji).
  */
@@ -93,7 +134,7 @@ export function SvgRadialGauge({
           fill="none"
           stroke={trackColor}
           strokeWidth={strokeWidth}
-          className="text-slate-200 dark:text-slate-800"
+          className="text-slate-200 dark:text-slate-700"
         />
         <circle
           cx={size / 2}
@@ -141,7 +182,7 @@ export function SvgDonutChart({
           r={r}
           fill="none"
           strokeWidth={thickness}
-          className="stroke-slate-100 dark:stroke-slate-800"
+          className="stroke-slate-200 dark:stroke-slate-700"
         />
         {total > 0 &&
           active.map((seg, idx) => {
@@ -192,6 +233,7 @@ function AnalyticsMiniCard({
   subheadline,
   icon: Icon,
   accentClass,
+  topBorderClass = 'border-t-blue-600',
   onNavigate,
   testId,
   children,
@@ -201,39 +243,43 @@ function AnalyticsMiniCard({
       type="button"
       data-testid={testId}
       onClick={onNavigate}
-      className="group text-left w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-lg hover:border-blue-300 dark:hover:border-blue-700/80 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-3.5 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+      className={`group text-left w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] ${topBorderClass} rounded-2xl overflow-hidden shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-xl hover:border-blue-500 dark:hover:border-blue-400 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-blue-500/70`}
     >
-      <div className="flex items-start justify-between gap-3">
+      {/* Cabecera diferenciada del módulo */}
+      <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200 dark:border-slate-700/90">
         <div className="flex items-start gap-2.5 min-w-0">
-          <div className={`p-2 rounded-xl border shrink-0 ${accentClass}`}>
+          <div className={`p-2 rounded-xl border shrink-0 shadow-sm ${accentClass}`}>
             <Icon className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
               {moduleTag}
             </span>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug truncate">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug truncate">
               {title}
             </h3>
           </div>
         </div>
-        <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-bold text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-800 group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
+        <span className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 shadow-sm group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-colors shrink-0">
           Abrir
           <ArrowUpRight className="w-3 h-3" />
         </span>
       </div>
 
-      <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80 pb-2.5">
-        <span className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-          {headline}
-        </span>
-        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-          {subheadline}
-        </span>
-      </div>
+      {/* Cuerpo del módulo: indicador titular + zona gráfica enmarcada */}
+      <div className="p-4 sm:p-5 flex-1 flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+          <span className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+            {headline}
+          </span>
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+            {subheadline}
+          </span>
+        </div>
 
-      <div className="flex-1 flex flex-col justify-center min-h-[126px]">
-        {children}
+        <div className="flex-1 flex flex-col justify-center min-h-[130px] rounded-xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/95 dark:border-slate-800 p-3">
+          {children}
+        </div>
       </div>
     </button>
   );
@@ -256,15 +302,16 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
       headline={`${totalInt.toLocaleString('es-CO')} interv.`}
       subheadline={`${totalPac.toLocaleString('es-CO')} pac. únicos`}
       icon={CalendarRange}
-      accentClass="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70"
+      accentClass="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800"
+      topBorderClass="border-t-blue-600"
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
-        <div className="grid grid-cols-[64px_1fr] items-center gap-2 text-[9px] font-bold text-slate-400 dark:text-slate-500">
+        <div className="grid grid-cols-[64px_1fr] items-center gap-2 text-[9px] font-bold text-slate-500 dark:text-slate-400">
           <span>Canal</span>
           <div className="grid grid-cols-10 gap-1 text-center">
             {recentWeeks.map((w) => (
-              <span key={w.key} className={w.isCurrentWeek ? 'text-blue-600 dark:text-blue-400 font-black' : ''}>
+              <span key={w.key} className={w.isCurrentWeek ? 'text-blue-700 dark:text-blue-400 font-black' : ''}>
                 {w.code}
               </span>
             ))}
@@ -276,7 +323,7 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
           return (
             <div key={ch.id} className="grid grid-cols-[64px_1fr] items-center gap-2">
               <div className="flex items-center justify-between gap-1 min-w-0">
-                <span className={`text-[10.5px] font-semibold truncate ${disabled ? 'text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-200'}`}>
+                <span className={`text-[10.5px] font-semibold truncate ${disabled ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'}`}>
                   {ch.shortName}
                 </span>
               </div>
@@ -285,16 +332,18 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
                   const cell = ch.weeks?.[w.key];
                   const cnt = Number(cell?.interventions || 0);
                   const lvl = disabled ? 0 : Math.max(0, Math.min(4, Number(cell?.impact?.level || 0)));
-                  const tier = ch.tiers?.[lvl] || { bg: '#F1F5F9', border: '#E2E8F0', text: '#94A3B8' };
+                  const tier = ch.tiers?.[lvl] || { bg: '#FFFFFF', border: '#CBD5E1', text: '#64748B' };
+                  const cellBg = disabled ? '#E2E8F0' : lvl === 0 ? '#FFFFFF' : tier.bg;
+                  const cellBorder = disabled ? '#94A3B8' : lvl === 0 ? '#CBD5E1' : tier.border;
                   return (
                     <div
                       key={`${ch.id}-${w.key}`}
                       title={`${ch.shortName} · ${w.shortLabel}: ${disabled ? 'Inactivo' : `${cnt} interv.`}`}
                       className="h-5 rounded-[4px] border flex items-center justify-center text-[8.5px] font-extrabold transition-colors"
                       style={{
-                        backgroundColor: disabled ? '#E2E8F0' : tier.bg,
-                        borderColor: disabled ? '#CBD5E1' : tier.border,
-                        color: disabled ? '#94A3B8' : tier.text,
+                        backgroundColor: cellBg,
+                        borderColor: cellBorder,
+                        color: disabled ? '#64748B' : tier.text,
                       }}
                     >
                       {!disabled && cnt > 0 ? cnt : ''}
@@ -306,7 +355,7 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
           );
         })}
 
-        <div className="pt-1 flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500">
+        <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
           <span>Ventana {recentWeeks[0]?.shortLabel || '—'} – {recentWeeks[recentWeeks.length - 1]?.shortLabel || '—'}</span>
           <span>WhatsApp en gris (inactivo)</span>
         </div>
@@ -330,7 +379,7 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
     key: c.id,
     label: `${c.id}. ${c.nombre}`,
     value: Number(c.totalCenso || 0),
-    color: c.color || '#2563EB',
+    color: resolveHexColor(c.color, c.id),
   }));
 
   const topVisible = [...sorted]
@@ -345,7 +394,8 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
       headline={`${formatCompactNumber(totalCenso)} afiliados`}
       subheadline={`${totalInterv.toLocaleString('es-CO')} interv. multicanal`}
       icon={PieChart}
-      accentClass="bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/70"
+      accentClass="bg-indigo-50 text-indigo-700 border-indigo-300 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800"
+      topBorderClass="border-t-indigo-600"
       onNavigate={onNavigate}
     >
       <div className="flex items-center gap-4">
@@ -360,11 +410,12 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
           {topVisible.map((c) => {
             const pct = totalCenso > 0 ? ((Number(c.totalCenso || 0) / totalCenso) * 100).toFixed(0) : '0';
             const evs = Number(c.call || 0) + Number(c.sms || 0) + Number(c.email || 0);
+            const hex = resolveHexColor(c.color, c.id);
             return (
               <div key={c.id} className="space-y-0.5">
                 <div className="flex items-center justify-between gap-2 text-[10.5px]">
                   <span className="inline-flex items-center gap-1.5 truncate text-slate-700 dark:text-slate-200 font-semibold">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color || '#3B82F6' }} />
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10" style={{ backgroundColor: hex }} />
                     <span className="truncate">{c.id}. {c.nombre}</span>
                   </span>
                   <span className="font-bold text-slate-900 dark:text-white shrink-0">
@@ -372,10 +423,10 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
                     {evs > 0 ? <span className="text-blue-600 dark:text-blue-400 font-semibold"> · {evs}</span> : null}
                   </span>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-slate-200/90 dark:bg-slate-800 overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${Math.max(Number(c.totalCenso) > 0 ? 4 : 0, Number(pct))}%`, backgroundColor: c.color || '#3B82F6' }}
+                    style={{ width: `${Math.max(Number(c.totalCenso) > 0 ? 4 : 0, Number(pct))}%`, backgroundColor: hex }}
                   />
                 </div>
               </div>
@@ -411,7 +462,8 @@ export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
       headline={`${activeCount} / ${Math.max(ranked.length, 11)} activos`}
       subheadline="Cohortes clínicas P1–P5"
       icon={ShieldAlert}
-      accentClass="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70"
+      accentClass="bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800"
+      topBorderClass="border-t-rose-600"
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
@@ -433,7 +485,7 @@ export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
                 </span>
               </div>
               <svg viewBox="0 0 200 6" className="w-full h-1.5 overflow-visible" preserveAspectRatio="none">
-                <rect x="0" y="0" width="200" height="6" rx="3" className="fill-slate-100 dark:fill-slate-800" />
+                <rect x="0" y="0" width="200" height="6" rx="3" className="fill-slate-200 dark:fill-slate-800" />
                 <rect x="0" y="0" width={pct * 2} height="6" rx="3" fill={barColor} />
               </svg>
             </div>
@@ -478,7 +530,8 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
       headline={`${formatCompactNumber(totalEligible)} elegibles`}
       subheadline={`Cupo hoy: ${remaining}/${dailyCap} disp.`}
       icon={Calendar}
-      accentClass="bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/70"
+      accentClass="bg-teal-50 text-teal-700 border-teal-300 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800"
+      topBorderClass="border-t-teal-600"
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
@@ -493,7 +546,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
               <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.45" />
             </linearGradient>
           </defs>
-          <line x1="0" y1={H} x2={W} y2={H} className="stroke-slate-200 dark:stroke-slate-800" strokeWidth="1" />
+          <line x1="0" y1={H} x2={W} y2={H} className="stroke-slate-300 dark:stroke-slate-700" strokeWidth="1.2" />
           {monthlyTotals.map((val, idx) => {
             const x = idx * (barW + gap);
             const h = val > 0 ? Math.max(6, Math.round((val / maxM) * (H - 12))) : 3;
@@ -507,7 +560,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
                   width={barW}
                   height={h}
                   rx="3.5"
-                  fill={val === 0 ? '#E2E8F0' : isCur ? 'url(#sadiCronoActive)' : 'url(#sadiCronoIdle)'}
+                  fill={val === 0 ? '#CBD5E1' : isCur ? 'url(#sadiCronoActive)' : 'url(#sadiCronoIdle)'}
                 >
                   <title>{`${MONTHS_SHORT[idx]}: ${val.toLocaleString('es-CO')} pacientes programados`}</title>
                 </rect>
@@ -516,7 +569,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
                   y={H + 12}
                   textAnchor="middle"
                   className={`text-[8px] font-bold ${
-                    isCur ? 'fill-teal-700 dark:fill-teal-300' : 'fill-slate-400 dark:fill-slate-500'
+                    isCur ? 'fill-teal-700 dark:fill-teal-300' : 'fill-slate-500 dark:fill-slate-400'
                   }`}
                 >
                   {MONTHS_SHORT[idx].slice(0, 1)}
@@ -525,7 +578,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
             );
           })}
         </svg>
-        <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+        <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-600 dark:text-slate-400">
           <span>Mes actual: <strong className="text-teal-700 dark:text-teal-300">{MONTHS_SHORT[curMonthIdx]} ({monthlyTotals[curMonthIdx].toLocaleString('es-CO')})</strong></span>
           <span>20 tandas · 08:00–18:00</span>
         </div>
@@ -576,12 +629,13 @@ export function MiniGeoMapCard({ geoClusters = [], onNavigate }) {
       headline={cityLabel}
       subheadline={`${zoneTotals.size || 1} zonas · ${urbanaPct}% urbana`}
       icon={MapPin}
-      accentClass="bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800/70"
+      accentClass="bg-cyan-50 text-cyan-700 border-cyan-300 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800"
+      topBorderClass="border-t-cyan-600"
       onNavigate={onNavigate}
     >
       <div className="flex items-center gap-3.5">
         {/* Silueta estilizada SVG del perímetro municipal con nodos de densidad reales */}
-        <svg viewBox="0 0 100 100" className="w-[96px] h-[96px] shrink-0 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 p-1">
+        <svg viewBox="0 0 100 100" className="w-[96px] h-[96px] shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-sm p-1">
           <path
             d="M42 10 L62 14 L78 26 L84 46 L76 70 L60 86 L40 90 L24 78 L18 54 L26 28 Z"
             className="fill-cyan-500/15 stroke-cyan-600/70 dark:fill-cyan-400/15 dark:stroke-cyan-400/70"
@@ -656,7 +710,8 @@ export function MiniBillingCard({ billingData, onNavigate }) {
       headline={formatCop(totalFacturado)}
       subheadline={`CUPS 890201 · ${tasaExito.toFixed(1)}% éxito`}
       icon={Receipt}
-      accentClass="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70"
+      accentClass="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+      topBorderClass="border-t-emerald-600"
       onNavigate={onNavigate}
     >
       <div className="space-y-2.5">
@@ -665,8 +720,8 @@ export function MiniBillingCard({ billingData, onNavigate }) {
             const w = it.count > 0 ? Math.max(8, Math.round((it.count / maxCnt) * 100)) : 0;
             return (
               <div key={it.label} className="grid grid-cols-[76px_1fr_32px] items-center gap-2 text-[10.5px]">
-                <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">{it.label}</span>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <span className="font-semibold text-slate-700 dark:text-slate-300 truncate">{it.label}</span>
+                <div className="h-2 rounded-full bg-slate-200/90 dark:bg-slate-800 overflow-hidden">
                   <div className="h-full rounded-full transition-all duration-500" style={{ width: `${w}%`, backgroundColor: it.color }} />
                 </div>
                 <span className="text-right font-bold text-slate-900 dark:text-white">{it.count}</span>
@@ -675,9 +730,9 @@ export function MiniBillingCard({ billingData, onNavigate }) {
           })}
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px]">
-          <span className="text-slate-500 dark:text-slate-400">
-            Buzones cortados ($0 COP): <strong className="text-slate-800 dark:text-slate-200">{Number(tot.totalBuzonesCortados || 0)}</strong>
+        <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-[10px]">
+          <span className="text-slate-600 dark:text-slate-400">
+            Buzones cortados ($0 COP): <strong className="text-slate-900 dark:text-slate-200">{Number(tot.totalBuzonesCortados || 0)}</strong>
           </span>
           <span className="font-bold text-emerald-700 dark:text-emerald-400">
             Ahorro: {formatCop(ahorroBuzon)}
