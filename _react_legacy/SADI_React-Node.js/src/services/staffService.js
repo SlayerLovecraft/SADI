@@ -143,7 +143,7 @@ export const staffService = {
     });
 
     try {
-      // 1. Consulta principal directa a Supabase con recuperación automática de JWT expirado
+      // 1. Consulta principal directa al Núcleo SADI con recuperación automática de JWT expirado
       const { data: allStaff, error: allErr } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>

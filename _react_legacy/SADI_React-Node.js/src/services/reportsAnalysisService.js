@@ -1,6 +1,6 @@
 // ==============================================================================
 // reportsAnalysisService.js - SERVICIO DE MÉTRICAS MULTICANAL Y ANÁLISIS SADI
-// Conectado exclusivamente a datos REALES de Supabase (patients, interactions,
+// Conectado exclusivamente a datos REALES de BD SADI (patients, interactions,
 // vapi_agent_sessions, openvox_sms_dispatches, ai_contact_evidence, campaigns).
 // Sin conteos simulados del censo de 400.000.
 // ==============================================================================
@@ -220,7 +220,7 @@ export const reportsAnalysisService = {
           p_batch_size: 5000,
         });
         if (error || !batchRes) {
-          console.warn('Error consultando pacientes de Supabase:', error);
+          console.warn('Error consultando pacientes de BD SADI:', error);
           break;
         }
         const rows = Array.isArray(batchRes.rows) ? batchRes.rows : [];
@@ -251,7 +251,7 @@ export const reportsAnalysisService = {
 
       const { data, error } = await query;
       if (error) {
-        console.warn('Error consultando interacciones de Supabase:', error);
+        console.warn('Error consultando interacciones de BD SADI:', error);
         return [];
       }
       return data || [];
@@ -746,7 +746,7 @@ export const reportsAnalysisService = {
     const wb = XLSX.utils.book_new();
 
     const summaryData = [
-      ['REPORTE DE DEMANDA INDUCIDA - DISTRIBUCIÓN POR CANALES (DATOS REALES SUPABASE)'],
+      ['REPORTE DE DEMANDA INDUCIDA - DISTRIBUCIÓN POR CANALES (DATOS REALES SADI)'],
       ['Fecha de Generación', new Date().toLocaleString('es-CO')],
       ['Pacientes Coincidentes con el Filtro', chartData.matchingPatientsCount ?? 0],
       ['Total Contactos Filtrados', chartData.totalContacts],

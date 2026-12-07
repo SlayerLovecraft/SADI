@@ -1,5 +1,5 @@
 // @/lib/supabase.js — Adaptador de compatibilidad hacia el Núcleo SADI (PostgreSQL 17 en VPS)
-// Cero dependencias de @supabase/supabase-js y cero credenciales de Supabase.
+// Cero dependencias de cliente heredado y cero credenciales de BD SADI.
 import { createSadiApiClient, getSadiApiUrl } from './sadiApiClient';
 import { wrapSupabaseForLocalSinglePatient } from './localSinglePatientSandbox';
 

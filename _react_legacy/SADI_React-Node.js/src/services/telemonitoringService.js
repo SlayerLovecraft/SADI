@@ -1,6 +1,6 @@
 // ==============================================================================
 // TELEMONITORING SERVICE - SADI CARE ENGINE
-// Gestión de datos de equipos caseros, alertas clínicas, curvas y enlaces con Supabase
+// Gestión de datos de equipos caseros, alertas clínicas, curvas y enlaces con BD SADI
 // Con 35 Pacientes Reales (5 por cada caso/curso de vida) y 8 Doctores Especialistas
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
@@ -1115,7 +1115,7 @@ const setLocal = (key, val) => {
 };
 
 export const telemonitoringService = {
-  // Obtener todos los doctores desde tabla persistente staff (Supabase)
+  // Obtener todos los doctores desde tabla persistente staff (BD SADI)
   async getDoctors() {
     try {
       const { data, error } = await runWithSupabaseAuthRecovery(

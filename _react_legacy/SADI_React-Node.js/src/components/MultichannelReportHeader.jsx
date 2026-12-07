@@ -127,7 +127,7 @@ export default function MultichannelReportHeader({ matrixData, loading = false }
               </h3>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-300 mt-1">
-              Desglose exacto en Supabase ({(matrixData?.realPatientsCount ?? 0).toLocaleString('es-CO')} pacientes) por los 7 Cursos de Vida oficiales. Cada paciente pertenece únicamente a 1 Curso de Vida, por lo que los totales cuadran al 100% con el volumen real del hospital.
+              Desglose exacto en BD SADI ({(matrixData?.realPatientsCount ?? 0).toLocaleString('es-CO')} pacientes) por los 7 Cursos de Vida oficiales. Cada paciente pertenece únicamente a 1 Curso de Vida, por lo que los totales cuadran al 100% con el volumen real del hospital.
             </p>
           </div>
           <span className="shrink-0 inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60">

@@ -492,7 +492,7 @@ export const CALI_URBANO_COMUNAS = [
   },
 ];
 
-// Helpers de fusión con datos reales de BD (para garantizar que todo valor real en Supabase aparezca seleccionable)
+// Helpers de fusión con datos reales de BD (para garantizar que todo valor real en BD SADI aparezca seleccionable)
 export function getCaliComunas(dbComunas = []) {
   const official = CALI_URBANO_COMUNAS.map((c) => c.nombre);
   const merged = new Set(official);

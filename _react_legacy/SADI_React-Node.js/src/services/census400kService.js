@@ -379,7 +379,7 @@ export const census400kService = {
     return CANALES_DISPONIBLES;
   },
 
-  // Obtiene pacientes reales de Supabase (sin tope de 100/1,000 filas)
+  // Obtiene pacientes reales de BD SADI (sin tope de 100/1,000 filas)
   async getRealSupabasePatients(hospitalId) {
     try {
       const allRows = [];
@@ -392,7 +392,7 @@ export const census400kService = {
           p_batch_size: 5000,
         });
         if (error || !batchRes) {
-          console.warn('Advertencia al consultar pacientes de Supabase:', error);
+          console.warn('Advertencia al consultar pacientes de BD SADI:', error);
           break;
         }
         const rows = Array.isArray(batchRes.rows) ? batchRes.rows : [];
@@ -410,7 +410,7 @@ export const census400kService = {
     }
   },
 
-  // Obtiene campañas registradas en Supabase
+  // Obtiene campañas registradas en BD SADI
   async getCampaignsFromSupabase(hospitalId) {
     try {
       let query = supabase.from('campaigns').select('*').order('created_at', { ascending: false });
@@ -419,7 +419,7 @@ export const census400kService = {
       }
       const { data, error } = await query;
       if (error) {
-        console.warn('Advertencia al consultar campañas de Supabase:', error);
+        console.warn('Advertencia al consultar campañas de BD SADI:', error);
         return [];
       }
       return data || [];
@@ -429,7 +429,7 @@ export const census400kService = {
     }
   },
 
-  // Guarda una nueva campaña en Supabase y crea registros de trazabilidad
+  // Guarda una nueva campaña en BD SADI y crea registros de trazabilidad
   async createCampaignInSupabase({
     hospitalId = DEFAULT_HOSPITAL_ID,
     nombre,
@@ -474,7 +474,7 @@ export const census400kService = {
 
       const { data, error } = await supabase.from('campaigns').insert([payload]).select();
       if (error) {
-        console.error('Error insertando campaña en Supabase:', error);
+        console.error('Error insertando campaña en BD SADI:', error);
         throw error;
       }
 
@@ -520,7 +520,7 @@ export const census400kService = {
     const milestone = programa.milestones[monthIndex - 1] || programa.milestones[0];
     const totalInCell = programa.scheduledPattern[monthIndex - 1] || 3000;
 
-    // Obtener pacientes reales de Supabase
+    // Obtener pacientes reales de BD SADI
     const realPatientsRaw = await this.getRealSupabasePatients(hospitalId);
 
     // Mapear pacientes reales que apliquen al programa
@@ -560,7 +560,7 @@ export const census400kService = {
         };
       });
 
-    // Retornar exclusivamente pacientes REALES desde Supabase (cero pacientes sintéticos de cartón)
+    // Retornar exclusivamente pacientes REALES desde BD SADI (cero pacientes sintéticos de cartón)
     let combined = [...realPatients];
 
     // Filtros de búsqueda

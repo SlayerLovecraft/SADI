@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/dialog';
 
 /**
- * Normaliza la transcripción real proveniente de Supabase (`vapi_agent_sessions`)
+ * Normaliza la transcripción real proveniente de BD SADI (`vapi_agent_sessions`)
  * a una lista homogénea de turnos `{ emisor, tiempo, texto }`.
  * Nunca inventa ni fabrica diálogos ficticios.
  */
@@ -91,7 +91,7 @@ export default function StaffPatientInteractionsTable({
   const searchTerm = isServerControlled ? (controlledSearch ?? '') : internalSearchTerm;
   const staffName = staff?.nombre || 'Enfermera Asistencial';
 
-  // Consultar sesiones REALES de Vapi en Supabase para los pacientes visibles (cero diálogos de cartón)
+  // Consultar sesiones REALES de Vapi en BD SADI para los pacientes visibles (cero diálogos de cartón)
   useEffect(() => {
     let active = true;
     const ids = (patients || [])
@@ -385,7 +385,7 @@ export default function StaffPatientInteractionsTable({
                             })
                           }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white border border-transparent dark:border-slate-700 transition-all shadow-xs hover:shadow-md"
-                          title="Ver transcripción real registrada en Supabase"
+                          title="Ver transcripción real registrada en BD SADI"
                         >
                           <FileText className="w-3.5 h-3.5 text-blue-400" />
                           <span>Ver Transcripción</span>
@@ -497,7 +497,7 @@ export default function StaffPatientInteractionsTable({
                     Transcripción Real de Llamada Asistencial
                   </DialogTitle>
                   <DialogDescription className="text-xs text-gray-500 dark:text-slate-400">
-                    Registro real en Supabase para <strong>{selectedTranscript?.patient?.nombre}</strong>
+                    Registro real en BD SADI para <strong>{selectedTranscript?.patient?.nombre}</strong>
                   </DialogDescription>
                 </div>
               </div>

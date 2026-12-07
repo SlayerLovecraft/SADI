@@ -219,7 +219,7 @@ const PatientsPage = () => {
       } else {
         toast({
           title: "No se pudo ejecutar asignación automática",
-          description: res.error || "Verifica la migración SQL en Supabase",
+          description: res.error || "Verifica el esquema SQL en PostgreSQL SADI",
           variant: "destructive",
         });
       }

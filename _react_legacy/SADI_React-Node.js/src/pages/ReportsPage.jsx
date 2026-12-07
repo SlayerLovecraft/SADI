@@ -87,7 +87,7 @@ const ReportsPage = () => {
     return sanitizeUuid(rawId) || DEFAULT_HOSPITAL_ID;
   }, [user]);
 
-  // Cargar datos consolidados reales desde Supabase
+  // Cargar datos consolidados reales desde BD SADI
   const loadReportsData = useCallback(async () => {
     try {
       setLoading(true);
@@ -97,7 +97,7 @@ const ReportsPage = () => {
       console.error('Error cargando reportes:', e);
       toast({
         title: 'Error al cargar métricas',
-        description: e.message || 'No se pudieron recuperar los datos de Supabase',
+        description: e.message || 'No se pudieron recuperar los datos del Núcleo SADI',
         variant: 'destructive'
       });
     } finally {

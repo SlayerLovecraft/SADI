@@ -583,7 +583,7 @@ ${atencionesSummary}
         } catch {}
       }
 
-      // Fallback: consultar vapi_agent_sessions en Supabase por si el webhook ya cerró la llamada
+      // Fallback: consultar vapi_agent_sessions en BD SADI por si el webhook ya cerró la llamada
       const { data: sessionRow } = await supabase
         .from('vapi_agent_sessions')
         .select('estado_llamada, duracion_segundos, deteccion_buzon, motivo_corte, transcripcion_completa, resumen_ia')
@@ -593,10 +593,10 @@ ${atencionesSummary}
       if (sessionRow) {
         const est = String(sessionRow.estado_llamada || '').toLowerCase();
         if (est === 'en_curso' || est === 'calling' || est === 'ringing') {
-          return { ok: true, callId, phase: 'calling', vapiStatus: 'ringing', answered: false, isSuccess: false, pollLatencyMs, source: 'supabase_session_fallback' };
+          return { ok: true, callId, phase: 'calling', vapiStatus: 'ringing', answered: false, isSuccess: false, pollLatencyMs, source: 'sadi_db_session_fallback' };
         }
         if (est === 'en_llamada' || est === 'in_progress' || est === 'answered') {
-          return { ok: true, callId, phase: 'in_call', vapiStatus: 'in-progress', answered: true, isSuccess: false, pollLatencyMs, source: 'supabase_session_fallback' };
+          return { ok: true, callId, phase: 'in_call', vapiStatus: 'in-progress', answered: true, isSuccess: false, pollLatencyMs, source: 'sadi_db_session_fallback' };
         }
         const isSuccess =
           !sessionRow.deteccion_buzon &&
@@ -614,7 +614,7 @@ ${atencionesSummary}
           transcript: sessionRow.transcripcion_completa || '',
           summary: sessionRow.resumen_ia || '',
           pollLatencyMs,
-          source: 'supabase_session_fallback',
+          source: 'sadi_db_session_fallback',
         };
       }
 
@@ -653,7 +653,7 @@ ${atencionesSummary}
 
   /**
    * Consulta en modo dry-run (sin marcar al teléfono) el Plan Clínico personalizado Res. 3280
-   * que el backend construye en vivo para un paciente usando Supabase + Memoria VPS.
+   * que el backend construye en vivo para un paciente usando Núcleo SADI (PostgreSQL 17).
    */
   async previewResolution3280Plan({ phoneNumber, patientId, hospitalId = null, patientData = {} }) {
     let formattedPhone = String(phoneNumber || '').trim();

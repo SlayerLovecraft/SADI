@@ -405,7 +405,7 @@ export const campaignService = {
         console.error('❌ [sendNow] Error de Edge Function:', error);
         
         if (error.message?.includes('FunctionsHttpError')) {
-          throw new Error('La función de envío no está disponible. Verifica que esté desplegada en Supabase.');
+          throw new Error('La función de envío no está disponible. Verifica el servicio en el Núcleo SADI.');
         }
         
         if (error.message?.includes('timeout')) {

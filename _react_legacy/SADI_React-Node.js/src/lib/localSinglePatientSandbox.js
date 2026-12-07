@@ -3,7 +3,7 @@
 // ==============================================================================
 // Se activa ÚNICAMENTE cuando existe VITE_LOCAL_SINGLE_PATIENT_DOC en `.env.local`
 // (por ejemplo: VITE_LOCAL_SINGLE_PATIENT_DOC=1006010518).
-// - NUNCA modifica ni elimina pacientes en Supabase de producción.
+// - NUNCA modifica ni elimina pacientes en BD SADI de producción.
 // - Intercepta las consultas y RPCs de pacientes para que TODO el aplicativo local
 //   (Pacientes, Demanda Res. 3280, Cronograma/Matriz Anual, Campañas, Tandas,
 //   Dashboard y Reportes) opere exclusivamente con ese 1 paciente real.
@@ -154,7 +154,7 @@ export function getCachedSandboxPatient() {
 }
 
 /**
- * Envuelve el cliente Supabase ÚNICAMENTE cuando VITE_LOCAL_SINGLE_PATIENT_DOC está configurado.
+ * Envuelve el cliente SADI ÚNICAMENTE cuando VITE_LOCAL_SINGLE_PATIENT_DOC está configurado.
  */
 export function wrapSupabaseForLocalSinglePatient(rawClient) {
   if (!LOCAL_SINGLE_DOC) return rawClient;

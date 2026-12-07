@@ -5,7 +5,7 @@
 // Al presionar CUALQUIER botón de "Llamar":
 //   1. Abre una ventana pequeña INDEPENDIENTE (window.open, NO popup/modal que
 //      bloquee el aplicativo) mostrando cada evento en vivo con marca de tiempo,
-//      etapa alcanzada (UI -> Cupo -> Supabase Edge -> Vapi -> SIP/Issabel ->
+//      etapa alcanzada (UI -> Cupo -> API SADI -> Vapi -> SIP/Issabel ->
 //      OpenVox -> Contestación -> Registro BD) y diagnóstico automático.
 //   2. Si el navegador bloquea ventanas nuevas, activa un panel flotante
 //      no-bloqueante en la esquina inferior derecha con botón para abrir la
@@ -24,7 +24,7 @@ const MAX_EVENTS_PER_TRACE = 250;
 const STAGE_ORDER = {
   '1_UI_CLICK': { rank: 1, label: '1. Clic en UI', short: 'INICIANDO' },
   '2_VALIDATION': { rank: 2, label: '2. Validación & Cupo', short: 'VALIDANDO' },
-  '3_EDGE_REQUEST': { rank: 3, label: '3. Envío Supabase Edge', short: 'ENVIANDO A EDGE' },
+  '3_EDGE_REQUEST': { rank: 3, label: '3. Envío API Núcleo SADI', short: 'ENVIANDO A EDGE' },
   '4_VAPI_ACCEPTED': { rank: 4, label: '4. Aceptada por Vapi', short: 'EN COLA VAPI' },
   '5_SIP_RINGING': { rank: 5, label: '5. Trunk SIP / Timbrando', short: 'TIMBRANDO' },
   '6_IN_CALL': { rank: 6, label: '6. Paciente Contestó', short: 'EN LLAMADA' },
@@ -146,7 +146,7 @@ export function buildAutoDiagnosis(trace) {
     return 'BLOQUEADO EN UI (Etapa 2): El paciente no tiene un número telefónico válido registrado en la base de datos.';
   }
   if (httpStatus === 401 || msg.includes('401') || msg.includes('unauthorized')) {
-    return 'FALLO EN AUTENTICACIÓN VAPI (HTTP 401): La llave VAPI_PRIVATE_KEY configurada en Supabase Edge Functions fue rechazada por Vapi.';
+    return 'FALLO EN AUTENTICACIÓN VAPI (HTTP 401): La llave VAPI_PRIVATE_KEY configurada en el Núcleo SADI fue rechazada por Vapi.';
   }
   if (httpStatus === 400 || msg.includes('400') || msg.includes('bad request')) {
     return `FALLO DE VALIDACIÓN EN VAPI/EDGE (HTTP 400): El payload o formato telefónico fue rechazado. Detalle: ${trace.endedMessage || trace.lastError || 'revisar rawResponse'}.`;
@@ -158,7 +158,7 @@ export function buildAutoDiagnosis(trace) {
     return 'LÍMITE DE TASA / CUPO (HTTP 429): Vapi o SADI rechazó temporalmente la llamada por concurrencia o cuota.';
   }
   if (httpStatus === 503 && !trace.vapiCallId) {
-    return 'FALLO AL CONECTAR CON SUPABASE EDGE FUNCTION (HTTP 503): La función vapi-outbound-call no respondió o falló la red del navegador.';
+    return 'FALLO AL CONECTAR CON API NÚCLEO SADI (HTTP 503): La función vapi-outbound-call no respondió o falló la red del navegador.';
   }
   if (reason.includes('sip-503') || reason.includes('503-service-unavailable') || msg.includes('503')) {
     return 'FALLO EN TRONCAL SIP (Issabel 69.30.247.178 -> OpenVox 190.90.52.5): Vapi recibió SIP 503 Service Unavailable. Causas típicas: Puerto 13 sin señal GSM, SIM sin saldo/bloqueada, prefijo 913 sin regla en OpenVox o canal GSM ocupado.';
@@ -193,7 +193,7 @@ export function buildAutoDiagnosis(trace) {
   if (trace.vapiCallId) {
     return `EN PROCESO (${trace.vapiStatus || 'calling'}): Vapi aceptó la llamada (${trace.vapiCallId}) y está marcando vía Issabel PBX -> OpenVox Puerto 13.`;
   }
-  return 'EN PROCESO: Despachando solicitud desde SADI hacia Supabase Edge Function (vapi-outbound-call)...';
+  return 'EN PROCESO: Despachando solicitud desde SADI hacia el Núcleo SADI (vapi-outbound-call)...';
 }
 
 /**

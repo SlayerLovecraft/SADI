@@ -1,7 +1,7 @@
 // ==============================================================================
 // SERVICIO DE FACTURACIÓN, ENTREGABILIDAD Y RIPS JSON (RES. 2275 DE 2023)
 // SADI - SISTEMA DE DEMANDA INDUCIDA • CÓDIGO CUPS OFICIAL: 890201
-// CONECTADO DIRECTAMENTE A SUPABASE (DATOS REALES) • SOLO SE FACTURA LO EXITOSO
+// CONECTADO DIRECTAMENTE AL NÚCLEO SADI (DATOS REALES) • SOLO SE FACTURA LO EXITOSO
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
@@ -50,13 +50,13 @@ function pseudoRng(seed) {
 
 export const billingService = {
   // ----------------------------------------------------------------------------
-  // Carga los pacientes REALES desde Supabase y calcula consumos y entregabilidad
+  // Carga los pacientes REALES desde BD SADI y calcula consumos y entregabilidad
   // ----------------------------------------------------------------------------
   async getMonthlyBillingData(year = 2026, monthIndex = 11, hospitalId = null) {
     const safeMonth = Math.min(12, Math.max(1, parseInt(monthIndex) || 11));
     const mesObj = MESES_ANO.find(m => m.id === safeMonth) || MESES_ANO[10];
 
-    // Contar pacientes totales reales en Supabase sin truncar a 1,000
+    // Contar pacientes totales reales en BD SADI sin truncar a 1,000
     let dbPatientsTotalCount = 0;
     try {
       let countQuery = supabase.from('patients').select('patient_id', { count: 'exact', head: true });

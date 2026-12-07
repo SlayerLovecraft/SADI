@@ -334,7 +334,7 @@ export const demanda3280Service = {
           { id: 'slot-10', hora: '04:30 PM' }
         ];
 
-    // Obtener campañas de Supabase para este mes
+    // Obtener campañas de BD SADI para este mes
     let campaignsMonth = [];
     try {
       const { data: dbCamps } = await supabase

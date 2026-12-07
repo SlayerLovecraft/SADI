@@ -42,7 +42,7 @@ function getCursoVidaFromData(age, program) {
   return 'Vejez';
 }
 
-// Mapear de Supabase a Frontend (preserva grupos_riesgo[] reales, NUNCA inventa riesgos)
+// Mapear de BD SADI a Frontend (preserva grupos_riesgo[] reales, NUNCA inventa riesgos)
 function mapSupabaseToFrontend(patient) {
   const cvObj = getPatientCursoVida(patient);
   const grList = getPatientGruposRiesgo(patient);
@@ -133,7 +133,7 @@ function mapSupabaseToFrontend(patient) {
   };
 }
 
-// Mapear de Frontend a Supabase
+// Mapear de Frontend al Núcleo SADI
 function mapFrontendToSupabase(patient) {
   return {
     name: patient.nombre,

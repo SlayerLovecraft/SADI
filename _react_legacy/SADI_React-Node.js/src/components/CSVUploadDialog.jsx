@@ -231,7 +231,7 @@ const CSVUploadDialog = ({ entity = 'patients', hospitalId, onUploadComplete }) 
 
   // Upload usando patientService.createBulk
   const handleUpload = async () => {
-    console.log("🚀 Iniciando carga CSV directa a Supabase");
+    console.log("🚀 Iniciando carga CSV directa al Núcleo SADI");
 
     if (!file) {
       toast({ 

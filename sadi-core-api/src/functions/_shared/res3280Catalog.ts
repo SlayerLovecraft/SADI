@@ -1359,7 +1359,7 @@ export function evaluatePatientRes3280Plan(params: {
       continue;
     }
 
-    // 3. Memoria persistente (VPS + Supabase)
+    // 3. Memoria persistente (Núcleo SADI)
     const effectiveStageKey = resolveEffectiveStageKey(proc, effectiveAge);
     const mem =
       memoryByKey.get(`${proc.code}::${effectiveStageKey}`) ||

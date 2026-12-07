@@ -481,7 +481,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const phoneticSafe = (txt: string) =>
       String(txt || "").replace(/Resoluci[oó]n\s*3280|Res\.?\s*3280|\b3280\b/gi, "resolución treintaidos ochenta, del dos mil dieciocho");
 
-    // Para llamadas de Resolución 3280 (no campaña): cargar memoria persistente (VPS + Supabase)
+    // Para llamadas de Resolución 3280 (no campaña): cargar memoria persistente (Núcleo SADI)
     // y doctores asignados al paciente para construir un plan clínico personalizado por edad y sexo.
     let res3280Plan: ReturnType<typeof evaluatePatientRes3280Plan> | null = null;
     let assignedDoctors: Awaited<ReturnType<typeof resolvePatientAssignedDoctors>> = [];
@@ -848,7 +848,7 @@ export const handler = async (req: Request): Promise<Response> => {
           function: {
             name: "registrar_estado_procedimientos_3280",
             description:
-              "Guarda en memoria persistente (VPS y Supabase) cuáles procedimientos de la Resolución 3280 ya se realizó el paciente ('ya_realizado') y cuáles tiene pendientes ('pendiente'), respetando periodicidades (ej. odontología cada 2 años, profilaxis anual).",
+              "Guarda en memoria persistente (Núcleo SADI · PostgreSQL 17) cuáles procedimientos de la Resolución 3280 ya se realizó el paciente ('ya_realizado') y cuáles tiene pendientes ('pendiente'), respetando periodicidades (ej. odontología cada 2 años, profilaxis anual).",
             parameters: {
               type: "object",
               properties: {

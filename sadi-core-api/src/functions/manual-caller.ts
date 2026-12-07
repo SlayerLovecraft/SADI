@@ -391,7 +391,7 @@ export const handler = async (req: Request): Promise<Response> => {
         if (!vapiKey) {
           return jsonResponse(req, 503, {
             ok: false,
-            error: "Falta VAPI_PRIVATE_KEY en los secretos de Supabase y el puente OpenVox directo no respondió.",
+            error: "Falta VAPI_PRIVATE_KEY en el Núcleo SADI y el puente OpenVox directo no respondió.",
             bridgeAttempt,
           });
         }

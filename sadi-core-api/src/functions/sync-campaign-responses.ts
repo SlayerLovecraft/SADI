@@ -64,7 +64,7 @@ export const handler = async (req: Request): Promise<Response> => {
 
   // ---------------------------------------------------------------------------
   // 1. REDIRECCIÓN LEGACY (GET) PARA CORREOS YA ENVIADOS -> REDIRIGE A PORTAL OFICIAL SADI
-  //    (Supabase Edge Functions convierte text/html en text/plain por seguridad,
+  //    (API Núcleo SADI convierte text/html en text/plain por seguridad,
   //     por eso redirigimos con HTTP 302 a https://sadi.apropiatic.com.co/confirmar-asistencia)
   // ---------------------------------------------------------------------------
   if (req.method === "GET") {

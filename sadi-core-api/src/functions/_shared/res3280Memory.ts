@@ -1,5 +1,5 @@
 // ==============================================================================
-// res3280Memory.ts - MEMORIA PERSISTENTE DUAL (VPS SQLITE + SUPABASE POSTGRES)
+// res3280Memory.ts - MEMORIA PERSISTENTE DUAL (POSTGRESQL 17 NÚCLEO SADI)
 // + MOTOR REAL DE AGENDAMIENTO DE CITAS CON DOCTORES ASIGNADOS AL PACIENTE
 // ==============================================================================
 
@@ -57,7 +57,7 @@ async function callVpsBridge(path: string, body: Record<string, unknown>, timeou
 
 /**
  * Carga la memoria de procedimientos Res. 3280 del paciente desde
- * Supabase (`patient_res3280_procedures`) Y desde el VPS (`/sadi/res3280-memory/get`),
+ * PostgreSQL SADI (`patient_res3280_procedures`) Y desde el VPS (`/sadi/res3280-memory/get`),
  * fusionando ambos por timestamp más reciente.
  */
 export async function loadPatientRes3280Memory(
@@ -115,7 +115,7 @@ export async function loadPatientRes3280Memory(
 
 /**
  * Persiste respuestas Sí/No de procedimientos Res. 3280 en AMBOS:
- * 1) Supabase (`public.patient_res3280_procedures`)
+ * 1) PostgreSQL SADI (`public.patient_res3280_procedures`)
  * 2) VPS SQLite (`/sadi/res3280-memory/upsert`)
  */
 export async function savePatientRes3280Memory(
@@ -188,10 +188,10 @@ export async function savePatientRes3280Memory(
   }
 
   if (rowsToPersist.length === 0) {
-    return { savedSupabase: 0, savedVps: false, records: [] };
+    return { savedDb: 0, savedVps: false, records: [] };
   }
 
-  let savedSupabase = 0;
+  let savedDb = 0;
   if (params.patientId) {
     const sbPayload = rowsToPersist.map((r) => ({
       patient_id: params.patientId,
@@ -215,7 +215,7 @@ export async function savePatientRes3280Memory(
     const { error } = await supabaseAdmin
       .from("patient_res3280_procedures")
       .upsert(sbPayload as any, { onConflict: "patient_id,procedure_code,stage_key" });
-    if (!error) savedSupabase = sbPayload.length;
+    if (!error) savedDb = sbPayload.length;
   }
 
   const vpsResp = await callVpsBridge("/sadi/res3280-memory/upsert", {
@@ -226,7 +226,7 @@ export async function savePatientRes3280Memory(
   });
 
   return {
-    savedSupabase,
+    savedDb,
     savedVps: Boolean(vpsResp?.ok),
     records: rowsToPersist,
   };
@@ -392,7 +392,7 @@ function formatSpokenColombiaDateTime(dateUtc: Date): {
 
 /**
  * Busca el próximo cupo REAL disponible del doctor elegido y guarda la cita en
- * `public.appointments` + actualiza memoria en Supabase y VPS.
+ * `public.appointments` + actualiza memoria en BD SADI y VPS.
  */
 export async function bookRes3280Appointment(
   supabaseAdmin: ReturnType<typeof createClient>,
@@ -513,7 +513,7 @@ export async function bookRes3280Appointment(
   const spoken = formatSpokenColombiaDateTime(selectedStartUtc);
   const hospName = params.hospitalName || "EPS SADI Salud";
 
-  // Marcar procedimiento como agendado en Supabase + VPS
+  // Marcar procedimiento como agendado en BD SADI + VPS
   await savePatientRes3280Memory(supabaseAdmin, {
     patientId: params.patientId,
     hospitalId: params.hospitalId,
@@ -672,7 +672,7 @@ function nextColombiaWorkdayOnOrAfter(isoInput: string): { isoDate: string; date
 }
 
 /**
- * Carga los puestos futuros programados de Resolución 3280 (Supabase + fallback VPS).
+ * Carga los puestos futuros programados de Resolución 3280 (PostgreSQL SADI).
  */
 export async function loadPatientRes3280Followups(
   supabaseAdmin: ReturnType<typeof createClient>,

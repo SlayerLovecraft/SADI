@@ -1,6 +1,6 @@
 // ==============================================================================
 // sadiApiClient.js — Cliente HTTP nativo del Núcleo SADI (PostgreSQL 17 en VPS)
-// Reemplaza por completo a @supabase/supabase-js (cero credenciales de Supabase).
+// Reemplaza por completo a cliente heredado (cero credenciales de BD SADI).
 // ==============================================================================
 
 const DEFAULT_SADI_API_URL = 'https://openvox.apropiatic.com.co/sadi-api';

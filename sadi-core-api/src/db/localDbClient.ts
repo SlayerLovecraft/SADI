@@ -2,7 +2,7 @@ import type { PgEngine, QueryFilter, QueryOrder, QueryResult, TableQuerySpec } f
 
 /**
  * Cliente interno compatible con la interfaz `.from() / .rpc()` respaldado 100% por
- * PostgreSQL 17 local vía `PgEngine` (CERO dependencias de Supabase ni tráfico externo).
+ * PostgreSQL 17 local vía `PgEngine` (CERO dependencias de BD SADI ni tráfico externo).
  */
 class LocalTableQueryBuilder implements PromiseLike<QueryResult> {
   private spec: TableQuerySpec;

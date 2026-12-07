@@ -57,7 +57,7 @@ export const roadmapService = {
         });
 
         if (error || !batchRes) {
-          console.warn('Error obteniendo pacientes en Supabase:', error);
+          console.warn('Error obteniendo pacientes en BD SADI:', error);
           break;
         }
 
@@ -392,7 +392,7 @@ export const roadmapService = {
     try {
       const targetHospId = hospitalId || DEFAULT_HOSPITAL_ID;
 
-      // Obtener campañas de Supabase
+      // Obtener campañas de BD SADI
       const { data: dbCampaigns, error } = await supabase
         .from('campaigns')
         .select('*')
@@ -491,7 +491,7 @@ export const roadmapService = {
    */
   async getIndividualCallsRoadmap(hospitalId = DEFAULT_HOSPITAL_ID, year = new Date().getFullYear(), month = new Date().getMonth() + 1) {
     try {
-      // 1. Consultar evidencias de contacto y sesiones Vapi reales en Supabase
+      // 1. Consultar evidencias de contacto y sesiones Vapi reales en BD SADI
       const [evRes, vapiRes] = await Promise.all([
         supabase
           .from('ai_contact_evidence')
@@ -726,7 +726,7 @@ export const roadmapService = {
         created_at: now
       };
 
-      // Guardar en Supabase
+      // Guardar en BD SADI
       const { data, error } = await supabase
         .from('ai_contact_evidence')
         .insert([newEntry])
@@ -734,7 +734,7 @@ export const roadmapService = {
         .single();
 
       if (error) {
-        console.warn('Error insertando en ai_contact_evidence Supabase:', error);
+        console.warn('Error insertando en ai_contact_evidence BD SADI:', error);
       }
 
       // Guardar también en localStorage para consistencia inmediata

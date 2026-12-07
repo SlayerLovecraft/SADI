@@ -8,7 +8,7 @@ export function registerRuntimeDbClient(client: LocalDbClient) {
 
 /**
  * Compatibilidad para funciones migradas al Núcleo SADI:
- * reemplaza el antiguo `createClient(SUPABASE_URL, SERVICE_ROLE)` por el cliente
+ * reemplaza el antiguo `createClient(SADI_API_URL, SERVICE_ROLE)` por el cliente
  * local directo a PostgreSQL 17 (`127.0.0.1:5432`) sin ninguna llamada externa.
  */
 export function createClient(_ignoredUrl?: string, _ignoredKey?: string, _ignoredOpts?: unknown): LocalDbClient {

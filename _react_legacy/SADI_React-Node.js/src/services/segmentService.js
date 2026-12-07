@@ -121,7 +121,7 @@ export const segmentService = {
       if (error.code === '42501') {
         return { 
           success: false, 
-          error: 'No tienes permisos para crear segmentos. Ejecuta el SQL `SQLs/fix_permissions_v2.sql` en Supabase.' 
+          error: 'No tienes permisos para crear segmentos. Ejecuta el SQL `SQLs/fix_permissions_v2.sql` en BD SADI.' 
         };
       }
 

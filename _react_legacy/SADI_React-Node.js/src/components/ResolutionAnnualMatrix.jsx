@@ -6,7 +6,7 @@
 // - Tope operativo real: 500 llamadas IA/día (50/h · 08:00 AM - 06:00 PM · Lun-Sáb
 //   excluyendo domingos y festivos de Colombia), ordenadas por prioridad P1 -> P5,
 //   con derivación automática del excedente a SMS Respaldo (R1-04).
-// - CERO grupos de riesgo inventados: 100% datos clínicos reales de Supabase.
+// - CERO grupos de riesgo inventados: 100% datos clínicos reales de BD SADI.
 // - Wizard de Campaña con salto libre entre pasos (1..5 en cualquier orden) y
 //   Paso 4 "Filtro de Ubicación" con DIVIPOLA Santiago de Cali (Rural/Urbano).
 // ==============================================================================
@@ -645,7 +645,7 @@ function ResolutionAnnualMatrix({
     return grid;
   }, [cronogramaSummary]);
 
-  // Opciones Cali DIVIPOLA fusionadas con datos reales de Supabase
+  // Opciones Cali DIVIPOLA fusionadas con datos reales de BD SADI
   const caliComunasList = useMemo(() => getCaliComunas(dbGeoOptions.comunas), [dbGeoOptions.comunas]);
   const caliBarriosList = useMemo(
     () => (ubicacionComuna !== 'todas' ? getCaliBarriosForComuna(ubicacionComuna, dbGeoOptions.barriosPorComuna) : []),
@@ -1551,7 +1551,7 @@ function ResolutionAnnualMatrix({
         {loadingPatients ? (
           <div className="p-12 text-center text-slate-500 dark:text-slate-400 text-sm">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-3" />
-            Sincronizando almanaque real 3280 ({activeYear}) desde Supabase...
+            Sincronizando almanaque real 3280 ({activeYear}) desde BD SADI...
           </div>
         ) : (
           <div className="w-full overflow-x-auto px-2 sm:px-4 pb-4 pt-2">
@@ -1860,7 +1860,7 @@ function ResolutionAnnualMatrix({
 
                 {loadingCohort ? (
                   <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Cargando cohorte real desde Supabase...
+                    Cargando cohorte real desde BD SADI...
                   </div>
                 ) : cohortRows.length === 0 ? (
                   <div className="p-8 text-center bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -3082,7 +3082,7 @@ function ResolutionAnnualMatrix({
                   Pacientes con Riesgo Clínico Real
                 </DialogTitle>
                 <DialogDescription className="text-xs text-slate-300 mt-1">
-                  Clasificación estricta basada únicamente en la información clínica real registrada en Supabase.
+                  Clasificación estricta basada únicamente en la información clínica real registrada en BD SADI.
                 </DialogDescription>
               </div>
               <div className="p-5 space-y-3.5 text-xs">

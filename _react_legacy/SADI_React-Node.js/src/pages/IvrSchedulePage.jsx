@@ -141,7 +141,7 @@ export default function IvrSchedulePage() {
     lastRunSummary: null,
   });
 
-  // Modal de vista previa en vivo del Plan Clínico Res. 3280 (VPS + Supabase)
+  // Modal de vista previa en vivo del Plan Clínico Res. 3280 (Núcleo SADI)
   const [planPreviewModalOpen, setPlanPreviewModalOpen] = useState(false);
   const [planPreviewLoading, setPlanPreviewLoading] = useState(false);
   const [planPreviewData, setPlanPreviewData] = useState(null);
@@ -299,7 +299,7 @@ export default function IvrSchedulePage() {
   /**
    * Lanza llamadas REALES salientes de la Resolución 3280 en orden P1 -> P5
    * a través de `liveCallLifecycleService.executeLiveCall` -> Edge Function `vapi-outbound-call`
-   * (con filtro por edad/sexo, memoria persistente VPS+Supabase, IVR 1/2/3 y agendamiento real).
+   * (con filtro por edad/sexo, memoria persistente del Núcleo SADI, IVR 1/2/3 y agendamiento real).
    */
   const dispatchResolutionBatch = async ({
     preferredSlotId = null,
@@ -1249,7 +1249,7 @@ export default function IvrSchedulePage() {
                     </>
                   ) : config.resolutionActive ? (
                     <>
-                      Motor continuo <strong>ACTIVO</strong> en orden <strong>P1 → P5</strong> (filtro edad/sexo, memoria persistente VPS + Supabase y agendamiento automático). Próxima tanda automática:{' '}
+                      Motor continuo <strong>ACTIVO</strong> en orden <strong>P1 → P5</strong> (filtro edad/sexo, memoria persistente del Núcleo SADI y agendamiento automático). Próxima tanda automática:{' '}
                       <strong>{nextSlotInfo.slot.hora}</strong>
                       {nextSlotInfo.isNextWorkday ? ' (siguiente día hábil)' : ` (en ${nextSlotInfo.minutesUntil} min)`}.
                     </>
@@ -1773,7 +1773,7 @@ export default function IvrSchedulePage() {
                     {loadingDaily ? (
                       <tr>
                         <td colSpan={8} className="text-center p-8 text-gray-500 dark:text-slate-400">
-                          Cargando cola priorizada (P1 → P5) desde Supabase...
+                          Cargando cola priorizada (P1 → P5) desde BD SADI...
                         </td>
                       </tr>
                     ) : currentSlotPatients.length === 0 ? (
@@ -2407,13 +2407,13 @@ export default function IvrSchedulePage() {
         </DialogContent>
       </Dialog>
 
-      {/* MODAL: VISTA PREVIA EN VIVO DEL PLAN CLÍNICO RES. 3280 (VPS + SUPABASE) */}
+      {/* MODAL: VISTA PREVIA EN VIVO DEL PLAN CLÍNICO RES. 3280 (NÚCLEO SADI) */}
       <Dialog open={planPreviewModalOpen} onOpenChange={setPlanPreviewModalOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
               <ClipboardList className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              Plan Clínico Resolución 3280 en Vivo (VPS + Supabase)
+              Plan Clínico Resolución 3280 en Vivo (Núcleo SADI)
             </DialogTitle>
             <DialogDescription>
               Verificación en tiempo real de lo que preguntará el agente IA según curso de vida, edad, sexo y memoria guardada en el VPS (sin realizar cobro ni marcación).
@@ -2506,11 +2506,11 @@ export default function IvrSchedulePage() {
                 )}
               </div>
 
-              {/* Lista 2: Ya cumplidos en memoria VPS + Supabase */}
+              {/* Lista 2: Ya cumplidos en memoria Núcleo SADI */}
               <div>
                 <h4 className="font-black text-slate-900 dark:text-white mb-1.5 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Ya Cumplidos en Memoria (VPS + Supabase · No se vuelven a preguntar) ({planPreviewData.res3280Plan.completedValidInMemory?.length || 0})
+                  Ya Cumplidos en Memoria (Núcleo SADI · No se vuelven a preguntar) ({planPreviewData.res3280Plan.completedValidInMemory?.length || 0})
                 </h4>
                 {planPreviewData.res3280Plan.completedValidInMemory?.length > 0 ? (
                   <div className="space-y-1.5">

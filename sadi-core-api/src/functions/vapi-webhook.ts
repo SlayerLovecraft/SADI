@@ -302,7 +302,7 @@ export const handler = async (req: Request): Promise<Response> => {
             toolCallId: tc.id,
             result: JSON.stringify({
               ok: true,
-              guardadosSupabase: saveRes.savedSupabase,
+              guardadosBd: saveRes.savedDb,
               guardadosVps: saveRes.savedVps,
               pendientesRestantes: pendingList,
               siguientePuestoFuturo: autoFollowup.scheduled && autoFollowup.followup

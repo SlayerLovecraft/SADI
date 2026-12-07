@@ -57,7 +57,7 @@ const BillingPage = () => {
   const [logStatusFilter, setLogStatusFilter] = useState('todos');
   const [activeTab, setActiveTab] = useState('pacientes'); // 'pacientes' | 'logs'
 
-  // Cargar datos reales de Supabase para el mes seleccionado
+  // Cargar datos reales de BD SADI para el mes seleccionado
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
@@ -165,7 +165,7 @@ const BillingPage = () => {
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
           <Loader2 className="h-10 w-10 text-blue-600 dark:text-blue-400 animate-spin" />
           <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
-            Conectando a Supabase y calculando entregabilidad de facturación...
+            Conectando al Núcleo SADI y calculando entregabilidad de facturación...
           </p>
         </div>
       </Layout>
@@ -320,7 +320,7 @@ const BillingPage = () => {
               {(monthData.totales.pacientesBdCount ?? monthData.totales.pacientesCount ?? 0).toLocaleString('es-CO')} Pacientes
             </div>
             <p className="text-xs text-purple-600 dark:text-purple-400 font-medium mt-1">
-              {monthData.totales.pacientesCount.toLocaleString('es-CO')} con eventos este mes en Supabase
+              {monthData.totales.pacientesCount.toLocaleString('es-CO')} con eventos este mes en BD SADI
             </p>
           </div>
         </div>

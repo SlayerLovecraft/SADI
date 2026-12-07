@@ -79,7 +79,7 @@ export const authService = {
       let authSuccess = false;
       let sessionUserId = hospital.hospital_id;
 
-      // Intento A: Supabase Auth
+      // Intento A: Auth Núcleo SADI
       try {
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
           email: normalizedEmail,
@@ -279,7 +279,7 @@ export const authService = {
         };
       }
 
-      // 3. Intento primario con función RPC en Supabase
+      // 3. Intento primario con función RPC en BD SADI
       const { data: rpcData, error: rpcError } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>
@@ -338,7 +338,7 @@ export const authService = {
         }
       }
 
-      // 2. Fallback: Consulta directa a la tabla staff en Supabase
+      // 2. Fallback: Consulta directa a la tabla staff en BD SADI
       try {
         const { data: doctor, error } = await runWithSupabaseAuthRecovery(
           supabase,
@@ -551,7 +551,7 @@ export const authService = {
   },
 
   /**
-   * Logout - Cierra sesión de Supabase
+   * Logout - Cierra sesión de SADI
    */
   async logout() {
     try {
@@ -594,7 +594,7 @@ export const authService = {
         };
       }
       
-      // 2. Crear usuario en Supabase Auth
+      // 2. Crear usuario en Auth SADI
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: hospitalData.email,
         password: password,

@@ -427,7 +427,7 @@ export default function InteractivePieChart({
           </span>
         </div>
         <div className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">
-          * Datos reales consultados en Supabase
+          * Datos reales consultados en BD SADI
         </div>
       </div>
     </div>

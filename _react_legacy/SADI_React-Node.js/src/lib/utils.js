@@ -25,7 +25,7 @@ export function isSupabaseAuthError(error) {
 }
 
 /**
- * Ejecuta una consulta/mutación a Supabase recuperando automáticamente sesiones JWT vencidas.
+ * Ejecuta una consulta/mutación al Núcleo SADI recuperando automáticamente sesiones JWT vencidas.
  * Si el refresh falla, limpia el token local obsoleto para evitar bloqueos 401 persistentes y reintenta.
  */
 export async function runWithSupabaseAuthRecovery(

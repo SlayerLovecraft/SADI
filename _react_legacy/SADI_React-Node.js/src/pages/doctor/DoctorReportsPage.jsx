@@ -208,7 +208,7 @@ const DoctorReportsPage = () => {
       toast({
         title: "Error",
         description: isMissingTable
-          ? 'Falta crear la tabla de Historia Clínica. Ejecute `SQLs/create_clinical_records_table.sql` en Supabase.'
+          ? 'Falta crear la tabla de Historia Clínica. Ejecute `SQLs/create_clinical_records_table.sql` en BD SADI.'
           : (e?.message || 'No se pudo enviar el reporte'),
         variant: "destructive",
       });

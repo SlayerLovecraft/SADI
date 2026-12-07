@@ -373,7 +373,7 @@ export const clinicalRecordsService = {
       created_at: new Date().toISOString()
     };
 
-    // Intentar persistir en Supabase si está disponible
+    // Intentar persistir en BD SADI si está disponible
     try {
       await supabase.from('patient_clinical_documents').insert({
         id: newDoc.id,
@@ -388,7 +388,7 @@ export const clinicalRecordsService = {
         subido_por_nombre: newDoc.subido_por_nombre
       });
     } catch (e) {
-      // Ignora error de red con Supabase y persiste local
+      // Ignora error de red con BD SADI y persiste local
     }
 
     const currentDocs = getStoredDocuments();

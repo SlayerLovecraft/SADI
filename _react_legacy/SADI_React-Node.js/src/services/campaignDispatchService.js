@@ -188,7 +188,7 @@ async function resolveRecipientsForCampaign(campaign, hospitalId) {
     return rawList.filter((p) => String(p.documento || p.document || p.cc || '').trim() === onlyDoc);
   }
 
-  // Modo normal: usar pacientes_detalle y enriquecer emails/teléfonos faltantes desde Supabase
+  // Modo normal: usar pacientes_detalle y enriquecer emails/teléfonos faltantes desde BD SADI
   const baseIds = [...new Set([
     ...rawList.map((p) => p.patient_id || p.patientId || p.id),
     ...(Array.isArray(campaign?.pacientes_ids) ? campaign.pacientes_ids : []),

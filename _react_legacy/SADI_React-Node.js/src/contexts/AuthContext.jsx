@@ -282,7 +282,7 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
-      console.log('🔍 Verificando sesión de Supabase para usuario de hospital...');
+      console.log('🔍 Verificando sesión de SADI para usuario de hospital...');
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       
       if (sessionError) {
@@ -293,7 +293,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       if (!session) {
-        console.log('ℹ️ No hay sesión activa de Supabase');
+        console.log('ℹ️ No hay sesión activa en SADI');
         localStorage.removeItem(STORAGE_KEYS.USER);
         localStorage.removeItem('authToken');
         setUser(null);
@@ -301,7 +301,7 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      console.log('✅ Sesión de Supabase válida:', session.user.email);
+      console.log('✅ Sesión de SADI válida:', session.user.email);
       await loadUser(session);
       
     } catch (error) {
@@ -330,7 +330,7 @@ export const AuthProvider = ({ children }) => {
       const sessionError = sessionResult?.error || null;
 
       if (sessionError || !session) {
-        console.log('⚠️ No hay sesión válida de Supabase');
+        console.log('⚠️ No hay sesión válida en SADI');
         setUser(null);
         setLoading(false);
         return;

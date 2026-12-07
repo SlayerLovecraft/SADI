@@ -538,7 +538,7 @@ export const ivrScheduleService = {
   },
 
   /**
-   * Guarda la configuración del motor en localStorage y persiste parámetros anti-buzón en Supabase.
+   * Guarda la configuración del motor en localStorage y persiste parámetros anti-buzón en BD SADI.
    */
   saveConfig(newConfig, hospitalId = null) {
     const merged = { ...this.getConfig(), ...newConfig };
@@ -984,7 +984,7 @@ export const ivrScheduleService = {
     const todayIso = getColombiaTodayIso();
     const cfg = this.getConfig();
 
-    // Consultar únicamente sesiones REALES del día en Supabase (cero simulaciones hash % 10)
+    // Consultar únicamente sesiones REALES del día en BD SADI (cero simulaciones hash % 10)
     const sessionsByPatient = new Map();
     try {
       const { data: rows } = await supabase
