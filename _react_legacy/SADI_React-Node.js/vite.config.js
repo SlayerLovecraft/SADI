@@ -196,8 +196,8 @@ export default defineConfig(({ mode }) => {
             if (normalized.includes('xlsx')) {
               return 'vendor-xlsx';
             }
-            if (normalized.includes('@supabase') || normalized.includes('axios')) {
-              return 'vendor-supabase';
+            if (normalized.includes('axios')) {
+              return 'vendor-http';
             }
             if (normalized.includes('@radix-ui')) {
               return 'vendor-radix';
@@ -207,8 +207,5 @@ export default defineConfig(({ mode }) => {
       }
     }
   },
-  optimizeDeps: {
-    include: ['@supabase/supabase-js']
-  }
   };
 })

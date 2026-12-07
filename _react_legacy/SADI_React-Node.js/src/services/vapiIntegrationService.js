@@ -4,6 +4,7 @@
 // con datos clínicos en tiempo real, alertas de la Res. 3280 y documentos de historias clínicas
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
+import { getSadiApiUrl } from '@/lib/sadiApiClient';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { telemonitoringService } from './telemonitoringService';
 import { clinicalRecordsService, sanitizePatientFolder } from './clinicalRecordsService';
@@ -215,10 +216,7 @@ ${atencionesSummary}
     const minorOpening = isMinorABC ? buildMinorAcudienteOpening(patient) : null;
     const antiVoicemailCfg = customAntiVoicemailCfg || readStoredAntiVoicemailConfig();
     const { voicemailDetection, voicemailMessage } = buildVapiVoicemailDetectionConfig(antiVoicemailCfg);
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-    const webhookUrl = supabaseUrl
-      ? `${supabaseUrl.replace(/\/$/, '')}/functions/v1/vapi-webhook`
-      : 'https://tu-proyecto.supabase.co/functions/v1/vapi-webhook';
+    const webhookUrl = `${getSadiApiUrl()}/functions/vapi-webhook`;
 
     return {
       name: `SADI-3280-${patient.nombre.replace(/\s+/g, '-')}`,

@@ -1,0 +1,6 @@
+node_modules/
+.env
+.env.generated
+.env.local
+dist/
+*.log
