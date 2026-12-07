@@ -58,6 +58,51 @@ interface OutboundCallBody {
 
 const DEFAULT_PORT13_PHONE_NUMBER_ID = "3e836f48-6110-410d-a340-fd625598b324";
 const DEFAULT_PORT13_CALLER_NUMBER = "+573106783338";
+const SADI_CLOUD_BACKUP_PHONE_NUMBER_ID = "7bd15387-7be7-4960-8a05-74320a43b4c1";
+const SADI_CLOUD_BACKUP_CALLER_NUMBER = "+12762765146";
+const OPENVOX_TRUNK_CIRCUIT_FILE = "/tmp/sadi_openvox_trunk_circuit.json";
+
+const OPENVOX_BYO_SIP_IDS = new Set([
+  "3e836f48-6110-410d-a340-fd625598b324", // Puerto 13
+  "cd4813d0-06dd-429a-9fc0-7af9a33c3b20", // Puerto 12
+  "f116269a-9e53-4057-a417-936c210c9453", // Puerto 15
+  "655c9b0e-0aba-4733-bd67-e115936ec733", // Puerto 11
+  "c5ffa9f2-e308-486d-8b5d-d169783e1928", // Puerto 16
+  "11b4ad2c-5d3c-4728-83df-bca7fd9662b4", // Puerto 1
+  "9884a843-6c6b-4d47-8d70-914e19b1814f", // Puerto 2
+]);
+
+async function isOpenVoxTrunkCircuitOpen(): Promise<{ open: boolean; reason?: string; untilIso?: string }> {
+  try {
+    const fs = await import("node:fs");
+    if (!fs.existsSync(OPENVOX_TRUNK_CIRCUIT_FILE)) return { open: false };
+    const parsed = JSON.parse(fs.readFileSync(OPENVOX_TRUNK_CIRCUIT_FILE, "utf8"));
+    const untilMs = Number(parsed?.downUntilMs || 0);
+    if (Number.isFinite(untilMs) && untilMs > Date.now()) {
+      return { open: true, reason: String(parsed?.reason || "sip-trunk-down"), untilIso: new Date(untilMs).toISOString() };
+    }
+  } catch {
+    // ignore
+  }
+  return { open: false };
+}
+
+async function tripOpenVoxTrunkCircuit(reason: string, ttlMs = 10 * 60 * 1000) {
+  try {
+    const fs = await import("node:fs");
+    fs.writeFileSync(
+      OPENVOX_TRUNK_CIRCUIT_FILE,
+      JSON.stringify({
+        downUntilMs: Date.now() + ttlMs,
+        reason,
+        trippedAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+  } catch {
+    // ignore
+  }
+}
 
 const UNANSWERED_OR_FAILED_REASONS = new Set([
   "customer-did-not-answer",
@@ -339,6 +384,18 @@ export const handler = async (req: Request): Promise<Response> => {
       }
 
       const classified = classifyVapiLiveCall(stData);
+      // Si el polling detecta fallo de transporte SIP en un puerto OpenVox/Issabel,
+      // abrir circuit breaker por 10 min para que las siguientes llamadas salgan directo por Troncal SADI Cloud.
+      const polledPhoneId = String(stData?.phoneNumberId || "");
+      const polledErr = String(classified.endedReason || "").toLowerCase();
+      if (
+        classified.phase === "ended" &&
+        !classified.isSuccess &&
+        OPENVOX_BYO_SIP_IDS.has(polledPhoneId) &&
+        /(sip-outbound-call-failed-to-connect|failed-to-connect|sip-503|503-service-unavailable|sip-408|error-providerfault)/i.test(polledErr)
+      ) {
+        await tripOpenVoxTrunkCircuit(classified.endedReason || "sip-outbound-call-failed-to-connect");
+      }
       return jsonResponse(req, 200, {
         ok: true,
         callId,
@@ -557,12 +614,29 @@ export const handler = async (req: Request): Promise<Response> => {
         : {}),
     };
 
-    const targetPhoneNumberId =
+    let targetPhoneNumberId =
       body.phoneNumberId ||
       Deno.env.get("VAPI_PHONE_NUMBER_ID") ||
       DEFAULT_PORT13_PHONE_NUMBER_ID;
-    const targetGsmPort = Number(body.gsmPort || 13);
-    const targetCallerNumber = body.callerNumber || DEFAULT_PORT13_CALLER_NUMBER;
+    let targetGsmPort =
+      body.gsmPort !== undefined && body.gsmPort !== null
+        ? Number(body.gsmPort)
+        : 13;
+    let targetCallerNumber = body.callerNumber || DEFAULT_PORT13_CALLER_NUMBER;
+    let circuitBreakerFailoverUsed = false;
+
+    // Si el destino solicitado es un puerto OpenVox/Issabel y el circuit breaker detectó
+    // que el gateway OpenVox/Issabel está caído (failed-to-connect), enrutar directo por
+    // la troncal de respaldo SADI Cloud (+12762765146) para que el celular del paciente timbre de inmediato.
+    if (body?.action !== "preview_plan" && OPENVOX_BYO_SIP_IDS.has(targetPhoneNumberId)) {
+      const cb = await isOpenVoxTrunkCircuitOpen();
+      if (cb.open) {
+        targetPhoneNumberId = Deno.env.get("VAPI_CLOUD_BACKUP_PHONE_NUMBER_ID") || SADI_CLOUD_BACKUP_PHONE_NUMBER_ID;
+        targetGsmPort = 0;
+        targetCallerNumber = SADI_CLOUD_BACKUP_CALLER_NUMBER;
+        circuitBreakerFailoverUsed = true;
+      }
+    }
 
     // Opción A: Puerta de Enlace Asterisk ARI externa (Early Media SIP 183)
     // SOLO se activa si el llamador solicita explícitamente routeMode === "asterisk_preanswer".
@@ -1149,7 +1223,8 @@ export const handler = async (req: Request): Promise<Response> => {
         assistantId,
         gsmPort: targetGsmPort,
         callerNumber: targetCallerNumber,
-        routeMode: body.routeMode || "vapi_issabel_port13",
+        routeMode: circuitBreakerFailoverUsed ? "vapi_cloud_backup_auto" : (body.routeMode || "vapi_issabel_port13"),
+        circuitBreakerFailoverUsed,
         isMinorABC,
         tiempoSaludo,
         webhookUrl,

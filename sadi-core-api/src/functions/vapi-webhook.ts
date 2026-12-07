@@ -488,10 +488,62 @@ export const handler = async (req: Request): Promise<Response> => {
       });
 
       const hasUserTurn = /\buser\s*:/i.test(transcript);
+      const isSipTrunkFailure =
+        !hasUserTurn &&
+        rawDuration === 0 &&
+        /(sip-outbound-call-failed-to-connect|failed-to-connect|sip-503|503-service-unavailable|sip-408|408-request-timeout|error-get-transport|error-sip-register|error-providerfault)/i.test(endedReason);
       const isSilentNoAnswer =
         !classification.isVoicemail &&
+        !isSipTrunkFailure &&
         /silence-timed-out/i.test(endedReason) &&
         !hasUserTurn;
+
+      // Fallo puro de transporte SIP antes de establecer timbre con el paciente:
+      // 1) Abrir circuit breaker de OpenVox por 10 min para enrutar directo por SADI Cloud Backup
+      // 2) Marcar como 'fallida' ($0 COP), NO como 'no_contesta' y NO escalar falsamente a enfermería.
+      if (isSipTrunkFailure) {
+        try {
+          const fs = await import("node:fs");
+          fs.writeFileSync(
+            "/tmp/sadi_openvox_trunk_circuit.json",
+            JSON.stringify({
+              downUntilMs: Date.now() + 10 * 60 * 1000,
+              reason: endedReason || "sip-outbound-call-failed-to-connect",
+              trippedAt: new Date().toISOString(),
+            }),
+            "utf8",
+          );
+        } catch {
+          // ignore
+        }
+        if (callId) {
+          await Promise.resolve(
+            supabaseAdmin
+              .from("vapi_agent_sessions")
+              .update({
+                estado_llamada: "fallida",
+                duracion_segundos: 0,
+                deteccion_buzon: false,
+                capa_deteccion: "none",
+                cobro_carrier_evitado: true,
+                sip_codigo_respuesta: /503/i.test(endedReason) ? 503 : /408/i.test(endedReason) ? 408 : 502,
+                motivo_corte: endedReason || "sip-outbound-call-failed-to-connect",
+                facturable_ips: false,
+                costo_sadi_cop: 0,
+                resumen_ia: "Fallo de troncal SIP antes de timbrar al paciente (se aplica failover automático).",
+                updated_at: new Date().toISOString(),
+              } as any)
+              .eq("vapi_call_id", callId),
+          ).catch(() => null);
+        }
+        return jsonResponse(req, 200, {
+          ok: true,
+          callId,
+          isSipTrunkFailure: true,
+          facturableIps: false,
+          costoSadiCop: 0,
+        });
+      }
 
       const billableDuration = classification.isVoicemail || isSilentNoAnswer ? 0 : rawDuration;
       const costoCalculado = classification.isVoicemail || isSilentNoAnswer ? 0 : billableDuration * 12;
@@ -512,7 +564,7 @@ export const handler = async (req: Request): Promise<Response> => {
               ? "Línea en silencio sin respuesta del paciente (silence-timed-out); reencolada para reintento."
               : null),
         deteccion_buzon: classification.isVoicemail,
-        capa_deteccion: classification.isVoicemail ? classification.capa : (isSilentNoAnswer ? "silence_no_response" : "dtmf_human"),
+        capa_deteccion: classification.isVoicemail ? classification.capa : (isSilentNoAnswer ? "none" : "dtmf_human"),
         cobro_carrier_evitado: false,
         sip_codigo_respuesta: isSilentNoAnswer ? 480 : 200,
         motivo_corte: classification.isVoicemail

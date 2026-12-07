@@ -27,6 +27,22 @@ export const OPENVOX_PORT_13 = Object.freeze({
   callerNumber: '+573106783338',
   vapiPhoneNumberId: '3e836f48-6110-410d-a340-fd625598b324',
   trunkName: 'Issabel PBX - NetGroup OpenVox',
+  isCloudBackup: false,
+});
+
+/**
+ * Troncal de respaldo en la nube (Vapi/Twilio SADI) usada AUTOMÁTICAMENTE cuando
+ * el gateway local OpenVox / Issabel PBX devuelve fallo de transporte SIP
+ * (failed-to-connect, SIP 503/408), garantizando que la llamada SIEMPRE llegue
+ * al celular del paciente.
+ */
+export const SADI_CLOUD_VOICE_BACKUP = Object.freeze({
+  port: 0,
+  label: 'Troncal SADI Cloud (Respaldo)',
+  callerNumber: '+12762765146',
+  vapiPhoneNumberId: '7bd15387-7be7-4960-8a05-74320a43b4c1',
+  trunkName: 'SADI Cloud Backup (Twilio)',
+  isCloudBackup: true,
 });
 
 /**
@@ -105,8 +121,16 @@ export function isSipTrunkTransportFailure(endedReasonOrMsg = '') {
     txt.includes('503-service-unavailable') ||
     txt.includes('sip-408') ||
     txt.includes('408-request-timeout') ||
+    txt.includes('sip-480') ||
+    txt.includes('sip-500') ||
+    txt.includes('sip-502') ||
+    txt.includes('sip-504') ||
     txt.includes('sip-outbound-call-failed-to-connect') ||
-    txt.includes('error-providerfault')
+    txt.includes('failed-to-connect') ||
+    txt.includes('error-get-transport') ||
+    txt.includes('error-sip-register') ||
+    txt.includes('error-providerfault') ||
+    txt.includes('internal server error')
   );
 }
 
