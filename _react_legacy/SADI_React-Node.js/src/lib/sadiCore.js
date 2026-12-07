@@ -45,6 +45,59 @@ export const OPENVOX_VOICE_FAILOVER_POOL = Object.freeze([
   Object.freeze({ port: 2, label: 'Puerto 2', callerNumber: '+573233536923', vapiPhoneNumberId: '9884a843-6c6b-4d47-8d70-914e19b1814f', trunkName: 'Issabel PBX - NetGroup OpenVox' }),
 ]);
 
+/**
+ * Puertos SIM 29, 30, 31 y 32 RESERVADOS EXCLUSIVAMENTE como Callers manuales
+ * para que enfermeras/enfermeros realicen llamadas guiadas libremente desde
+ * el Panel de Doctores (excluidos de SMS masivo y del pool automático IA).
+ */
+export const OPENVOX_MANUAL_CALLER_PORTS = Object.freeze([29, 30, 31, 32]);
+export const OPENVOX_AUTOMATED_PORTS = Object.freeze(
+  Array.from({ length: 28 }, (_, i) => i + 1)
+);
+
+export const OPENVOX_MANUAL_CALLER_POOL = Object.freeze([
+  Object.freeze({
+    port: 29,
+    label: 'Puerto 29 · Caller 1',
+    role: 'manual_caller',
+    callerNumber: '+573206130033',
+    vapiPhoneNumberId: '24a0d3fe-05a2-47e4-8fed-500af7e95af5',
+    vapiCredentialId: 'bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae',
+    trunkName: 'Issabel PBX - OpenVox GSM (Caller Manual)',
+  }),
+  Object.freeze({
+    port: 30,
+    label: 'Puerto 30 · Caller 2',
+    role: 'manual_caller',
+    callerNumber: '+573202815056',
+    vapiPhoneNumberId: '2378a0ad-b133-42ea-ac04-59f49446035b',
+    vapiCredentialId: 'bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae',
+    trunkName: 'Issabel PBX - OpenVox GSM (Caller Manual)',
+  }),
+  Object.freeze({
+    port: 31,
+    label: 'Puerto 31 · Caller 3',
+    role: 'manual_caller',
+    callerNumber: null,
+    vapiPhoneNumberId: null,
+    vapiCredentialId: 'bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae',
+    trunkName: 'Issabel PBX - OpenVox GSM (Caller Manual)',
+  }),
+  Object.freeze({
+    port: 32,
+    label: 'Puerto 32 · Caller 4',
+    role: 'manual_caller',
+    callerNumber: null,
+    vapiPhoneNumberId: null,
+    vapiCredentialId: 'bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae',
+    trunkName: 'Issabel PBX - OpenVox GSM (Caller Manual)',
+  }),
+]);
+
+export function isManualCallerPort(portNumber) {
+  return OPENVOX_MANUAL_CALLER_PORTS.includes(Number(portNumber));
+}
+
 export function isSipTrunkTransportFailure(endedReasonOrMsg = '') {
   const txt = String(endedReasonOrMsg || '').toLowerCase();
   return (

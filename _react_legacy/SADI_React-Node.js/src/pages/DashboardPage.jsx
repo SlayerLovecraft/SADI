@@ -1,9 +1,18 @@
+// ==============================================================================
+// DashboardPage.jsx — CENTRO DE COMANDO Y TABLERO DE ANALÍTICAS SADI
+// - 100% libre de emojis: iconos vectoriales SVG y gráficas SVG nativas.
+// - Gráficas minimalizadas en vivo de cada módulo de SADI con navegación directa
+//   al hacer clic (/histograma, /reports, /demanda-resolucion, /ivr-schedule,
+//   /mapa-campanas, /billing, /patients, /campaigns).
+// - Conectado exclusivamente a datos reales del Núcleo SADI (PostgreSQL 17).
+// ==============================================================================
+
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { Helmet } from 'react-helmet';
+import { useNavigate } from 'react-router-dom';
 import Layout from '@/components/Layout';
 import {
   Users,
-  TrendingUp,
   Loader2,
   Activity,
   MessageCircle,
@@ -12,16 +21,45 @@ import {
   PhoneCall,
   CheckCircle2,
   XCircle,
-  BarChart3,
   Eye,
   X,
+  RefreshCw,
+  ArrowUpRight,
+  Radio,
+  Layers,
+  Send,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { DEFAULT_HOSPITAL_ID, CHANNEL_AVAILABILITY, sanitizeUuid } from '@/lib/sadiCore';
+import {
+  DEFAULT_HOSPITAL_ID,
+  CHANNEL_AVAILABILITY,
+  sanitizeUuid,
+  getColombiaTodayIso,
+} from '@/lib/sadiCore';
 import { useAuth } from '@/contexts/AuthContext';
 import { withTimeout } from '@/lib/utils';
 import { reportsAnalysisService } from '@/services/reportsAnalysisService';
+import { billingService } from '@/services/billingService';
+import {
+  buildWeeklyBlocks,
+  getMondayOfWeekIso,
+  addDaysIso,
+  aggregateWeeklyHistogram,
+  fetchRealHistogramEvents,
+} from '@/services/histogramService';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
+import UnansweredResolutionCallsPanel from '@/components/UnansweredResolutionCallsPanel';
+import {
+  DemographyVectorIcon,
+  SvgRadialGauge,
+  SvgDonutChart,
+  MiniHistogramCard,
+  MiniCursosVidaCard,
+  MiniRiskGroupsCard,
+  MiniCronogramaCard,
+  MiniGeoMapCard,
+  MiniBillingCard,
+} from '@/components/DashboardAnalyticsWidgets';
 
 const normalizeStatus = (status) => (status || '').toLowerCase().trim();
 
@@ -46,24 +84,30 @@ const getEffectiveCampaignStatus = (campaign) => {
 const CANAL_META = {
   whatsapp: {
     label: 'WhatsApp',
-    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
+    color: '#64748B',
+    badge: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   },
   sms: {
     label: 'SMS',
-    badge: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60',
+    color: '#EA580C',
+    badge: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800/60',
   },
   email: {
     label: 'E-Mail',
+    color: '#6366F1',
     badge: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/60',
   },
   call: {
     label: 'Llamada',
+    color: '#0D9488',
     badge: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/60',
   },
 };
 
 const DashboardPage = () => {
   const { user, reload, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+
   const [stats, setStats] = useState({
     totalPatients: 0,
     deliveryRate: '0.0',
@@ -85,7 +129,9 @@ const DashboardPage = () => {
   });
 
   const [recentCommunications, setRecentCommunications] = useState([]);
-  const [traceChannelFilter, setTraceChannelFilter] = useState(null); // null = closed, 'all' | 'whatsapp' | 'sms' | 'email' | 'call'
+  const [porCursoVida, setPorCursoVida] = useState([]);
+  const [porGrupoRiesgo, setPorGrupoRiesgo] = useState([]);
+  const [traceChannelFilter, setTraceChannelFilter] = useState(null);
 
   const [campaignStats, setCampaignStats] = useState({
     enProgreso: 0,
@@ -97,9 +143,18 @@ const DashboardPage = () => {
     ninas: 0,
   });
 
+  // Datos en vivo para los 6 widgets minimalizados del Centro de Analíticas
+  const [histogramEvents, setHistogramEvents] = useState([]);
+  const [cronogramaSummary, setCronogramaSummary] = useState(null);
+  const [quotaStatus, setQuotaStatus] = useState(null);
+  const [geoClusters, setGeoClusters] = useState([]);
+  const [billingData, setBillingData] = useState(null);
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [hospitalId, setHospitalId] = useState(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const attemptedReloadRef = useRef(false);
 
   const hospitalIdForQueries = useMemo(() => {
@@ -189,6 +244,8 @@ const DashboardPage = () => {
         recentCommunications: Array.isArray(matrix?.recentCommunications)
           ? matrix.recentCommunications
           : [],
+        porCursoVida: Array.isArray(matrix?.porCursoVida) ? matrix.porCursoVida : [],
+        porGrupoRiesgo: Array.isArray(matrix?.porGrupoRiesgo) ? matrix.porGrupoRiesgo : [],
       };
     } catch {
       return {
@@ -201,8 +258,49 @@ const DashboardPage = () => {
           pctFallidas: '0.0',
         },
         recentCommunications: [],
+        porCursoVida: [],
+        porGrupoRiesgo: [],
       };
     }
+  }, []);
+
+  const fetchExtendedAnalytics = useCallback(async (hospital_id) => {
+    const todayIso = getColombiaTodayIso(new Date());
+    const curYear = Number(todayIso.slice(0, 4)) || 2026;
+    const curMonth = Number(todayIso.slice(5, 7)) || 12;
+
+    const [histRows, cronoRes, quotaRes, geoRes, billRes] = await Promise.all([
+      fetchRealHistogramEvents({ hospitalId: hospital_id }).catch(() => []),
+      withTimeout(
+        supabase.rpc('get_cronograma_res3280_summary', {
+          p_hospital_id: hospital_id || null,
+          p_year: curYear,
+        }),
+        15000
+      ).catch(() => ({ data: null })),
+      withTimeout(
+        supabase.rpc('get_daily_call_quota_status', {
+          p_hospital_id: hospital_id || null,
+        }),
+        12000
+      ).catch(() => ({ data: null })),
+      withTimeout(
+        supabase.rpc('get_hospital_geo_population_heatmap', {
+          p_hospital_id: hospital_id || null,
+        }),
+        15000
+      ).catch(() => ({ data: null })),
+      withTimeout(
+        billingService.getMonthlyBillingData(curYear, curMonth, hospital_id),
+        15000
+      ).catch(() => null),
+    ]);
+
+    setHistogramEvents(Array.isArray(histRows) ? histRows : []);
+    setCronogramaSummary(cronoRes?.data || null);
+    setQuotaStatus(quotaRes?.data || null);
+    setGeoClusters(Array.isArray(geoRes?.data?.clusters) ? geoRes.data.clusters : []);
+    setBillingData(billRes || null);
   }, []);
 
   const calculateAgeFromBirthdate = (birthdate) => {
@@ -260,15 +358,17 @@ const DashboardPage = () => {
     });
   }, []);
 
-  const loadDashboardData = useCallback(async (hospital_id) => {
+  const loadDashboardData = useCallback(async (hospital_id, { silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (silent) setRefreshing(true);
+      else setLoading(true);
       setError(null);
 
       const [patientsSummary, campaignsData, commData] = await Promise.all([
         fetchPatientsSummary(hospital_id),
         fetchCampaigns(hospital_id),
         fetchHospitalCommunications(hospital_id),
+        fetchExtendedAnalytics(hospital_id),
       ]);
 
       setStats({
@@ -279,13 +379,17 @@ const DashboardPage = () => {
       setEffectiveness(commData.effectiveness);
       setChannelTotals(commData.channels);
       setRecentCommunications(commData.recentCommunications);
+      setPorCursoVida(commData.porCursoVida);
+      setPorGrupoRiesgo(commData.porGrupoRiesgo);
       calculateCampaignStats(campaignsData, patientsSummary.patients, patientsSummary.demography);
+      setLastUpdatedAt(new Date());
     } catch (err) {
-      setError(err?.message || 'Error cargando dashboard');
+      setError(err?.message || 'Error cargando tablero de analíticas');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [calculateCampaignStats, fetchCampaigns, fetchHospitalCommunications, fetchPatientsSummary]);
+  }, [calculateCampaignStats, fetchCampaigns, fetchExtendedAnalytics, fetchHospitalCommunications, fetchPatientsSummary]);
 
   useEffect(() => {
     if (!user) return;
@@ -317,20 +421,65 @@ const DashboardPage = () => {
     if (user.role !== 'super_admin' && !hospitalIdForQueries) return;
 
     const intervalId = setInterval(() => {
-      loadDashboardData(hospitalIdForQueries);
-    }, 30000);
+      loadDashboardData(hospitalIdForQueries, { silent: true });
+    }, 45000);
 
     return () => clearInterval(intervalId);
   }, [hospitalIdForQueries, loadDashboardData, user]);
 
+  // Modelo semanal resumido (10 semanas cubriendo histórico reciente + semana actual)
+  const todayIso = useMemo(() => getColombiaTodayIso(new Date()), []);
+  const histogramWeeks = useMemo(
+    () => buildWeeklyBlocks(addDaysIso(getMondayOfWeekIso(todayIso), -42), 10, todayIso),
+    [todayIso]
+  );
+  const histogramModel = useMemo(
+    () => aggregateWeeklyHistogram({ events: histogramEvents, weeks: histogramWeeks }),
+    [histogramEvents, histogramWeeks]
+  );
+
   const whatsappUnavailable = !CHANNEL_AVAILABILITY.whatsapp && channelTotals.whatsapp === 0;
   const channelCards = [
     {
+      key: 'call',
+      label: 'Llamadas IA',
+      value: channelTotals.call,
+      caption: 'Voz saliente OpenVox',
+      icon: PhoneCall,
+      color: '#0D9488',
+      iconBg: 'bg-teal-600',
+      cardBg: 'bg-teal-50/60 dark:bg-teal-950/30 border-teal-200/80 dark:border-teal-800/60',
+      valueColor: 'text-teal-700 dark:text-teal-300',
+    },
+    {
+      key: 'sms',
+      label: 'SMS',
+      value: channelTotals.sms,
+      caption: 'Mensajes GSM enviados',
+      icon: Smartphone,
+      color: '#EA580C',
+      iconBg: 'bg-orange-500',
+      cardBg: 'bg-orange-50/60 dark:bg-orange-950/30 border-orange-200/80 dark:border-orange-800/60',
+      valueColor: 'text-orange-700 dark:text-orange-300',
+    },
+    {
+      key: 'email',
+      label: 'E-Mail',
+      value: channelTotals.email,
+      caption: 'Correos corporativos',
+      icon: Mail,
+      color: '#6366F1',
+      iconBg: 'bg-indigo-500',
+      cardBg: 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200/80 dark:border-indigo-800/60',
+      valueColor: 'text-indigo-700 dark:text-indigo-300',
+    },
+    {
       key: 'whatsapp',
-      label: whatsappUnavailable ? 'WhatsApp (No disponible)' : 'WhatsApp',
+      label: whatsappUnavailable ? 'WhatsApp (Inactivo)' : 'WhatsApp',
       value: channelTotals.whatsapp,
-      caption: whatsappUnavailable ? 'Canal pendiente de integración' : 'Mensajes enviados',
+      caption: whatsappUnavailable ? 'Pendiente de integración' : 'Mensajes enviados',
       icon: MessageCircle,
+      color: '#64748B',
       disabled: whatsappUnavailable,
       iconBg: whatsappUnavailable ? 'bg-slate-400 dark:bg-slate-600' : 'bg-emerald-500',
       cardBg: whatsappUnavailable
@@ -338,40 +487,43 @@ const DashboardPage = () => {
         : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60',
       valueColor: whatsappUnavailable ? 'text-slate-400 dark:text-slate-500' : 'text-emerald-700 dark:text-emerald-300',
     },
-    {
-      key: 'sms',
-      label: 'SMS',
-      value: channelTotals.sms,
-      caption: 'Mensajes de texto enviados',
-      icon: Smartphone,
-      iconBg: 'bg-sky-500',
-      cardBg: 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200/80 dark:border-sky-800/60',
-      valueColor: 'text-sky-700 dark:text-sky-300',
-    },
-    {
-      key: 'email',
-      label: 'E-Mails',
-      value: channelTotals.email,
-      caption: 'Correos enviados',
-      icon: Mail,
-      iconBg: 'bg-indigo-500',
-      cardBg: 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200/80 dark:border-indigo-800/60',
-      valueColor: 'text-indigo-700 dark:text-indigo-300',
-    },
-    {
-      key: 'call',
-      label: 'Llamadas',
-      value: channelTotals.call,
-      caption: 'Llamadas realizadas',
-      icon: PhoneCall,
-      iconBg: 'bg-teal-600',
-      cardBg: 'bg-teal-50/70 dark:bg-teal-950/30 border-teal-200/80 dark:border-teal-800/60',
-      valueColor: 'text-teal-700 dark:text-teal-300',
-    },
   ];
 
   const totalCommunications =
     channelTotals.whatsapp + channelTotals.sms + channelTotals.email + channelTotals.call;
+
+  const channelDonutSegments = useMemo(
+    () => [
+      { key: 'call', label: 'Llamadas IA', value: channelTotals.call, color: '#0D9488' },
+      { key: 'sms', label: 'SMS', value: channelTotals.sms, color: '#EA580C' },
+      { key: 'email', label: 'E-Mail', value: channelTotals.email, color: '#6366F1' },
+      { key: 'whatsapp', label: 'WhatsApp', value: channelTotals.whatsapp, color: '#10B981' },
+    ],
+    [channelTotals]
+  );
+
+  const demographyItems = useMemo(
+    () => [
+      { key: 'hombres', label: 'Hombres', value: campaignStats.hombres, color: '#4F46E5', barClass: 'bg-indigo-600', iconClass: 'text-indigo-600 bg-indigo-50 dark:text-indigo-300 dark:bg-indigo-950/60' },
+      { key: 'mujeres', label: 'Mujeres', value: campaignStats.mujeres, color: '#DB2777', barClass: 'bg-pink-600', iconClass: 'text-pink-600 bg-pink-50 dark:text-pink-300 dark:bg-pink-950/60' },
+      { key: 'ninos', label: 'Niños', value: campaignStats.ninos, color: '#0891B2', barClass: 'bg-cyan-600', iconClass: 'text-cyan-600 bg-cyan-50 dark:text-cyan-300 dark:bg-cyan-950/60' },
+      { key: 'ninas', label: 'Niñas', value: campaignStats.ninas, color: '#7C3AED', barClass: 'bg-violet-600', iconClass: 'text-violet-600 bg-violet-50 dark:text-violet-300 dark:bg-violet-950/60' },
+    ],
+    [campaignStats]
+  );
+
+  const totalDemography = Math.max(
+    1,
+    campaignStats.hombres + campaignStats.mujeres + campaignStats.ninos + campaignStats.ninas
+  );
+
+  const totalCampaignsCount =
+    campaignStats.enProgreso + campaignStats.completadas + campaignStats.programadas;
+
+  const dailyCap = Number(quotaStatus?.daily_cap || 500);
+  const usedToday = Number(quotaStatus?.used_today || 0);
+  const remainingToday = Math.max(0, Number(quotaStatus?.remaining_today ?? dailyCap - usedToday));
+  const usedQuotaPct = dailyCap > 0 ? Math.round(((dailyCap - remainingToday) / dailyCap) * 100) : 0;
 
   const filteredTraceList = useMemo(() => {
     if (!traceChannelFilter || traceChannelFilter === 'all') return recentCommunications;
@@ -382,13 +534,15 @@ const DashboardPage = () => {
     return (
       <Layout>
         <Helmet>
-          <title>Dashboard - SADI</title>
-          <meta name="description" content="Panel de control y estadísticas del sistema" />
+          <title>Dashboard Analítico - SADI</title>
+          <meta name="description" content="Tablero de analíticas y control operativo SADI" />
         </Helmet>
         <div className="flex items-center justify-center h-96">
           <div className="text-center">
-            <Loader2 className="h-12 w-12 animate-spin text-blue-600 dark:text-blue-400 mx-auto mb-4" />
-            <p className="text-gray-600 dark:text-slate-400">Cargando estadísticas desde Supabase...</p>
+            <Loader2 className="h-11 w-11 animate-spin text-blue-600 dark:text-blue-400 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              Cargando analíticas del Núcleo SADI...
+            </p>
           </div>
         </div>
       </Layout>
@@ -399,22 +553,22 @@ const DashboardPage = () => {
     return (
       <Layout>
         <Helmet>
-          <title>Dashboard - SADI</title>
-          <meta name="description" content="Panel de control y estadísticas del sistema" />
+          <title>Dashboard Analítico - SADI</title>
         </Helmet>
         <div className="flex items-center justify-center h-96">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-md p-8 max-w-md">
-            <div className="text-center">
-              <Activity className="h-12 w-12 text-red-500 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">Error al cargar datos</h3>
-              <p className="text-gray-600 dark:text-slate-400 mb-4">{error}</p>
-              <button
-                onClick={() => loadDashboardData(hospitalId)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                Reintentar
-              </button>
-            </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-md p-8 max-w-md text-center">
+            <Activity className="h-10 w-10 text-rose-500 mx-auto mb-3" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1.5">
+              Error al cargar el tablero analítico
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">{error}</p>
+            <button
+              type="button"
+              onClick={() => loadDashboardData(hospitalId)}
+              className="px-4 py-2 bg-blue-600 text-white text-xs font-bold rounded-xl hover:bg-blue-700 transition-colors"
+            >
+              Reintentar
+            </button>
           </div>
         </div>
       </Layout>
@@ -424,155 +578,341 @@ const DashboardPage = () => {
   return (
     <Layout>
       <Helmet>
-        <title>Dashboard - SADI</title>
-        <meta name="description" content="Panel de control y estadísticas del sistema" />
+        <title>Dashboard Analítico - SADI</title>
+        <meta name="description" content="Tablero ejecutivo de analíticas y demanda inducida SADI" />
       </Helmet>
 
-      <div className="space-y-6">
-        {/* Header */}
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Dashboard</h1>
-          <p className="text-gray-500 dark:text-slate-400 mt-1">
-            Vista general del sistema - Datos en tiempo real desde Supabase
-          </p>
+      <div className="space-y-6 pb-8">
+        {/* ================================================================= */}
+        {/* ENCABEZADO EJECUTIVO DE ANALÍTICAS (CERO EMOJIS · SVG PURO)       */}
+        {/* ================================================================= */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-[#102A4C] to-[#0F4C5C] text-white p-5 sm:p-6 shadow-lg border border-slate-800/80">
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 h-full w-72 opacity-15"
+            viewBox="0 0 280 140"
+            fill="none"
+          >
+            <path d="M0 120 Q70 70 140 88 T280 30" stroke="#38BDF8" strokeWidth="2" />
+            <path d="M0 135 Q85 95 160 105 T280 55" stroke="#2DD4BF" strokeWidth="1.5" strokeDasharray="4 4" />
+            <circle cx="140" cy="88" r="3.5" fill="#38BDF8" />
+            <circle cx="215" cy="58" r="3.5" fill="#2DD4BF" />
+            <circle cx="268" cy="34" r="4" fill="#E0F2FE" />
+          </svg>
+
+          <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Núcleo SADI en vivo
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-sky-200 border border-white/15">
+                  Resolución 3280 · Demanda Inducida
+                </span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                Tablero de Analíticas
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                Resumen ejecutivo en tiempo real de {user?.hospital_name || 'EPS SADI Salud'}. Haz clic en cualquier métrica o gráfica para abrir su módulo de análisis completo.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {lastUpdatedAt && (
+                <span className="text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-3 py-1.5 rounded-xl">
+                  Actualizado: {lastUpdatedAt.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => loadDashboardData(hospitalId, { silent: true })}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                Actualizar
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* KPI 1: Total Pacientes */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-md p-6 hover:shadow-lg transition-all">
-            <div className="flex items-center justify-between">
+        {/* ================================================================= */}
+        {/* FRANJA DE 4 KPIs EJECUTIVOS CON MEDIDORES SVG (TODOS CLICKEABLES) */}
+        {/* ================================================================= */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {/* KPI 1: Población Censada -> /patients */}
+          <button
+            type="button"
+            onClick={() => navigate('/patients')}
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-sm text-gray-500 dark:text-slate-400 mb-1">Total Pacientes</p>
-                <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Población Censada
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
                   {typeof stats.totalPatients === 'number'
                     ? stats.totalPatients.toLocaleString('es-CO')
                     : stats.totalPatients}
                 </p>
-                <p className="text-xs text-gray-500 dark:text-slate-400 mt-2">
-                  Pacientes reales en Supabase
-                </p>
               </div>
-              <div className="bg-blue-500 p-4 rounded-lg">
-                <Users className="h-8 w-8 text-white" />
+              <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/60">
+                <Users className="h-5 w-5" />
               </div>
             </div>
-          </div>
+            <div className="space-y-1.5">
+              <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-slate-100 dark:bg-slate-800">
+                {demographyItems.map((d) => (
+                  <div
+                    key={d.key}
+                    style={{ width: `${(d.value / totalDemography) * 100}%`, backgroundColor: d.color }}
+                    className="h-full"
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span>Pacientes reales en BD SADI</span>
+                <span className="inline-flex items-center gap-0.5 font-bold text-blue-600 dark:text-blue-400 group-hover:translate-x-0.5 transition-transform">
+                  Pacientes <ArrowUpRight className="w-3 h-3" />
+                </span>
+              </div>
+            </div>
+          </button>
 
-          {/* KPI 2: Efectividad de Campañas (% Intervenciones Efectivas y % Intervenciones Fallidas) */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-md p-6 hover:shadow-lg transition-all">
-            <div className="flex items-start justify-between gap-3 mb-3">
+          {/* KPI 2: Efectividad Multicanal -> /reports */}
+          <button
+            type="button"
+            onClick={() => navigate('/reports')}
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-emerald-300 dark:hover:border-emerald-700 transition-all flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-gray-500 dark:text-slate-400">
-                  Efectividad de Campañas
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Efectividad Multicanal
                 </p>
-                <p className="text-[11px] text-gray-400 dark:text-slate-500 mt-0.5">
-                  {effectiveness.total > 0
-                    ? `${effectiveness.total.toLocaleString('es-CO')} intervención(es) evaluada(s)`
-                    : 'Sin intervenciones evaluadas aún'}
-                </p>
-              </div>
-              <div className="bg-emerald-500 p-3 rounded-lg flex-shrink-0">
-                <BarChart3 className="h-6 w-6 text-white" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg px-3 py-2 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
-                <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
-                  <span>Efectivas</span>
-                </div>
-                <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                <p className="text-2xl sm:text-3xl font-black text-emerald-700 dark:text-emerald-400 tracking-tight mt-1">
                   {effectiveness.pctEfectivas}%
                 </p>
-                <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
-                  Intervenciones Efectivas ({effectiveness.efectivas.toLocaleString('es-CO')})
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {effectiveness.total.toLocaleString('es-CO')} evaluadas
                 </p>
               </div>
+              <SvgRadialGauge
+                pct={parseFloat(effectiveness.pctEfectivas) || 0}
+                color="#10B981"
+                size={56}
+                strokeWidth={6}
+                label={`${Math.round(parseFloat(effectiveness.pctEfectivas) || 0)}%`}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10.5px] pt-1 border-t border-slate-100 dark:border-slate-800">
+              <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {effectiveness.efectivas} efectivas
+              </span>
+              <span className="inline-flex items-center gap-1 font-bold text-rose-600 dark:text-rose-400">
+                <XCircle className="w-3.5 h-3.5" />
+                {effectiveness.fallidas} fallidas
+              </span>
+            </div>
+          </button>
 
-              <div className="rounded-lg px-3 py-2 bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60">
-                <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-                  <XCircle className="h-3.5 w-3.5 flex-shrink-0" />
-                  <span>Fallidas</span>
-                </div>
-                <p className="text-xl font-bold text-rose-700 dark:text-rose-300 mt-0.5">
-                  {effectiveness.pctFallidas}%
+          {/* KPI 3: Cupo Operativo Diario -> /ivr-schedule */}
+          <button
+            type="button"
+            onClick={() => navigate('/ivr-schedule')}
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-teal-300 dark:hover:border-teal-700 transition-all flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Cupo Diario Voz IA
                 </p>
-                <p className="text-[10px] text-rose-700/80 dark:text-rose-400/80">
-                  Intervenciones Fallidas ({effectiveness.fallidas.toLocaleString('es-CO')})
+                <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
+                  {remainingToday}
+                  <span className="text-sm font-bold text-slate-400 dark:text-slate-500"> / {dailyCap}</span>
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Disponibles hoy · {usedToday} realizadas
+                </p>
+              </div>
+              <SvgRadialGauge
+                pct={usedQuotaPct}
+                color="#0D9488"
+                size={56}
+                strokeWidth={6}
+                label={`${usedQuotaPct}%`}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+              <span>Res. 3280: {Number(quotaStatus?.reserved_resolucion || 0)} res.</span>
+              <span className="inline-flex items-center gap-0.5 font-bold text-teal-700 dark:text-teal-400 group-hover:translate-x-0.5 transition-transform">
+                Cronograma <ArrowUpRight className="w-3 h-3" />
+              </span>
+            </div>
+          </button>
+
+          {/* KPI 4: Comunicaciones Acumuladas -> abre trazabilidad detallada */}
+          <button
+            type="button"
+            onClick={() => setTraceChannelFilter('all')}
+            className="group text-left bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-700 transition-all flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Intervenciones Totales
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
+                  {totalCommunications.toLocaleString('es-CO')}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tasa de entrega: <strong className="text-indigo-700 dark:text-indigo-300">{stats.deliveryRate}%</strong>
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/60">
+                <Radio className="h-5 w-5" />
+              </div>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+              <span>Llamadas, SMS y E-Mail</span>
+              <span className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400">
+                <Eye className="w-3 h-3" />
+                Trazabilidad
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* ================================================================= */}
+        {/* SECCIÓN PRINCIPAL DE ANALÍTICAS MINIMALIZADAS (6 GRÁFICAS -> MÓDULOS) */}
+        {/* ================================================================= */}
+        <div className="space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white">
+                <Layers className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+                  Centro de Analíticas por Módulo
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Vistas minimalizadas en tiempo real de todas las secciones de SADI · Haz clic en cualquiera para profundizar
                 </p>
               </div>
             </div>
           </div>
 
-          {/* KPI 3: Tasa de Entrega */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-md p-6 hover:shadow-lg transition-all">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500 dark:text-slate-400 mb-1">Tasa de Entrega</p>
-                <p className="text-3xl font-bold text-gray-900 dark:text-white">{stats.deliveryRate}%</p>
-                <p className="text-xs text-gray-500 dark:text-slate-400 mt-2">
-                  Contactos y envíos exitosos
-                </p>
-              </div>
-              <div className="bg-purple-500 p-4 rounded-lg">
-                <TrendingUp className="h-8 w-8 text-white" />
-              </div>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            <MiniHistogramCard
+              histogramModel={histogramModel}
+              histogramWeeks={histogramWeeks}
+              onNavigate={() => navigate('/histograma')}
+            />
+            <MiniCursosVidaCard
+              porCursoVida={porCursoVida}
+              onNavigate={() => navigate('/reports')}
+            />
+            <MiniRiskGroupsCard
+              porGrupoRiesgo={porGrupoRiesgo}
+              onNavigate={() => navigate('/demanda-resolucion')}
+            />
+            <MiniCronogramaCard
+              cronogramaSummary={cronogramaSummary}
+              quotaStatus={quotaStatus}
+              onNavigate={() => navigate('/ivr-schedule')}
+            />
+            <MiniGeoMapCard
+              geoClusters={geoClusters}
+              onNavigate={() => navigate('/mapa-campanas')}
+            />
+            <MiniBillingCard
+              billingData={billingData}
+              onNavigate={() => navigate('/billing')}
+            />
           </div>
         </div>
 
-        {/* Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Recuadro de Comunicaciones del Hospital (4 cuadros: WhatsApp, SMS, E-Mails y Llamadas) */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-md p-6 transition-colors flex flex-col justify-between">
-            <div>
-              <div className="flex items-start justify-between gap-4 mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
-                    Comunicaciones Realizadas
-                  </h2>
-                  <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-                    Acumulado hasta la fecha por este hospital · Haz clic en un canal para ver detalle
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTraceChannelFilter('all')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  Total: {totalCommunications.toLocaleString('es-CO')}
-                </button>
+        {/* ================================================================= */}
+        {/* DETALLE OPERATIVO: COMUNICACIONES POR CANAL + DEMOGRAFÍA SVG      */}
+        {/* ================================================================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Izquierda (7 cols): Comunicaciones por Canal + Donut SVG */}
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+                  Comunicaciones Realizadas por Canal
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Haz clic en un canal activo para inspeccionar su trazabilidad paciente por paciente
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTraceChannelFilter('all')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Ver historial ({totalCommunications.toLocaleString('es-CO')})
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] items-center gap-5">
+              <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800">
+                <SvgDonutChart
+                  segments={channelDonutSegments}
+                  size={116}
+                  thickness={16}
+                  centerValue={totalCommunications.toLocaleString('es-CO')}
+                  centerLabel="Acumulado"
+                />
+                <span className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  Mix de canales
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {channelCards.map((channel) => {
                   const Icon = channel.icon;
+                  const sharePct =
+                    totalCommunications > 0
+                      ? ((channel.value / totalCommunications) * 100).toFixed(0)
+                      : '0';
                   return (
                     <button
                       type="button"
                       key={channel.key}
                       disabled={Boolean(channel.disabled)}
-                      title={channel.disabled ? 'Canal WhatsApp aún no disponible en SADI' : `Ver trazabilidad de ${channel.label}`}
+                      title={channel.disabled ? 'Canal WhatsApp pendiente de integración' : `Ver trazabilidad de ${channel.label}`}
                       onClick={() => !channel.disabled && setTraceChannelFilter(channel.key)}
-                      className={`text-left rounded-xl border p-5 transition-all ${
-                        channel.disabled ? '' : 'hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500'
+                      className={`text-left rounded-xl border p-4 transition-all ${
+                        channel.disabled ? '' : 'hover:shadow-md hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-blue-500'
                       } ${channel.cardBg}`}
                     >
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                           {channel.label}
                         </span>
-                        <div className={`${channel.iconBg} p-2.5 rounded-lg shadow-xs`}>
-                          <Icon className="h-5 w-5 text-white" />
+                        <div className={`${channel.iconBg} p-2 rounded-lg shadow-2xs`}>
+                          <Icon className="h-4 w-4 text-white" />
                         </div>
                       </div>
-                      <p className={`text-3xl font-bold tracking-tight ${channel.valueColor}`}>
-                        {channel.value.toLocaleString('es-CO')}
-                      </p>
-                      <p className="text-xs text-gray-600 dark:text-slate-400 mt-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className={`text-2xl font-black tracking-tight ${channel.valueColor}`}>
+                          {channel.value.toLocaleString('es-CO')}
+                        </p>
+                        {!channel.disabled && (
+                          <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                            {sharePct}%
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {channel.caption}
                       </p>
                     </button>
@@ -582,38 +922,58 @@ const DashboardPage = () => {
             </div>
           </div>
 
-          {/* Estadísticas de Campañas */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-md p-6 transition-colors">
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-              Estadísticas de Campañas
-            </h2>
+          {/* Derecha (5 cols): Demografía Vectorial SVG (SIN emojis) + Estado de Campañas */}
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
+            {/* Bloque Demografía -> /patients */}
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                    Demografía Clínica
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Distribución por sexo y ciclo etario
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/patients')}
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                >
+                  Pacientes <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </div>
 
-            <div className="space-y-4">
-              {/* Estado de Campañas */}
-              <div>
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-slate-300 mb-3">
-                  Estado de Campañas
-                </h3>
-                <div className="space-y-3">
-                  {[
-                    { label: 'En Progreso', value: campaignStats.enProgreso, textClass: 'text-blue-600 dark:text-blue-400', barClass: 'bg-blue-500' },
-                    { label: 'Completadas', value: campaignStats.completadas, textClass: 'text-green-600 dark:text-green-400', barClass: 'bg-green-500' },
-                    { label: 'Programadas', value: campaignStats.programadas, textClass: 'text-yellow-600 dark:text-yellow-400', barClass: 'bg-yellow-500' },
-                  ].map((st) => {
-                    const total = Math.max(
-                      campaignStats.enProgreso + campaignStats.completadas + campaignStats.programadas,
-                      1
-                    );
+              <div className="flex items-center gap-4">
+                <SvgDonutChart
+                  segments={demographyItems}
+                  size={104}
+                  thickness={14}
+                  centerValue={typeof stats.totalPatients === 'number' ? stats.totalPatients.toLocaleString('es-CO') : '0'}
+                  centerLabel="Censo"
+                />
+
+                <div className="flex-1 space-y-2.5 min-w-0">
+                  {demographyItems.map((demo) => {
+                    const pct = ((demo.value / totalDemography) * 100).toFixed(1);
                     return (
-                      <div key={st.label}>
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm text-gray-600 dark:text-slate-300">{st.label}</span>
-                          <span className={`text-sm font-bold ${st.textClass}`}>{st.value}</span>
+                      <div key={demo.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+                            <span className={`p-1 rounded-md ${demo.iconClass}`}>
+                              <DemographyVectorIcon type={demo.key} className="w-3.5 h-3.5" />
+                            </span>
+                            {demo.label}
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {demo.value.toLocaleString('es-CO')}
+                            <span className="text-[10px] font-medium text-slate-400 ml-1">({pct}%)</span>
+                          </span>
                         </div>
-                        <div className="w-full bg-gray-200 dark:bg-slate-800 rounded-full h-3">
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                           <div
-                            className={`${st.barClass} h-3 rounded-full transition-all duration-500`}
-                            style={{ width: `${(st.value / total) * 100}%` }}
+                            className={`${demo.barClass} h-full rounded-full transition-all duration-500`}
+                            style={{ width: `${(demo.value / totalDemography) * 100}%` }}
                           />
                         </div>
                       </div>
@@ -621,60 +981,69 @@ const DashboardPage = () => {
                   })}
                 </div>
               </div>
+            </div>
 
-              {/* Demographics */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-slate-300 mb-3">
-                  Demografía de Pacientes en BD
-                </h3>
-                <div className="space-y-3">
-                  {[
-                    { label: '👨 Hombres', value: campaignStats.hombres, color: 'bg-indigo-500' },
-                    { label: '👩 Mujeres', value: campaignStats.mujeres, color: 'bg-pink-500' },
-                    { label: '👦 Niños', value: campaignStats.ninos, color: 'bg-cyan-500' },
-                    { label: '👧 Niñas', value: campaignStats.ninas, color: 'bg-purple-500' },
-                  ].map((demo, idx) => (
-                    <div key={idx}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-sm text-gray-600 dark:text-slate-300">{demo.label}</span>
-                        <span className="text-sm font-bold text-gray-900 dark:text-white">
-                          {demo.value.toLocaleString('es-CO')}
-                        </span>
-                      </div>
-                      <div className="w-full bg-gray-200 dark:bg-slate-800 rounded-full h-3">
-                        <div
-                          className={`${demo.color} h-3 rounded-full transition-all duration-500`}
-                          style={{
-                            width: `${
-                              (demo.value /
-                                Math.max(
-                                  campaignStats.hombres +
-                                    campaignStats.mujeres +
-                                    campaignStats.ninos +
-                                    campaignStats.ninas,
-                                  1
-                                )) *
-                              100
-                            }%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+            {/* Bloque Estado de Campañas -> /campaigns */}
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Send className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Estado de Campañas ({totalCampaignsCount})
+                  </h3>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/campaigns')}
+                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  Gestionar <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { label: 'En progreso', value: campaignStats.enProgreso, accent: 'text-blue-700 dark:text-blue-300', dot: 'bg-blue-500', bg: 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-200/70 dark:border-blue-800/60' },
+                  { label: 'Completadas', value: campaignStats.completadas, accent: 'text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500', bg: 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200/70 dark:border-emerald-800/60' },
+                  { label: 'Programadas', value: campaignStats.programadas, accent: 'text-amber-700 dark:text-amber-300', dot: 'bg-amber-500', bg: 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-800/60' },
+                ].map((st) => (
+                  <button
+                    key={st.label}
+                    type="button"
+                    onClick={() => navigate('/campaigns')}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition-all hover:shadow-xs ${st.bg}`}
+                  >
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                      <span className="truncate">{st.label}</span>
+                    </div>
+                    <p className={`text-lg font-black mt-0.5 ${st.accent}`}>{st.value}</p>
+                  </button>
+                ))}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="text-center text-sm text-gray-500 dark:text-slate-400">
-          <p>Última actualización: {new Date().toLocaleTimeString('es-CO')}</p>
-          <p className="mt-1">Hospital ID: {hospitalId || 'No identificado'} | Conectado a Supabase</p>
+        {/* ================================================================= */}
+        {/* CONEXIÓN HOSPITALES -> DOCTORES: LLAMADAS RES. 3280 SIN RESPUESTA */}
+        {/* ================================================================= */}
+        <UnansweredResolutionCallsPanel hospitalId={hospitalId || hospitalIdForQueries} />
+
+        {/* Pie de estado limpio */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">
+          <span>
+            Núcleo SADI · PostgreSQL 17 · Hospital ID: <code className="font-mono text-[10.5px]">{hospitalId || 'Global'}</code>
+          </span>
+          <span>
+            Última sincronización: {(lastUpdatedAt || new Date()).toLocaleTimeString('es-CO')}
+          </span>
         </div>
       </div>
 
-      {/* Modal de Trazabilidad por Canal (Muestra exactamente a quién y de dónde salió cada comunicación) */}
+      {/* ================================================================= */}
+      {/* MODAL DE TRAZABILIDAD POR CANAL                                   */}
+      {/* ================================================================= */}
       {traceChannelFilter && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
@@ -693,7 +1062,7 @@ const DashboardPage = () => {
                     : CANAL_META[traceChannelFilter]?.label || traceChannelFilter}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Trazabilidad verificada por paciente, curso de vida, grupo de riesgo y origen en Supabase
+                  Trazabilidad verificada por paciente, curso de vida, grupo de riesgo y origen en BD SADI
                 </p>
               </div>
               <button
@@ -709,16 +1078,16 @@ const DashboardPage = () => {
             <div className="px-6 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
               {[
                 { key: 'all', label: `Todos (${totalCommunications})`, disabled: false },
-                { key: 'whatsapp', label: whatsappUnavailable ? 'WhatsApp (N/D)' : `WhatsApp (${channelTotals.whatsapp})`, disabled: whatsappUnavailable },
+                { key: 'call', label: `Llamadas (${channelTotals.call})`, disabled: false },
                 { key: 'sms', label: `SMS (${channelTotals.sms})`, disabled: false },
                 { key: 'email', label: `E-Mails (${channelTotals.email})`, disabled: false },
-                { key: 'call', label: `Llamadas (${channelTotals.call})`, disabled: false },
+                { key: 'whatsapp', label: whatsappUnavailable ? 'WhatsApp (Inactivo)' : `WhatsApp (${channelTotals.whatsapp})`, disabled: whatsappUnavailable },
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   disabled={tab.disabled}
-                  title={tab.disabled ? 'Canal WhatsApp aún no disponible en SADI' : tab.label}
+                  title={tab.disabled ? 'Canal WhatsApp pendiente de integración' : tab.label}
                   onClick={() => !tab.disabled && setTraceChannelFilter(tab.key)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                     tab.disabled
@@ -799,7 +1168,7 @@ const DashboardPage = () => {
                   })}
                 </div>
               ) : (
-                <div className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
+                <div className="text-center py-12 text-slate-500 dark:text-slate-400 text-sm">
                   No hay registros para este canal todavía.
                 </div>
               )}
