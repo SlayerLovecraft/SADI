@@ -6,7 +6,8 @@
 // y la Edge Function `sync-campaign-responses`, clasifica estados y genera Excel.
 // ==============================================================================
 
-import * as XLSX from 'xlsx';
+import { exportCampaignsTemplateExcel } from '@/services/campaignExcelExportService';
+import { resolveExcelChannel } from '@/services/sadiExcelTemplateConfig';
 import { supabase } from '@/lib/supabase';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
@@ -157,7 +158,7 @@ function resolveCampaignDisplayName(row, campaignsById = new Map()) {
   return raw || row.campaign_id || 'Campaña SADI';
 }
 
-export function exportChannelTraceabilityExcel({
+export async function exportChannelTraceabilityExcel({
   records = [],
   channel = 'all',
   campaignsList = [],
@@ -167,7 +168,7 @@ export function exportChannelTraceabilityExcel({
     ? records
     : (records || []).filter((r) => String(r.channel || '').toLowerCase() === channel);
 
-  const rows = filtered.map((r, idx) => {
+  const traceRows = filtered.map((r, idx) => {
     const chKey = String(r.channel || '').toLowerCase();
     const chLabel = CHANNEL_META[chKey]?.shortLabel || chKey.toUpperCase();
     const statusLabel = RESPONSE_STATUS_LABELS[r.response_status] || 'Pendiente por Confirmación';
@@ -186,48 +187,61 @@ export function exportChannelTraceabilityExcel({
     };
   });
 
-  const exportRows = rows.length > 0
-    ? rows
-    : [{
-      '#': 1,
-      Paciente: 'Sin registros aún en este canal',
-      Documento: '',
-      Campaña: '',
-      'Medio de Contacto': CHANNEL_META[channel]?.shortLabel || 'Todos',
-      'Destino (Teléfono / Correo)': '',
-      'Estado de Respuesta': 'Pendiente por Confirmación',
-      'Detalle / Respuesta Recibida': '',
-      'Hora de Envío (CO)': '',
-      'Hora de Recibido (CO)': '',
-    }];
+  // Preparar campañas con el formato exacto de la hoja "Campañas" (A..AJ)
+  let targetCampaigns = Array.isArray(campaignsList) ? [...campaignsList] : [];
+  if (channel !== 'all') {
+    const expectedLabel = resolveExcelChannel(channel).label;
+    targetCampaigns = targetCampaigns
+      .map((c) => ({ ...c, canal: expectedLabel, canales: [expectedLabel], canales_detalle: null }))
+      .filter((c) => {
+        if (filtered.length === 0) return true;
+        return filtered.some(
+          (r) => String(r.campaign_id) === String(c.id) || String(r.campaign_name || '').toLowerCase() === String(c.nombre || c.name || '').toLowerCase()
+        ) || targetCampaigns.length > 0;
+      });
+  }
 
-  const ws = XLSX.utils.json_to_sheet(exportRows);
-  ws['!cols'] = [
-    { wch: 5 },
-    { wch: 30 },
-    { wch: 15 },
-    { wch: 34 },
-    { wch: 18 },
-    { wch: 28 },
-    { wch: 26 },
-    { wch: 36 },
-    { wch: 24 },
-    { wch: 24 },
-  ];
+  // Si hubo envíos reales de campañas que no estaban en `campaignsList`, incluirlas también
+  if (targetCampaigns.length === 0 && filtered.length > 0) {
+    const grouped = new Map();
+    for (const r of filtered) {
+      const name = resolveCampaignDisplayName(r, campaignsById);
+      const chLbl = resolveExcelChannel(r.channel).label;
+      const k = `${name}::${chLbl}`;
+      if (!grouped.has(k)) {
+        const d = String(r.sent_at || r.created_at || new Date().toISOString()).slice(0, 10);
+        grouped.set(k, {
+          id: r.campaign_id || k,
+          nombre: name,
+          canal: chLbl,
+          fecha_inicio: d,
+          fecha_fin: d,
+          destinatarios: 0,
+          estado: 'En curso',
+        });
+      }
+      const g = grouped.get(k);
+      g.destinatarios += 1;
+      const d = String(r.sent_at || r.created_at || '').slice(0, 10);
+      if (d && d < g.fecha_inicio) g.fecha_inicio = d;
+      if (d && d > g.fecha_fin) g.fecha_fin = d;
+    }
+    targetCampaigns = [...grouped.values()];
+  }
 
-  const wb = XLSX.utils.book_new();
-  const sheetName = channel === 'all'
-    ? 'Trazabilidad_4_Canales'
-    : `Trazabilidad_${(CHANNEL_META[channel]?.shortLabel || channel).replace(/[^a-zA-Z0-9]/g, '_')}`.slice(0, 31);
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
-
-  const today = new Date().toISOString().slice(0, 10);
   const prefix = channel === 'all'
-    ? 'SADI_Trazabilidad_Omnicanal'
-    : (CHANNEL_META[channel]?.excelFilePrefix || `SADI_Trazabilidad_${channel}`);
-  const filename = `${prefix}_${today}.xlsx`;
-  XLSX.writeFile(wb, filename);
-  return { filename, count: filtered.length };
+    ? 'SADI_Campanas_Tablero_Omnicanal'
+    : (CHANNEL_META[channel]?.excelFilePrefix || `SADI_Campanas_${channel}`);
+
+  const result = await exportCampaignsTemplateExcel({
+    campaigns: targetCampaigns,
+    traceabilityRows: traceRows,
+    traceabilitySheetTitle: `Trazabilidad de Respuestas · ${channel === 'all' ? 'Todos los canales' : (CHANNEL_META[channel]?.shortLabel || channel)}`,
+    filePrefix: prefix,
+    splitMultiChannel: channel === 'all',
+  });
+
+  return { filename: result.fileName, count: Math.max(result.rowCount, filtered.length) };
 }
 
 export const campaignTraceabilityService = {
@@ -259,7 +273,7 @@ export const campaignTraceabilityService = {
       console.warn('Fallback a lectura directa de campaign_channel_traceability:', e?.message);
     }
 
-    // Fallback directo a tabla Supabase si el invoke falla momentáneamente
+    // Fallback directo a tablal Núcleo SADI si el invoke falla momentáneamente
     let q = supabase
       .from('campaign_channel_traceability')
       .select('*')

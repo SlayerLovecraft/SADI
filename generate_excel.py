@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Script para generar el archivo Excel oficial de Credenciales SADI directamente desde PostgreSQL:
-Credenciales_Acceso_SADI_3280.xlsx
-Sincronizado 100% con la Base de Datos Supabase (Tablas public.staff, public.patients, public.hospitals).
+documents/Credenciales_Acceso_SADI_3280.xlsx
+Sincronizado 100% con el Núcleo SADI PostgreSQL 17 (Tablas public.staff, public.patients, public.hospitals).
 """
 
 import asyncio, asyncpg, datetime, os
@@ -366,17 +366,14 @@ async def build_excel():
         
     style_sheet(ws_pac, f"BASE DE DATOS COMPLETA DE PACIENTES SADI ({len(pac_rows)} PACIENTES EN SUPABASE)", pac_cols, pac_data)
 
-    # Guardar en rutas
-    root_out = os.path.abspath("Credenciales_Acceso_SADI_3280.xlsx")
-    public_out = os.path.abspath(os.path.join("_react_legacy", "SADI_React-Node.js", "public", "Credenciales_Acceso_SADI_3280.xlsx"))
+    # Guardar en rutas (carpeta centralizada documents/)
+    docs_dir = os.path.abspath("documents")
+    os.makedirs(docs_dir, exist_ok=True)
+    root_out = os.path.join(docs_dir, "Credenciales_Acceso_SADI_3280.xlsx")
     brain_out = r"C:\Users\maxpe\.gemini\antigravity\brain\1c5c6813-7d4a-4ddb-a57f-e42603a3ac85\Credenciales_Acceso_SADI_3280.xlsx"
 
     wb.save(root_out)
     print(f"Generado exitosamente en: {root_out}")
-
-    os.makedirs(os.path.dirname(public_out), exist_ok=True)
-    wb.save(public_out)
-    print(f"Generado exitosamente en: {public_out}")
 
     os.makedirs(os.path.dirname(brain_out), exist_ok=True)
     wb.save(brain_out)

@@ -11,7 +11,7 @@ import {
 import { isSipTrunkTransportFailure } from '@/lib/sadiCore';
 
 describe('histogramService · weekly 3-level channel aggregation', () => {
-  it('snaps dates to Monday and generates S1..S20 blocks like Tablero_SADI_Campanas.xlsx', () => {
+  it('snaps dates to Monday and generates S1..S20 blocks like documents/Tablero_SADI_Campanas.xlsx', () => {
     expect(getMondayOfWeekIso('2026-12-04')).toBe('2026-11-30'); // Viernes -> Lunes 30 Nov
     expect(getMondayOfWeekIso('2026-12-06')).toBe('2026-11-30'); // Domingo -> Lunes 30 Nov
     const weeks = buildWeeklyBlocks('2026-11-16', 20, '2026-12-04');

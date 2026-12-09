@@ -6,7 +6,9 @@ Esta regla define el conocimiento fundamental y los recursos de búsqueda para l
 Para responder cualquier consulta puntual con número de página y texto exacto:
 - Archivo SQLite indexado con FTS5: `resolucion_3280.db` (contiene las 348 páginas completas).
 - Script de búsqueda instantánea: `python search_3280.py "<término de búsqueda>"`
-- PDF original: `resolucion-3280-de-2018.pdf` (348 páginas).
+- PDF original: `documents/resolucion-3280-de-2018.pdf` (348 páginas).
+- Documento guía sintetizado: `documents/Lo que nos compete de la Resolusión 3280.pdf`.
+- Documentación y plantillas del proyecto (Excel/PDF): centralizadas en la carpeta raíz `documents/`.
 
 ## Estructura General de la Resolución 3280 de 2018
 1. **Acto Administrativo (Págs. 1 a 4)**:

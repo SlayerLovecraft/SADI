@@ -17,6 +17,7 @@ import {
   canonicalizeCursoKey
 } from '@/services/cursoVidaConfig';
 import { isPatientAssignedToDoctor } from './doctorUtils';
+import { manualCallerService } from '@/services/manualCallerService';
 
 const DoctorDashboardPage = () => {
   const { user, refreshProfile } = useAuth();
@@ -27,6 +28,7 @@ const DoctorDashboardPage = () => {
   const [assignedTotalCount, setAssignedTotalCount] = useState(0);
   const [directAssignedCount, setDirectAssignedCount] = useState(0);
   const [alertsCount, setAlertsCount] = useState(0);
+  const [unansweredRes3280Count, setUnansweredRes3280Count] = useState(0);
   const lastProfileSyncRef = useRef(0);
 
   const loadData = useCallback(async () => {
@@ -41,7 +43,7 @@ const DoctorDashboardPage = () => {
         await refreshProfile();
       }
 
-      // 1. Obtener perfil del doctor desde Supabase / Servicio
+      // 1. Obtener perfil del doctor desde BD SADI / Servicio
       const doctors = await telemonitoringService.getDoctors();
       const currentDoc = doctors.find(d => 
         (d.email && user?.email && d.email.toLowerCase() === user.email.toLowerCase()) ||
@@ -103,9 +105,18 @@ const DoctorDashboardPage = () => {
       setAssignedTotalCount(scopeTotal);
       setAssignedPatients(myPatients);
 
-      // 3. Alertas de estos pacientes
+      // 3. Alertas de estos pacientes + conteo de pacientes sin respuesta a Llamadas Res. 3280
       const myAlerts = (allAlerts || []).filter(a => myPatients.some(p => p.patient_id === a.patient_id || p.id === a.patient_id));
       setAlertsCount(myAlerts.length);
+
+      manualCallerService
+        .fetchDoctorUnansweredResolutionQueue({
+          doctorUser: { ...user, doctor_id: docId, cursos_vida_asignados: docCursos },
+          hospitalId: hospId,
+          includeResolved: false,
+        })
+        .then((escList) => setUnansweredRes3280Count(Array.isArray(escList) ? escList.length : 0))
+        .catch(() => setUnansweredRes3280Count(0));
 
     } catch (e) {
       setError(e?.message || 'Error cargando panel del doctor');
@@ -251,6 +262,37 @@ const DoctorDashboardPage = () => {
         </div>
 
         {/* Accesos Rápidos a Módulos Médicos Autorizados */}
+        <div className="rounded-2xl bg-gradient-to-r from-[#1F3A5F] to-[#0F7C8C] p-4 sm:p-5 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Phone className="h-5 w-5 text-cyan-200" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-black text-sm sm:text-base">
+                  Central de Llamadas Manuales (SIM 29–32) · Res. 3280
+                </h3>
+                {unansweredRes3280Count > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white">
+                    {unansweredRes3280Count} sin respuesta asignado(s)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-sky-100/90 mt-0.5">
+                Llama manualmente de forma libre desde los puertos SIM 29, 30, 31 y 32 y gestiona los pacientes remitidos del Panel de Hospitales que no contestaron llamadas de la Resolución 3280.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/doctor/callers"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs shrink-0 transition-colors"
+          >
+            <Phone className="h-4 w-4" />
+            Abrir Callers SIM 29–32
+            <ChevronRight className="h-4 w-4" />
+          </Link>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Link
             to="/doctor/patients"

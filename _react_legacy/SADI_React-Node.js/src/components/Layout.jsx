@@ -21,7 +21,9 @@ import {
   Receipt,
   Bot,
   Sun,
-  Moon
+  Moon,
+  MapPin,
+  PhoneCall
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -115,19 +117,21 @@ const Layout = ({ children }) => {
 
   const allNavigation = [
     { name: isStaffRole ? 'Dashboard Clínico' : 'Dashboard Hospital', path: isStaffRole ? '/doctor/dashboard' : '/dashboard', icon: LayoutDashboard },
+    { name: 'Llamadas SIM 29–32', path: '/doctor/callers', icon: PhoneCall, staffOnly: true },
     { name: 'Demanda Res. 3280', path: '/demanda-resolucion', icon: Shield },
     { name: 'Cronograma Res. 3280', path: '/cronograma', icon: Calendar },
     { name: 'Histograma', path: '/histograma', icon: CalendarRange },
     { name: 'Pacientes', path: isStaffRole ? '/doctor/patients' : '/patients', icon: Users },
     { name: 'Personal', path: '/staff', icon: UserCheck, hospitalOnly: true },
     { name: 'Campañas', path: '/campaigns', icon: Send },
+    { name: 'Mapa de Campañas', path: '/mapa-campanas', icon: MapPin },
     { name: 'Facturación y RIPS', path: '/billing', icon: Receipt },
     { name: 'Reportes Hospital', path: '/reports', icon: BarChart3 }
   ];
 
   const navigation = isStaffRole 
     ? allNavigation.filter(item => !item.hospitalOnly) 
-    : allNavigation;
+    : allNavigation.filter(item => !item.staffOnly);
 
   function MessageSquareIcon(props) {
     return (

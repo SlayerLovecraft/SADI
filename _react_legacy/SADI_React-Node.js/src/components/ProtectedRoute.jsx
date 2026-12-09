@@ -38,7 +38,8 @@ const ProtectedRoute = ({ children, roles }) => {
 
   // ✅ Verificar roles si están especificados
   if (roles && roles.length > 0) {
-    const userRole = user.role;
+    const rawRole = String(user.role || '').trim().toLowerCase();
+    const userRole = rawRole === 'admin' || rawRole === 'hospital' ? 'hospital_admin' : rawRole;
     const isDoctorOnlyRoute = roles.length === 1 && roles[0] === 'doctor';
 
     if (isDoctorOnlyRoute) {

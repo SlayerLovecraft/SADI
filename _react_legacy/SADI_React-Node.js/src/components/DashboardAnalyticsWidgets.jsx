@@ -6,6 +6,7 @@
 // ==============================================================================
 
 import React from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   CalendarRange,
@@ -234,17 +235,14 @@ function AnalyticsMiniCard({
   icon: Icon,
   accentClass,
   topBorderClass = 'border-t-blue-600',
+  to,
   onNavigate,
   testId,
   children,
 }) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onNavigate}
-      className={`group text-left w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] ${topBorderClass} rounded-2xl overflow-hidden shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-xl hover:border-blue-500 dark:hover:border-blue-400 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-blue-500/70`}
-    >
+  const cardClasses = `group text-left w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] ${topBorderClass} rounded-2xl overflow-hidden shadow-[0_3px_12px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-xl hover:border-blue-500 dark:hover:border-blue-400 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-blue-500/70 cursor-pointer`;
+  const inner = (
+    <>
       {/* Cabecera diferenciada del módulo */}
       <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200 dark:border-slate-700/90">
         <div className="flex items-start gap-2.5 min-w-0">
@@ -281,14 +279,40 @@ function AnalyticsMiniCard({
           {children}
         </div>
       </div>
-    </button>
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link to={to} data-testid={testId} className={cardClasses}>
+        {inner}
+      </Link>
+    );
+  }
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      data-testid={testId}
+      onClick={onNavigate}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onNavigate?.();
+        }
+      }}
+      className={cardClasses}
+    >
+      {inner}
+    </div>
   );
 }
 
 /**
  * 1. Mini-Gráfica: Histograma Semanal Multicanal -> /histograma
  */
-export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavigate }) {
+export function MiniHistogramCard({ histogramModel, histogramWeeks = [], to = '/histograma', onNavigate }) {
   const recentWeeks = histogramWeeks.slice(0, 10);
   const channels = histogramModel?.channels || [];
   const totalInt = Number(histogramModel?.totalInterventions || 0);
@@ -304,6 +328,7 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
       icon={CalendarRange}
       accentClass="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800"
       topBorderClass="border-t-blue-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
@@ -367,7 +392,7 @@ export function MiniHistogramCard({ histogramModel, histogramWeeks = [], onNavig
 /**
  * 2. Mini-Gráfica: Cursos de Vida (Res. 3280) -> /reports
  */
-export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
+export function MiniCursosVidaCard({ porCursoVida = [], to = '/reports', onNavigate }) {
   const sorted = [...(porCursoVida || [])];
   const totalCenso = sorted.reduce((acc, c) => acc + Number(c.totalCenso || 0), 0);
   const totalInterv = sorted.reduce(
@@ -396,6 +421,7 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
       icon={PieChart}
       accentClass="bg-indigo-50 text-indigo-700 border-indigo-300 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800"
       topBorderClass="border-t-indigo-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="flex items-center gap-4">
@@ -441,7 +467,7 @@ export function MiniCursosVidaCard({ porCursoVida = [], onNavigate }) {
 /**
  * 3. Mini-Gráfica: Grupos de Riesgo Priorizados -> /demanda-resolucion
  */
-export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
+export function MiniRiskGroupsCard({ porGrupoRiesgo = [], to = '/demanda-resolucion', onNavigate }) {
   const RISK_COLORS = ['#DC2626', '#EA580C', '#D97706', '#0D9488', '#2563EB', '#7C3AED'];
   const ranked = [...(porGrupoRiesgo || [])]
     .map((r) => ({
@@ -464,6 +490,7 @@ export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
       icon={ShieldAlert}
       accentClass="bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800"
       topBorderClass="border-t-rose-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
@@ -499,7 +526,7 @@ export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
 /**
  * 4. Mini-Gráfica: Cronograma Anual y Tandas Res. 3280 -> /cronograma
  */
-export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate }) {
+export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, to = '/cronograma', onNavigate }) {
   const curMonthIdx = new Date().getMonth(); // 0..11
   const monthlyTotals = Array(12).fill(0);
   const cursosMatrix = cronogramaSummary?.cursos_matrix || {};
@@ -532,6 +559,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
       icon={Calendar}
       accentClass="bg-teal-50 text-teal-700 border-teal-300 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800"
       topBorderClass="border-t-teal-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="space-y-2">
@@ -590,7 +618,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
 /**
  * 5. Mini-Gráfica: Mapa Geográfico de Campañas -> /mapa-campanas
  */
-export function MiniGeoMapCard({ geoClusters = [], onNavigate }) {
+export function MiniGeoMapCard({ geoClusters = [], to = '/mapa-campanas', onNavigate }) {
   const clusters = Array.isArray(geoClusters) ? geoClusters : [];
   const totalGeo = clusters.reduce((acc, c) => acc + Number(c.patient_count || 0), 0);
   const urbanaCount = clusters
@@ -631,6 +659,7 @@ export function MiniGeoMapCard({ geoClusters = [], onNavigate }) {
       icon={MapPin}
       accentClass="bg-cyan-50 text-cyan-700 border-cyan-300 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800"
       topBorderClass="border-t-cyan-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="flex items-center gap-3.5">
@@ -689,7 +718,7 @@ export function MiniGeoMapCard({ geoClusters = [], onNavigate }) {
 /**
  * 6. Mini-Gráfica: Facturación, Entregabilidad y Ahorro Anti-Buzón -> /billing
  */
-export function MiniBillingCard({ billingData, onNavigate }) {
+export function MiniBillingCard({ billingData, to = '/billing', onNavigate }) {
   const tot = billingData?.totales || {};
   const totalFacturado = Number(tot.totalFacturado || 0);
   const ahorroBuzon = Number(tot.ahorroAntiBuzonCop || 0);
@@ -712,6 +741,7 @@ export function MiniBillingCard({ billingData, onNavigate }) {
       icon={Receipt}
       accentClass="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
       topBorderClass="border-t-emerald-600"
+      to={to}
       onNavigate={onNavigate}
     >
       <div className="space-y-2.5">

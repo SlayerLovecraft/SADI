@@ -20,9 +20,11 @@ import {
   getStoredHospitalUuid,
   getColombiaTodayIso,
   readLocalCampaigns,
+  isSipTrunkTransportFailure,
 } from '@/lib/sadiCore';
 import { vapiIntegrationService, OPENVOX_INDIVIDUAL_PORT_CONFIG } from './vapiIntegrationService';
 import { ivrScheduleService } from './ivrScheduleService';
+import { manualCallerService } from './manualCallerService';
 import { DAILY_CALL_CAPACITY } from './callCapacityService';
 import { callTraceLoggerService } from './callTraceLoggerService';
 
@@ -284,7 +286,7 @@ export const liveCallLifecycleService = {
       }
     } catch (e) {
       rpcErrorMsg = e?.message || String(e);
-      console.warn('Error registrando outcome de llamada en Supabase:', rpcErrorMsg);
+      console.warn('Error registrando outcome de llamada en BD SADI:', rpcErrorMsg);
     }
 
     // Actualización optimista si la llamada fue exitosa aunque haya fallado el RPC
@@ -315,6 +317,7 @@ export const liveCallLifecycleService = {
     openLogWindow = true,
     uiOrigin = '',
     buttonLabel = '',
+    suppressFailoverSideEffects = false,
     onStateChange = null,
     onSuccess = null,
     onFailure = null,
@@ -342,10 +345,10 @@ export const liveCallLifecycleService = {
     const cleanPhone = String(phoneNumber || '').trim();
     const effectiveAntiVmCfg = antiVoicemailConfig || ivrScheduleService.getConfig();
     const resolvedHospitalId = patientData.hospitalId || patientData.hospital_id || getStoredHospitalUuid();
-    const resolvedGsmPort = patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port;
+    const resolvedGsmPort = Number(patientData.gsmPort || OPENVOX_INDIVIDUAL_PORT_CONFIG.port);
     const resolvedCallerNumber = patientData.callerNumber || OPENVOX_INDIVIDUAL_PORT_CONFIG.callerNumber;
     const resolvedPhoneNumberId = patientData.phoneNumberId || OPENVOX_INDIVIDUAL_PORT_CONFIG.vapiPhoneNumberId;
-    const resolvedRouteMode = patientData.routeMode || 'vapi_issabel_port13';
+    const resolvedRouteMode = patientData.routeMode || `vapi_issabel_port${resolvedGsmPort}`;
 
     // Iniciar traza (en individuales abre ventana independiente; en Res. 3280 masivo solo copia al portapapeles)
     const traceId = callTraceLoggerService.startTrace({
@@ -423,7 +426,7 @@ export const liveCallLifecycleService = {
     callTraceLoggerService.logEvent(traceId, {
       level: 'STEP',
       stage: '3_EDGE_REQUEST',
-      message: `Enviando POST a Supabase Edge Function (vapi-outbound-call) hacia ${previewE164} por Puerto ${resolvedGsmPort}.`,
+      message: `Enviando POST al Núcleo SADI (vapi-outbound-call) hacia ${previewE164} por Puerto ${resolvedGsmPort}.`,
       data: {
         routeMode: resolvedRouteMode,
         phoneNumberId: resolvedPhoneNumberId,
@@ -464,12 +467,46 @@ export const liveCallLifecycleService = {
       phoneCallTransport: edgeDiag.phoneCallTransport || triggerRes?.data?.phoneCallTransport || null,
     });
 
+    // Bloqueo anti-rellamada desde el Núcleo SADI: paciente ya tiene cita pendiente o atendió exitosamente
+    if (triggerRes?.blockedByRecallGuard) {
+      const guardMsg =
+        triggerRes?.message ||
+        'Paciente ya cuenta con cita programada o llamada Res. 3280 completada. No se volverá a llamar.';
+      callTraceLoggerService.logEvent(traceId, {
+        level: 'OK',
+        stage: '3_EDGE_REQUEST',
+        message: `Control anti-rellamada activo: ${guardMsg}`,
+        data: { reason: triggerRes?.reason, eligibility: triggerRes?.eligibility || null },
+      });
+      await callTraceLoggerService.finishTrace(traceId, {
+        outcome: 'success',
+        summaryMessage: guardMsg,
+        extraPatch: {
+          endedReason: triggerRes?.reason || 'recall_guard_blocked',
+          endedMessage: guardMsg,
+          dbRecordStatus: 'Omitido por control anti-rellamada (sin llamada saliente)',
+        },
+      });
+      emitState('idle');
+      return {
+        ok: false,
+        skipped: true,
+        blockedByRecallGuard: true,
+        outcome: 'blocked_recall',
+        traceId,
+        reason: triggerRes?.reason || 'ya_contactado_exitosamente',
+        message: guardMsg,
+        eligibility: triggerRes?.eligibility || null,
+        quota: this.getQuotaSnapshot(),
+      };
+    }
+
     if (!triggerRes?.ok || !vapiCallId) {
       const errMsg =
         triggerRes?.data?.message ||
         triggerRes?.data?.error ||
         (triggerRes?.status === 401
-          ? 'Llave VAPI_PRIVATE_KEY no autorizada (401) en Supabase.'
+          ? 'Llave VAPI_PRIVATE_KEY no autorizada (401) en Núcleo SADI.'
           : 'No se pudo conectar la llamada por Puerto 13.');
 
       callTraceLoggerService.logEvent(traceId, {
@@ -710,7 +747,7 @@ export const liveCallLifecycleService = {
           endedMessage: finalStatusRes.endedMessage || finalDiag.endedMessage || null,
           durationSeconds: finalStatusRes.durationSeconds || 1,
           transcriptPreview,
-          dbRecordStatus: dbOutcome?.ok === false ? 'Optimista local (RPC falló)' : 'OK en Supabase (-1 al cupo diario)',
+          dbRecordStatus: dbOutcome?.ok === false ? 'Optimista local (RPC falló)' : 'OK en BD SADI (-1 al cupo diario)',
           quotaSnapshot: this.getQuotaSnapshot(),
         },
       });
@@ -730,23 +767,118 @@ export const liveCallLifecycleService = {
       return okRes;
     }
 
-    // 3B. No contestó / buzón / ocupado / error -> 3 segundos "Fallo al Contactar" (NO resta de 500 exitosas)
-    emitState('failed', { callId: vapiCallId, error: finalStatusRes.endedReason || 'no-answer' });
-    const [dbFailOutcome] = await Promise.all([
-      this.recordOutcomeInDb({
-        hospitalId: callPayload.hospitalId,
-        patientId: callPayload.patientId,
-        doctorId: callPayload.doctorId || null,
-        vapiCallId,
-        phone: cleanPhone,
-        motivo: callPayload.motivoLlamada || callPayload.programa3280 || 'Demanda Inducida Res. 3280',
-        durationSeconds: 0,
+    // 3B. No contestó / buzón / ocupado / error -> evaluar si fue fallo de troncal SIP OpenVox antes de timbrar
+    const rawEndedReason = finalStatusRes.endedReason || 'customer-did-not-answer';
+    const isTrunkFailure = isSipTrunkTransportFailure(rawEndedReason);
+
+    // Si es un intento intermedio dentro de un bucle de failover controlado por IvrSchedulePage,
+    // no registrar como 'no_contesta' ni escalar al paciente mientras aún hay puertos OpenVox por intentar.
+    if (isTrunkFailure && suppressFailoverSideEffects) {
+      if (vapiCallId) {
+        await Promise.resolve(
+          supabase
+            .from('vapi_agent_sessions')
+            .update({
+              estado_llamada: 'fallida',
+              motivo_corte: rawEndedReason,
+              facturable_ips: false,
+              costo_sadi_cop: 0,
+              resumen_ia: 'Fallo de transporte SIP OpenVox/Issabel antes de timbrar (reintento en troncal de respaldo).',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('vapi_call_id', vapiCallId)
+        ).catch(() => null);
+      }
+      await callTraceLoggerService.finishTrace(traceId, {
         outcome: 'failed',
-        endedReason: finalStatusRes.endedReason || 'customer-did-not-answer',
-        transcript: finalStatusRes.transcript || null,
-        summary: finalStatusRes.summary || null,
-        slotTanda: callPayload.slotTanda || null,
-      }),
+        summaryMessage: `Troncal SIP sin conexión (${rawEndedReason}); pasando inmediatamente a troncal de respaldo.`,
+        extraPatch: {
+          vapiStatus: finalStatusRes.vapiStatus || 'ended',
+          endedReason: rawEndedReason,
+          endedMessage: finalStatusRes.endedMessage || finalDiag.endedMessage || null,
+          durationSeconds: 0,
+          dbRecordStatus: 'Marcada como fallo_troncal (no cuenta como no_contesta)',
+        },
+      });
+      emitState('idle');
+      return {
+        ok: false,
+        outcome: 'failed',
+        isTrunkFailure: true,
+        traceId,
+        callId: vapiCallId,
+        endedReason: rawEndedReason,
+        reason: rawEndedReason,
+        message: 'Troncal SIP no logró conectar; ejecutando failover automático.',
+        quota: this.getQuotaSnapshot(),
+      };
+    }
+
+    // Si corresponde EXCLUSIVAMENTE a una llamada de la Resolución 3280 que SÍ timbró pero no fue atendida
+    // (NO campaña y NO fallo puro de troncal SIP), escalar automáticamente a Enfermería/Doctores
+    const isCampaignOrigin = Boolean(
+      callPayload.campaignId ||
+      callPayload.campaignContext?.campaignId ||
+      callPayload.campaignContext?.nombre ||
+      /^campa[nñ]a\s*:/i.test(String(callPayload.motivoLlamada || ''))
+    );
+    const escalationPromise =
+      !isCampaignOrigin && !isTrunkFailure && callPayload.patientId
+        ? manualCallerService
+            .escalateUnansweredResolutionCall({
+              hospitalId: callPayload.hospitalId,
+              patient: {
+                patient_id: callPayload.patientId,
+                name: callPayload.nombre || callPayload.name || 'Paciente',
+                document: callPayload.document || callPayload.documento || '',
+                phone: cleanPhone,
+                curso_vida: callPayload.curso_vida || callPayload.cursoVida || null,
+                doctor_id: callPayload.doctorId || null,
+              },
+              vapiCallId,
+              motivoLlamada: callPayload.motivoLlamada || callPayload.programa3280 || 'Demanda Inducida Res. 3280',
+              failedReason: rawEndedReason || 'no_contesta',
+              sourceChannel: 'call',
+              sentFromHospitalBy: 'Automático · Llamada Res. 3280 sin respuesta',
+            })
+            .catch(() => null)
+        : Promise.resolve(null);
+
+    emitState('failed', { callId: vapiCallId, error: rawEndedReason || 'no-answer' });
+    const [dbFailOutcome] = await Promise.all([
+      isTrunkFailure
+        ? (vapiCallId
+            ? Promise.resolve(
+                supabase
+                  .from('vapi_agent_sessions')
+                  .update({
+                    estado_llamada: 'fallida',
+                    motivo_corte: rawEndedReason,
+                    facturable_ips: false,
+                    costo_sadi_cop: 0,
+                    resumen_ia: 'Fallo de troncal SIP antes de establecer timbre con el paciente.',
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq('vapi_call_id', vapiCallId)
+              )
+                .then(() => ({ ok: true }))
+                .catch(() => ({ ok: false }))
+            : Promise.resolve({ ok: true }))
+        : this.recordOutcomeInDb({
+            hospitalId: callPayload.hospitalId,
+            patientId: callPayload.patientId,
+            doctorId: callPayload.doctorId || null,
+            vapiCallId,
+            phone: cleanPhone,
+            motivo: callPayload.motivoLlamada || callPayload.programa3280 || 'Demanda Inducida Res. 3280',
+            durationSeconds: 0,
+            outcome: 'failed',
+            endedReason: rawEndedReason,
+            transcript: finalStatusRes.transcript || null,
+            summary: finalStatusRes.summary || null,
+            slotTanda: callPayload.slotTanda || null,
+          }),
+      escalationPromise,
       sleep(TERMINAL_HOLD_MS),
     ]);
 
@@ -754,14 +886,16 @@ export const liveCallLifecycleService = {
       outcome: 'failed',
       extraPatch: {
         vapiStatus: finalStatusRes.vapiStatus || 'ended',
-        endedReason: finalStatusRes.endedReason || 'customer-did-not-answer',
+        endedReason: rawEndedReason,
         endedMessage: finalStatusRes.endedMessage || finalDiag.endedMessage || null,
         durationSeconds: 0,
         transcriptPreview,
         rawErrorPayload: finalDiag && Object.keys(finalDiag).length > 0 ? finalDiag : null,
         dbRecordStatus: dbFailOutcome?.ok === false
           ? `Error registrando fallo en BD${dbFailOutcome?.error ? `: ${dbFailOutcome.error}` : ''}`
-          : 'Registrado como fallo (no resta cupo)',
+          : isTrunkFailure
+            ? 'Fallo de troncal SIP (no cuenta como no_contesta)'
+            : 'Registrado como fallo (no resta cupo)',
         quotaSnapshot: this.getQuotaSnapshot(),
       },
     });
@@ -770,10 +904,14 @@ export const liveCallLifecycleService = {
     const failRes = {
       ok: false,
       outcome: 'failed',
+      isTrunkFailure,
       traceId,
       callId: vapiCallId,
-      reason: finalStatusRes.endedReason || 'customer-did-not-answer',
-      message: 'No se logró contactar al paciente (sin respuesta o buzón de voz).',
+      endedReason: rawEndedReason,
+      reason: rawEndedReason,
+      message: isTrunkFailure
+        ? 'No se logró conectar la troncal telefónica (SIP/OpenVox sin conexión).'
+        : 'No se logró contactar al paciente (sin respuesta o buzón de voz).',
       quota: this.getQuotaSnapshot(),
     };
     if (onFailure) onFailure(failRes);

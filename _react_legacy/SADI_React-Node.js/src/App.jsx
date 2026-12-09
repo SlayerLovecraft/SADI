@@ -27,6 +27,7 @@ const PatientsPage = lazy(() => import('@/pages/PatientsPage'));
 const DoctorsPage = lazy(() => import('@/pages/DoctorsPage'));
 const SegmentationPage = lazy(() => import('@/pages/SegmentationPage'));
 const CampaignsPage = lazy(() => import('@/pages/CampaignsPage'));
+const CampaignMapPage = lazy(() => import('@/pages/CampaignMapPage'));
 const CampaignDetailsPage = lazy(() => import('@/pages/CampaignDetailsPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
 const BillingPage = lazy(() => import('@/pages/BillingPage'));
@@ -37,6 +38,7 @@ const DoctorPatientsPage = lazy(() => import('@/pages/doctor/DoctorPatientsPage'
 const DoctorClinicalRecordsPage = lazy(() => import('@/pages/doctor/DoctorClinicalRecordsPage'));
 const DoctorSchedulePage = lazy(() => import('@/pages/doctor/DoctorSchedulePage'));
 const DoctorReportsPage = lazy(() => import('@/pages/doctor/DoctorReportsPage'));
+const DoctorManualCallerPage = lazy(() => import('@/pages/doctor/DoctorManualCallerPage'));
 
 // Fallback ultraligero mientras se descarga el chunk solicitado
 const PageLoader = () => (
@@ -189,6 +191,15 @@ function App() {
                     </ProtectedRoute>
                   } 
                 />
+
+                <Route
+                  path="/mapa-campanas"
+                  element={
+                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'doctor', 'operator']}>
+                      <CampaignMapPage />
+                    </ProtectedRoute>
+                  }
+                />
                 
                 <Route 
                   path="/campaigns/:id" 
@@ -216,7 +227,7 @@ function App() {
                 <Route 
                   path="/billing" 
                   element={
-                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'doctor']}>
+                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'doctor', 'operator']}>
                       <BillingPage />
                     </ProtectedRoute>
                   } 
@@ -279,6 +290,15 @@ function App() {
                   element={
                     <ProtectedRoute roles={['doctor']}>
                       <DoctorReportsPage />
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/doctor/callers"
+                  element={
+                    <ProtectedRoute roles={['doctor', 'super_admin']}>
+                      <DoctorManualCallerPage />
                     </ProtectedRoute>
                   }
                 />

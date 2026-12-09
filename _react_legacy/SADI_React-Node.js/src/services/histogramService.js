@@ -1,6 +1,6 @@
 // ==============================================================================
 // histogramService.js - SERVICIO DE HISTOGRAMA SEMANAL MULTICANAL SADI
-// Jerarquía exacta (inspirada en Tablero_SADI_Campanas.xlsx · bloques semanales):
+// Jerarquía exacta (inspirada en documents/Tablero_SADI_Campanas.xlsx · bloques semanales):
 //   1. Canal de Interacción (Llamadas | SMS | E-Mail | WhatsApp [gris hasta habilitar])
 //     1.1. Curso de Vida (A-G · Resolución 3280)
 //       1.1.1. Grupos de Riesgo (11 priorizados + Población general sin riesgo)
@@ -18,8 +18,22 @@ import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import {
   CHANNEL_AVAILABILITY,
   getColombiaTodayIso,
+  isSipTrunkTransportFailure,
   normalizeSpanishText,
+  readLocalCampaigns,
 } from '@/lib/sadiCore';
+import {
+  EXCEL_PALETTE,
+  EXCEL_CHANNELS,
+  EXCEL_CHANNEL_BY_LABEL,
+  resolveExcelChannel,
+  mapToExcelCursoVida,
+  countCalendarDaysInclusive,
+  buildAnnualMondayWeeks,
+  expandCampaignsToExcelRows,
+  formatExcelDayMonth,
+  formatExcelDateSlash,
+} from '@/services/sadiExcelTemplateConfig';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
   CURSO_VIDA_CONFIG,
@@ -197,7 +211,7 @@ export function getMondayOfWeekIso(isoDate) {
 
 /**
  * Genera bloques semanales consecutivos iniciando en lunes (S1..Sn),
- * exactamente como la hoja `Cronograma` de `Tablero_SADI_Campanas.xlsx`.
+ * exactamente como la hoja `Cronograma` de `documents/Tablero_SADI_Campanas.xlsx`.
  */
 export function buildWeeklyBlocks(startMondayIso, weekCount = 20, todayIsoOverride = null) {
   const anchorMonday = getMondayOfWeekIso(startMondayIso);
@@ -633,7 +647,7 @@ export function aggregateWeeklyHistogram({
 }
 
 /**
- * Ejecuta de forma segura un query builder de Supabase (thenable sin `.catch` nativo)
+ * Ejecuta de forma segura un query builder de BD SADI (thenable sin `.catch` nativo)
  * o una función que devuelve un query builder, aislando errores/timeouts sin abortar
  * el resto de consultas paralelas.
  */
@@ -700,7 +714,7 @@ export function deduplicateChannelEvents(rawEvents = []) {
 }
 
 /**
- * Consulta todas las interacciones REALES de Supabase (Llamadas, SMS, E-Mail, WhatsApp),
+ * Consulta todas las interacciones REALES de BD SADI (Llamadas, SMS, E-Mail, WhatsApp),
  * enriquecidas con Curso de Vida y Grupos de Riesgo reales desde `public.patients`.
  */
 export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
@@ -729,7 +743,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   const buildVapiQuery = () => {
     let q = supabase
       .from('vapi_agent_sessions')
-      .select('id, vapi_call_id, patient_id, hospital_id, telefono_llamado, estado_llamada, duracion_segundos, deteccion_buzon, motivo_corte, created_at')
+      .select('id, vapi_call_id, patient_id, hospital_id, telefono_llamado, motivo_llamada, contexto_inyectado, estado_llamada, duracion_segundos, deteccion_buzon, motivo_corte, created_at')
       .order('created_at', { ascending: false })
       .limit(2500);
     if (singlePid) q = q.eq('patient_id', singlePid);
@@ -740,7 +754,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   const buildSmsQuery = () => {
     let q = supabase
       .from('openvox_sms_dispatches')
-      .select('id, gateway_message_id, patient_id, hospital_id, to_phone, status, created_at')
+      .select('id, campaign_id, gateway_message_id, patient_id, hospital_id, to_phone, status, created_at')
       .order('created_at', { ascending: false })
       .limit(2500);
     if (singlePid) q = q.eq('patient_id', singlePid);
@@ -751,7 +765,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   const buildCctQuery = () => {
     let q = supabase
       .from('campaign_channel_traceability')
-      .select('id, external_ref_id, patient_id, patient_document, patient_name, hospital_id, contact_destination, channel, delivery_status, response_status, campaign_name, sent_at, created_at')
+      .select('id, campaign_id, external_ref_id, patient_id, patient_document, patient_name, hospital_id, contact_destination, channel, delivery_status, response_status, campaign_name, sent_at, created_at')
       .order('created_at', { ascending: false })
       .limit(2500);
     if (singlePid && singleDoc) {
@@ -779,7 +793,7 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   const buildInteractionsQuery = () => {
     let q = supabase
       .from('interactions')
-      .select('id, patient_id, hospital_id, patient_phone, patient_email, tipo, estado, created_at')
+      .select('id, patient_id, hospital_id, patient_phone, patient_email, tipo, estado, mensaje, created_at')
       .order('created_at', { ascending: false })
       .limit(1500);
     if (singlePid) q = q.eq('patient_id', singlePid);
@@ -787,12 +801,24 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     return q;
   };
 
-  const [vapiRes, smsRes, cctRes, evRes, intRes] = await Promise.all([
+  const buildManualCallsQuery = () => {
+    let q = supabase
+      .from('manual_nurse_calls')
+      .select('id, patient_id, hospital_id, patient_name, patient_document, patient_phone, sim_port, outcome, status, duration_seconds, clinical_notes, started_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(1500);
+    if (singlePid) q = q.eq('patient_id', singlePid);
+    else if (hospitalId) q = q.eq('hospital_id', hospitalId);
+    return q;
+  };
+
+  const [vapiRes, smsRes, cctRes, evRes, intRes, manualRes] = await Promise.all([
     safeSupabaseQuery(buildVapiQuery, 'vapi_agent_sessions', { recoverAuth: true }),
     safeSupabaseQuery(buildSmsQuery, 'openvox_sms_dispatches', { recoverAuth: true }),
     safeSupabaseQuery(buildCctQuery, 'campaign_channel_traceability', { recoverAuth: true }),
     safeSupabaseQuery(buildEvidenceQuery, 'ai_contact_evidence', { recoverAuth: true }),
     safeSupabaseQuery(buildInteractionsQuery, 'interactions', { recoverAuth: true }),
+    safeSupabaseQuery(buildManualCallsQuery, 'manual_nurse_calls', { recoverAuth: true }),
   ]);
 
   const raw = [];
@@ -800,13 +826,26 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
   for (const r of vapiRes.data) {
     const est = String(r.estado_llamada || '').toLowerCase();
     const dur = Number(r.duracion_segundos || 0);
+    // Excluir fallos puros de troncal SIP que nunca llegaron a timbrar al paciente
+    if (dur === 0 && (est === 'fallida' || isSipTrunkTransportFailure(r.motivo_corte))) {
+      continue;
+    }
     const isOk = !r.deteccion_buzon && ['completada', 'completed', 'exitosa'].includes(est) && dur > 0;
     const isPending = ['en_curso', 'calling', 'ringing', 'queued'].includes(est);
+    const ctx = r.contexto_inyectado && typeof r.contexto_inyectado === 'object' ? r.contexto_inyectado : {};
+    const motivo = String(r.motivo_llamada || '').trim();
+    const isCampaign = Boolean(ctx.campaignId || ctx.campaignName || /^campa[nñ]a\s*:/i.test(motivo));
     raw.push({
       id: `vapi:${r.id}`,
       source_table: 'vapi_agent_sessions',
+      sourceKind: isCampaign ? 'campaign' : 'resolution',
+      activityName: isCampaign
+        ? (ctx.campaignName || motivo.replace(/^campa[nñ]a\s*:\s*/i, '').trim() || 'Campaña Llamada IA')
+        : (motivo || 'Atención Integral Resolución 3280'),
+      campaign_id: ctx.campaignId || null,
       external_ref_id: r.vapi_call_id || null,
       channel: 'call',
+      excelChannelLabel: 'Llamada agente IA (VAPI)',
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.telefono_llamado || '',
@@ -820,11 +859,16 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     const st = String(r.status || '').toLowerCase();
     const isOk = ['sent', 'delivered', 'enviado', 'entregado'].includes(st);
     const isFail = ['failed', 'fallido', 'error', 'aborted_purged'].includes(st);
+    const isCampaign = Boolean(r.campaign_id);
     raw.push({
       id: `sms:${r.id}`,
       source_table: 'openvox_sms_dispatches',
+      sourceKind: isCampaign ? 'campaign' : 'resolution',
+      activityName: isCampaign ? 'Campaña SMS OpenVox' : 'Recordatorio SMS Res. 3280',
+      campaign_id: r.campaign_id || null,
       external_ref_id: r.gateway_message_id || null,
       channel: 'sms',
+      excelChannelLabel: 'SMS',
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.to_phone || '',
@@ -843,8 +887,12 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     raw.push({
       id: `cct:${r.id}`,
       source_table: 'campaign_channel_traceability',
+      sourceKind: 'campaign',
+      activityName: String(r.campaign_name || 'Campaña SADI').trim(),
+      campaign_id: r.campaign_id || null,
       external_ref_id: r.external_ref_id || null,
       channel: ch,
+      excelChannelLabel: resolveExcelChannel(ch).label,
       patient_id: r.patient_id || null,
       patient_document: r.patient_document || null,
       contact_destination: r.contact_destination || '',
@@ -860,8 +908,12 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     raw.push({
       id: `ev:${r.id}`,
       source_table: 'ai_contact_evidence',
+      sourceKind: 'resolution',
+      activityName: 'Contacto Demanda Inducida Res. 3280',
+      campaign_id: null,
       external_ref_id: null,
       channel: ch,
+      excelChannelLabel: resolveExcelChannel(ch).label,
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.telefono_destino || '',
@@ -875,18 +927,46 @@ export async function fetchRealHistogramEvents({ hospitalId = null } = {}) {
     const ch = normalizeChannel(r.tipo);
     if (!ch) continue;
     const est = String(r.estado || '').toLowerCase();
+    const msg = String(r.mensaje || '');
+    const isCampaign = /campa[nñ]a/i.test(msg);
     const isFail = est.includes('fall') || est.includes('error') || est.includes('cancel');
     const isOk = !isFail && (est.includes('complet') || est.includes('envi') || est.includes('confirm') || est.includes('resuel'));
     raw.push({
       id: `int:${r.id}`,
       source_table: 'interactions',
+      sourceKind: isCampaign ? 'campaign' : 'resolution',
+      activityName: isCampaign ? 'Campaña Multicanal' : `Gestión ${resolveExcelChannel(ch).shortLabel} Res. 3280`,
+      campaign_id: null,
       external_ref_id: null,
       channel: ch,
+      excelChannelLabel: resolveExcelChannel(ch).label,
       patient_id: r.patient_id || null,
       patient_document: null,
       contact_destination: r.patient_email || r.patient_phone || '',
       outcomeKind: isFail ? 'failed' : isOk ? 'effective' : 'pending',
       created_at: r.created_at,
+    });
+  }
+
+  for (const r of manualRes.data) {
+    const st = String(r.outcome || r.status || '').toLowerCase();
+    const isOk = ['contactado', 'cita_agendada', 'completed', 'resuelto'].includes(st);
+    const isFail = ['no_contesta', 'failed', 'error', 'numero_equivocado'].includes(st);
+    raw.push({
+      id: `manual:${r.id}`,
+      source_table: 'manual_nurse_calls',
+      sourceKind: 'resolution',
+      activityName: `Llamada Enfermería (SIM P.${r.sim_port || 29}) · Res. 3280`,
+      campaign_id: null,
+      external_ref_id: null,
+      channel: 'call',
+      excelChannelLabel: 'Llamada con agente',
+      patient_id: r.patient_id || null,
+      patient_document: r.patient_document || null,
+      contact_destination: r.patient_phone || '',
+      duracion_segundos: Number(r.duration_seconds || 0),
+      outcomeKind: isOk ? 'effective' : isFail ? 'failed' : 'pending',
+      created_at: r.started_at || r.created_at,
     });
   }
 

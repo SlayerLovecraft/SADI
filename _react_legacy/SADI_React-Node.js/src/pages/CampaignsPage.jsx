@@ -52,6 +52,7 @@ import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components
 import CampaignSchedulingCalendar from '@/components/CampaignSchedulingCalendar';
 import CampaignMessageComposer from '@/components/CampaignMessageComposer';
 import CampaignTraceabilityPanels from '@/components/CampaignTraceabilityPanels';
+import { exportCampaignsTemplateExcel } from '@/services/campaignExcelExportService';
 import { getCursoVidaIcon, getGrupoRiesgoIcon } from '@/components/CursosVidaIcons';
 import {
   validateCampaignCallCapacity,
@@ -227,12 +228,12 @@ const CampaignsPage = () => {
     }
   };
 
-  // Carga unificada de campañas (Supabase + localStorage sadi_campaigns_v2)
+  // Carga unificada de campañas (BD SADI + localStorage sadi_campaigns_v2)
   const loadCampaigns = async (hId) => {
     try {
       let combined = [];
 
-      // 1. Supabase campañas
+      // 1. Campañas en BD SADI
       const result = await campaignService.getAll(hId);
       if (result.success && Array.isArray(result.data)) {
         combined = [...result.data];
@@ -951,6 +952,33 @@ const CampaignsPage = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await exportCampaignsTemplateExcel({
+                    campaigns: visibleCampaigns,
+                    filePrefix: 'SADI_Campanas_Tablero',
+                    splitMultiChannel: true,
+                  });
+                  toast({
+                    title: '📊 Excel de Campañas Descargado',
+                    description: `Se generó "${res.fileName}" con el formato y las 36 columnas (A–AJ) exactas de la hoja "Campañas".`,
+                  });
+                } catch (err) {
+                  toast({
+                    title: 'Error generando Excel',
+                    description: err?.message || 'No se pudo generar el archivo de campañas.',
+                    variant: 'destructive',
+                  });
+                }
+              }}
+              data-testid="btn-export-campaigns-template-excel"
+              className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-xs gap-1.5"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Descargar Excel Campañas
+            </Button>
             <DailyQuotaBadge
               quota={dailyQuota}
               testId="campaigns-daily-quota-badge"

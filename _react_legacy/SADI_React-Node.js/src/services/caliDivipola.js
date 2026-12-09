@@ -13,7 +13,7 @@ export const CALI_DANE_METADATA = {
   municipio: 'Santiago de Cali',
 };
 
-// Sedes reales de la Red de Salud del Centro ESE (según hoja BD_info de BD Usuarios.xlsx)
+// Sedes reales de la Red de Salud del Centro ESE (según hoja BD_info de documents/BD Usuarios.xlsx)
 export const CALI_IPS_SEDES = [
   'Sede Principal - Santiago de Cali (Red Salud Centro)',
   'IPS 01 - Diego Lalinde (Comuna 8)',

@@ -1,6 +1,6 @@
 // ==============================================================================
 // callCapacityService.js - MOTOR DE CAPACIDAD GSM (500 LLAMADAS/DÍA), PRIORIDADES
-// P1-P5 (TABLERO_SADI_CAMPANAS.XLSX), FESTIVOS COLOMBIA Y GUIONES RES. 3280
+// P1-P5 (documents/Tablero_SADI_Campanas.xlsx), FESTIVOS COLOMBIA Y GUIONES RES. 3280
 // - Capacidad operativa diaria: 500 llamadas IA/día (08:00 AM - 06:00 PM · 50/h)
 // - Días operativos: Lunes a Sábado excluyendo Domingos y Festivos de Colombia
 // - Prioridad de cola de voz: P1 (Materno) -> P2 (Cáncer) -> P3 (Inasist./Pediát. Riesgo)
@@ -31,7 +31,7 @@ export const OPERATING_TOTAL_HOURS = 10;
 export const CALLS_PER_HOUR = 50;
 export const DAILY_CALL_CAPACITY = 500; // 50 llamadas/hora × 10 horas = 500 llamadas IA/día
 
-// Festivos oficiales de Colombia 2025-2027 (alineados con Tablero_SADI_Campanas.xlsx hoja Festivos)
+// Festivos oficiales de Colombia 2025-2027 (alineados con documents/Tablero_SADI_Campanas.xlsx hoja Festivos)
 export const COLOMBIA_HOLIDAYS = new Set([
   // 2025
   '2025-01-01', '2025-01-06', '2025-03-24', '2025-04-17', '2025-04-18',

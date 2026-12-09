@@ -27,6 +27,7 @@ credentials*
 # Excel and credential generation scripts
 generate_credentials_excel.*
 Credenciales_Acceso_SADI_3280.xlsx
+documents/Credenciales_Acceso_SADI_3280.xlsx
 
 # Logs and databases
 *.log

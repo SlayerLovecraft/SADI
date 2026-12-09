@@ -115,16 +115,24 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
 
   const byChannel = useMemo(() => summarizeTraceabilityByChannel(records), [records]);
 
-  const handleExport = (channelKey) => {
-    const res = exportChannelTraceabilityExcel({
-      records,
-      channel: channelKey,
-      campaignsList: campaigns,
-    });
-    toast({
-      title: '📊 Excel de Trazabilidad Descargado',
-      description: `Archivo "${res.filename}" generado con ${res.count} registro(s).`,
-    });
+  const handleExport = async (channelKey) => {
+    try {
+      const res = await exportChannelTraceabilityExcel({
+        records,
+        channel: channelKey,
+        campaignsList: campaigns,
+      });
+      toast({
+        title: '📊 Excel de Campañas Descargado (Formato Tablero A–AJ)',
+        description: `Archivo "${res.filename}" generado con la hoja "Campañas" (36 columnas) y trazabilidad (${res.count} registro(s)).`,
+      });
+    } catch (e) {
+      toast({
+        title: 'Error generando Excel',
+        description: e?.message || 'No se pudo exportar el archivo .xlsx.',
+        variant: 'destructive',
+      });
+    }
   };
 
   return (
@@ -179,17 +187,21 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
             type="button"
             size="sm"
             data-testid="btn-excel-trace-all"
-            disabled={records.length === 0}
-            title={records.length === 0 ? 'No hay envíos registrados para exportar' : 'Descargar Excel consolidado'}
+            disabled={records.length === 0 && (!campaigns || campaigns.length === 0)}
+            title={
+              records.length === 0 && (!campaigns || campaigns.length === 0)
+                ? 'No hay campañas ni envíos registrados para exportar'
+                : 'Descargar Excel en formato exacto hoja Campañas (A..AJ)'
+            }
             onClick={() => handleExport('all')}
             className={`text-xs font-bold rounded-xl gap-1.5 ${
-              records.length === 0
+              records.length === 0 && (!campaigns || campaigns.length === 0)
                 ? 'bg-slate-200 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed'
-                : 'bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white'
+                : 'bg-[#1F3A5F] hover:bg-[#162C49] text-white'
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            Excel Consolidado
+            Excel Campañas (A–AJ)
           </Button>
         </div>
       </div>
