@@ -497,7 +497,7 @@ export function MiniRiskGroupsCard({ porGrupoRiesgo = [], onNavigate }) {
 }
 
 /**
- * 4. Mini-Gráfica: Cronograma Anual y Tandas Res. 3280 -> /ivr-schedule
+ * 4. Mini-Gráfica: Cronograma Anual y Tandas Res. 3280 -> /cronograma
  */
 export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate }) {
   const curMonthIdx = new Date().getMonth(); // 0..11
@@ -526,7 +526,7 @@ export function MiniCronogramaCard({ cronogramaSummary, quotaStatus, onNavigate 
     <AnalyticsMiniCard
       testId="dashboard-mini-cronograma"
       moduleTag="Cronograma Res. 3280"
-      title="Programación Anual y Tandas IVR"
+      title="Programación Anual y Tandas de Voz"
       headline={`${formatCompactNumber(totalEligible)} elegibles`}
       subheadline={`Cupo hoy: ${remaining}/${dailyCap} disp.`}
       icon={Calendar}

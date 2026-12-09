@@ -4,6 +4,9 @@ import {
   OPENVOX_PORT_13,
   CHANNEL_AVAILABILITY,
   EMPTY_CHANNEL_COUNTS,
+  STORAGE_KEYS,
+  SADI_CLEAN_RESET_EPOCH,
+  applyCleanSlateStorageResetIfNeeded,
   isValidUuid,
   sanitizeUuid,
   getColombiaTodayIso,
@@ -53,5 +56,48 @@ describe('sadiCore SSOT module (4D Duplication & Disguise elimination)', () => {
         },
       }),
     ).toBe(100);
+  });
+
+  it('clears operational browser caches once per reset epoch while preserving auth session', () => {
+    const store = new Map([
+      [STORAGE_KEYS.USER, '{"id":"u1"}'],
+      ['authToken', 'tok-123'],
+      ['sadi_core_session_v1', '{"access_token":"jwt"}'],
+      [STORAGE_KEYS.THEME, 'light'],
+      [STORAGE_KEYS.CAMPAIGNS, '[{"id":"c1"}]'],
+      ['sadi_ivr_daily_schedule', '{"items":[1]}'],
+      ['sadi_individual_calls_log', '[{"id":"call1"}]'],
+      ['sadi_roadmap_res3280_v2_hosp_2026_12', '[1]'],
+    ]);
+    const mockStorage = {
+      get length() { return store.size; },
+      key: (i) => Array.from(store.keys())[i] ?? null,
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+      removeItem: (k) => { store.delete(k); },
+    };
+    const origWindow = globalThis.window;
+    const origStorage = globalThis.localStorage;
+    globalThis.window = globalThis.window || {};
+    globalThis.localStorage = mockStorage;
+    try {
+      expect(applyCleanSlateStorageResetIfNeeded()).toBe(true);
+      expect(store.get(STORAGE_KEYS.CLEAN_RESET_EPOCH)).toBe(SADI_CLEAN_RESET_EPOCH);
+      expect(store.has(STORAGE_KEYS.CAMPAIGNS)).toBe(false);
+      expect(store.has('sadi_ivr_daily_schedule')).toBe(false);
+      expect(store.has('sadi_individual_calls_log')).toBe(false);
+      expect(store.has('sadi_roadmap_res3280_v2_hosp_2026_12')).toBe(false);
+      expect(store.get(STORAGE_KEYS.USER)).toBe('{"id":"u1"}');
+      expect(store.get('authToken')).toBe('tok-123');
+      expect(store.get('sadi_core_session_v1')).toBe('{"access_token":"jwt"}');
+      expect(store.get(STORAGE_KEYS.THEME)).toBe('light');
+      // Second call in same epoch is a no-op
+      store.set(STORAGE_KEYS.CAMPAIGNS, '[{"id":"new-camp"}]');
+      expect(applyCleanSlateStorageResetIfNeeded()).toBe(false);
+      expect(store.get(STORAGE_KEYS.CAMPAIGNS)).toBe('[{"id":"new-camp"}]');
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.localStorage = origStorage;
+    }
   });
 });

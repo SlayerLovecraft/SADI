@@ -269,7 +269,7 @@ const DoctorDashboardPage = () => {
           </Link>
 
           <Link
-            to="/ivr-schedule"
+            to="/cronograma"
             className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-amber-300 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
@@ -278,7 +278,7 @@ const DoctorDashboardPage = () => {
               </div>
               <div>
                 <h3 className="font-bold text-gray-900 text-sm">Cronograma 3280</h3>
-                <p className="text-xs text-gray-500">Roadmap IVR y llamadas</p>
+                <p className="text-xs text-gray-500">Roadmap de llamadas y agenda</p>
               </div>
             </div>
             <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-amber-600 transition-colors" />

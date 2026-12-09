@@ -1,5 +1,5 @@
 // ==============================================================================
-// IVR SCHEDULE SERVICE - MOTOR AUTOMÁTICO DE TANDAS SADI 3280 (P1 -> P5)
+// VOICE SCHEDULE SERVICE - MOTOR AUTOMÁTICO DE TANDAS DE VOZ SADI 3280 (P1 -> P5)
 // Programación de llamadas salientes automáticas por tandas de 25 pacientes cada 30 minutos
 // Horario operativo oficial: 08:00 AM a 06:00 PM (20 Intervalos de 30 min = 500 llamadas/día)
 // Reglas:
@@ -720,7 +720,7 @@ export async function hydrateScheduleRecallGuards(schedule, nowDate = new Date()
 
 export const ivrScheduleService = {
   /**
-   * Obtiene la configuración del motor IVR y estado de activación de la Resolución 3280
+   * Obtiene la configuración del motor de llamadas de voz IA y estado de activación de la Resolución 3280
    */
   getConfig() {
     const defaultCfg = {

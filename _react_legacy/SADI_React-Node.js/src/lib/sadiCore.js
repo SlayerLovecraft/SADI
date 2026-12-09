@@ -19,7 +19,63 @@ export const STORAGE_KEYS = Object.freeze({
   IVR_CONFIG: 'sadi_ivr_config',
   THEME: 'sadi_theme',
   DISPATCH_LEDGER: 'sadi_campaign_auto_dispatch_ledger_v2',
+  CLEAN_RESET_EPOCH: 'sadi_clean_reset_epoch',
 });
+
+/**
+ * Época de reinicio limpio de datos de prueba en el navegador.
+ * Limpia una única vez los registros cacheados de campañas, llamadas, SMS,
+ * cronogramas y bitácoras locales para que todos los contadores inicien en 0,
+ * preservando la sesión autenticada del usuario y sus preferencias visuales.
+ */
+export const SADI_CLEAN_RESET_EPOCH = '2026-12-09_reset_zero_v1';
+
+export function applyCleanSlateStorageResetIfNeeded() {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+    return false;
+  }
+  try {
+    if (localStorage.getItem(STORAGE_KEYS.CLEAN_RESET_EPOCH) === SADI_CLEAN_RESET_EPOCH) {
+      return false;
+    }
+
+    const exactKeysToClear = [
+      STORAGE_KEYS.CAMPAIGNS,
+      'sadi_campaigns',
+      STORAGE_KEYS.DISPATCH_LEDGER,
+      'sadi_ivr_daily_schedule',
+      STORAGE_KEYS.IVR_CONFIG,
+      'sadi_individual_calls_log',
+      'sadi_3280_measurements_v2',
+      'sadi_3280_alerts_v2',
+      'sadi_3280_evidence_v2',
+      'sadi_3280_patients_v2',
+    ];
+    for (const k of exactKeysToClear) {
+      localStorage.removeItem(k);
+    }
+
+    const dynamicKeys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith('sadi_roadmap_res3280_') ||
+          key.startsWith('sadi_call_trace'))
+      ) {
+        dynamicKeys.push(key);
+      }
+    }
+    for (const k of dynamicKeys) {
+      localStorage.removeItem(k);
+    }
+
+    localStorage.setItem(STORAGE_KEYS.CLEAN_RESET_EPOCH, SADI_CLEAN_RESET_EPOCH);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const OPENVOX_PORT_13 = Object.freeze({
   port: 13,

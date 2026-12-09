@@ -361,7 +361,7 @@ export const roadmapService = {
         slotLabel: assignedSlot.label,
         estado: estado,
         intentos: estado === 'Confirmada' ? 1 : estado === 'Reagendada' ? 2 : 0,
-        canal: 'Llamada IVR / Agente IA',
+        canal: 'Llamada Agente de Voz IA',
         renovacionAutomatica: true
       };
     });
@@ -773,7 +773,7 @@ export const roadmapService = {
       'Fecha Programada': item.fechaProgramada,
       'Día': item.diaNombre,
       'Hora Programada': item.horaProgramada,
-      'Tanda IVR': item.slotLabel,
+      'Tanda de Llamada': item.slotLabel,
       'Cédula / Documento': item.documento,
       'Nombre del Paciente': item.nombre,
       'Teléfono': item.telefono,

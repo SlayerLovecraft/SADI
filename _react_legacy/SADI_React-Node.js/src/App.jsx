@@ -118,16 +118,16 @@ function App() {
 
                 <Route 
                   path="/cronograma" 
-                  element={<Navigate to="/ivr-schedule" replace />} 
-                />
-
-                <Route 
-                  path="/ivr-schedule" 
                   element={
                     <ProtectedRoute roles={['super_admin', 'operator', 'hospital_admin', 'doctor']}>
                       <IvrSchedulePage />
                     </ProtectedRoute>
                   } 
+                />
+
+                <Route 
+                  path="/ivr-schedule" 
+                  element={<Navigate to="/cronograma" replace />} 
                 />
 
                 <Route 

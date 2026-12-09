@@ -659,7 +659,7 @@ export const census400kService = {
       codigoCups: milestone?.cups || '890201',
       edadTarget: milestone?.edadTarget || 'Edad acorde al curso de vida',
       ultimaConsulta: '2026-03-12 • Medicina General / Promoción y Prevención',
-      proximaCita: '2026-05-20 • Control Programado IVR SADI',
+      proximaCita: '2026-05-20 • Control Programado Agente de Voz SADI',
       notasEvolucion: `Paciente citado a través de la plataforma SADI de Demanda Inducida en el marco de la Resolución 3280 de 2018 para cumplir el hito obligatorio: "${milestone?.hito}". Presenta adherencia activa al programa institucional. Llamada programada e inamovible por canal telefónico (Puerto 13).`
     };
   }

@@ -175,19 +175,17 @@ ${docsSummary}
 === ATENCIONES Y TAMIZAJES PENDIENTES (RESOLUCIÓN 3280) ===
 ${atencionesSummary}
 
-=== PROTOCOLO IVR Y DIRECTRICES DE CONVERSACIÓN TELEFÓNICA (VAPI) ===
+=== PROTOCOLO DE VOZ IA Y DIRECTRICES DE CONVERSACIÓN TELEFÓNICA (VAPI) ===
 1. DETECCIÓN DUAL DE BUZÓN DE VOZ (PRE-ANSWER SIP 183 + VAPI AMD NATIVO):
    - Capa 1 (Gateway OpenVox / Asterisk SIP 183): Corta con SIP CANCEL antes del 200 OK si detecta locución o tono de buzón en Early Media ($0 COP de carrier).
    - Capa 2 (Motor nativo Vapi voicemailDetection): Activo en el payload de llamada con corte silencioso inmediato (voicemailMessage vacío); evita interactuar si responde un contestador automático.
 
-2. SALUDO E IDENTIFICACIÓN INSTITUCIONAL:
+2. SALUDO E IDENTIFICACIÓN INSTITUCIONAL (SOLO VOZ SÍ O NO):
    ${saludoProtocolo}
 
-3. CONFIRMACIÓN Y NAVEGACIÓN POR TECLADO NUMÉRICO (DTMF):
-   Para todas las decisiones y confirmaciones clave, solicita SIEMPRE pulsar teclas del teléfono para garantizar 100% de precisión y evitar malinterpretaciones por ruido:
-   - "Te contactamos para tu cita prioritaria de la Ruta de Promoción y Mantenimiento de la Salud (Resolución 3280 de 2018)."
-   - "Por favor marca 1 en tu teclado telefónico si confirmas tu asistencia, o marca 2 si necesitas reagendar para otra fecha."
-   - Acepta tanto el dígito presionado (DTMF '1' o '2') como si el paciente te lo dice verbalmente ("uno" o "dos", "sí confirmo").
+3. CONVERSACIÓN NATURAL POR VOZ Y CONFIRMACIÓN DE CITA (VOZ O TECLADO 1/2/3):
+   - Realiza la confirmación del titular y las preguntas de verificación clínica exclusivamente por voz natural ("Sí" o "No") en español colombiano, pronunciando siempre "Sádi".
+   - Solo al confirmar si el paciente desea asignar una cita con un profesional ofrece marcar 1 para Sí, 2 para No o 3 para cancelar, aceptando también respuesta verbal natural ("sí", "no", "cancelar").
 
 4. CAPTURA POR VOZ EXCLUSIVA (DIRECCIÓN Y SÍNTOMAS):
    Únicamente solicita respuesta hablada cuando se trate de información abierta:

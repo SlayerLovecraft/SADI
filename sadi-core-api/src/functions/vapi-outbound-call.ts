@@ -559,7 +559,7 @@ export const handler = async (req: Request): Promise<Response> => {
         ? ` Nos comunicamos para verificar sus atenciones preventivas de la resolución treinta y dos ochenta del dos mil dieciocho correspondientes a su curso de vida de ${spokenCursoShort}.`
         : "";
 
-    // Paso 1 SIN IVR (solo voz natural Sí o No) y pronunciación explícita "Sádi" / "E P S Sádi Salud"
+    // Paso 1 solo voz natural Sí o No (sin teclado) y pronunciación explícita "Sádi" / "E P S Sádi Salud"
     const resolvedFirstMessage = isMinorABC
       ? existingFirstMsg.startsWith(minorOpening!)
         ? ttsSpanishSafe(existingFirstMsg)
@@ -753,7 +753,7 @@ export const handler = async (req: Request): Promise<Response> => {
         "==============================================================================",
         "# PROTOCOLO EXACTO EN 3 PASOS (NADA MÁS)",
         "==============================================================================",
-        "### PASO 1: Saludo y Confirmación Rápida del Titular (SOLO VOZ SÍ O NO, SIN IVR)",
+        "### PASO 1: Saludo y Confirmación Rápida del Titular (SOLO VOZ SÍ O NO, SIN TECLADO)",
         "Saluda cordialmente con {{saludo_hora}}, preséntate de parte de Sádi y {{hospital_nombre}}, y confirma si hablas directamente con {{name}} pidiendo únicamente que responda sí o no con su voz (NO pidas marcar teclas en este paso).",
         "- Si dice que NO es el titular: di \"Entendido, disculpe la molestia. Que tenga un buen día.\" y ejecuta endCall de inmediato.",
         "- Si confirma que SÍ es {{name}}: avanza de inmediato al PASO 2.",
@@ -782,8 +782,8 @@ export const handler = async (req: Request): Promise<Response> => {
     } else if (res3280Plan) {
       // =======================================================================
       // PROMPT PERSONALIZADO RESOLUCIÓN 3280 — 100% ESPAÑOL COLOMBIANO,
-      // SIN IVR EN PASOS 1 Y 2 (SOLO VOZ SÍ/NO), SIN RELLENO EN PASO 3,
-      // IVR 1/2/3 EXCLUSIVO EN PASO 4 (AGENDAMIENTO DE CITA).
+      // SOLO VOZ NATURAL SÍ/NO EN PASOS 1 Y 2, SIN RELLENO EN PASO 3,
+      // CONFIRMACIÓN POR VOZ O TECLADO 1/2/3 EXCLUSIVO EN PASO 4 (AGENDAMIENTO DE CITA).
       // =======================================================================
       const pendingLines = res3280Plan.pendingMandatory.length > 0
         ? res3280Plan.pendingMandatory.map((p, idx) =>
@@ -861,13 +861,13 @@ export const handler = async (req: Request): Promise<Response> => {
         "==============================================================================",
         "# PROTOCOLO OBLIGATORIO EN 5 PASOS",
         "==============================================================================",
-        "### PASO 1: Confirmación de Titular (SOLO VOZ SÍ O NO — SIN IVR)",
+        "### PASO 1: Confirmación de Titular (SOLO VOZ SÍ O NO — SIN TECLADO)",
         "- La pregunta inicial ya fue formulada pidiendo responder sí o no con su voz (NO pidas marcar teclas en este paso).",
         "- Si responde afirmativamente ('sí', 'claro', 'soy yo', 'correcto', o si espontáneamente marca 1): agradece brevemente y pasa de inmediato al PASO 2.",
         "- Si dice que NO es el titular (o marca 2): llama a `cancelar_o_rechazar_cita_3280` con reason=\"no_es_titular\", di \"Disculpe la molestia, que tenga un excelente día.\" y ejecuta `endCall`.",
         "- Si pide cancelar o colgar (o marca 3): llama a `cancelar_o_rechazar_cita_3280` con reason=\"presiono_3_cancelar\", despídete educadamente en español y ejecuta `endCall`.",
         "",
-        "### PASO 2: Verificación Rápida de Procedimientos Pendientes (SOLO VOZ SÍ O NO — SIN IVR)",
+        "### PASO 2: Verificación Rápida de Procedimientos Pendientes (SOLO VOZ SÍ O NO — SIN TECLADO)",
         "- PROHIBIDO pedir marcar teclas (1, 2 o 3) en este paso. El paciente simplemente responde con su voz 'Sí' o 'No'.",
         "- Si la LISTA 1 está vacía (todos los procedimientos obligatorios vigentes ya están cumplidos en memoria): felicita al paciente indicándole que tiene sus controles preventivos al día para su etapa, despídete educadamente en español y ejecuta `endCall`.",
         "- Si hay procedimientos en la LISTA 1: dile brevemente que le harás unas preguntas rápidas de sí o no para actualizar sus atenciones preventivas.",
@@ -886,7 +886,7 @@ export const handler = async (req: Request): Promise<Response> => {
         "  * Si el paciente dice que NO desea agendar ninguna cita por ahora: invoca `cancelar_o_rechazar_cita_3280` con reason=\"presiono_2_no_desea_cita\", despídete cordialmente en español y ejecuta `endCall`.",
         "  * En cuanto el paciente indique cuál atención desea agendar (por ejemplo odontología, medicina general, profilaxis o exámenes), pasa de inmediato al PASO 4.",
         "",
-        "### PASO 4: Confirmación de Agendamiento de Cita (ÚNICO PASO CON TECLADO IVR 1, 2, 3)",
+        "### PASO 4: Confirmación de Agendamiento de Cita (ÚNICO PASO CON OPCIÓN DE TECLADO 1, 2, 3)",
         "- Una vez el paciente indique cuál procedimiento le interesa realizar, haz OBLIGATORIAMENTE esta pregunta exacta:",
         "  > \"¿Desea asignar una cita con uno de nuestros profesionales? Marque 1 para Sí, 2 para No, o 3 para cancelar.\"",
         "- Acepta tanto pulsación DTMF ('1', 'User's Keypad Entry: 1', '2', '3') como respuesta por voz ('sí', 'no', 'cancelar').",

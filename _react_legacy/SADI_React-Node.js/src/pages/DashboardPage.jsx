@@ -2,7 +2,7 @@
 // DashboardPage.jsx — CENTRO DE COMANDO Y TABLERO DE ANALÍTICAS SADI
 // - 100% libre de emojis: iconos vectoriales SVG y gráficas SVG nativas.
 // - Gráficas minimalizadas en vivo de cada módulo de SADI con navegación directa
-//   al hacer clic (/histograma, /reports, /demanda-resolucion, /ivr-schedule,
+//   al hacer clic (/histograma, /reports, /demanda-resolucion, /cronograma,
 //   /mapa-campanas, /billing, /patients, /campaigns).
 // - Conectado exclusivamente a datos reales del Núcleo SADI (PostgreSQL 17).
 // ==============================================================================
@@ -720,10 +720,10 @@ const DashboardPage = () => {
             </div>
           </button>
 
-          {/* KPI 3: Cupo Operativo Diario -> /ivr-schedule */}
+          {/* KPI 3: Cupo Operativo Diario -> /cronograma */}
           <button
             type="button"
-            onClick={() => navigate('/ivr-schedule')}
+            onClick={() => navigate('/cronograma')}
             className="group text-left bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 border-t-[3px] border-t-teal-600 rounded-2xl p-5 shadow-[0_3px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:shadow-lg hover:border-teal-500 dark:hover:border-teal-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-3">
@@ -824,7 +824,7 @@ const DashboardPage = () => {
             <MiniCronogramaCard
               cronogramaSummary={cronogramaSummary}
               quotaStatus={quotaStatus}
-              onNavigate={() => navigate('/ivr-schedule')}
+              onNavigate={() => navigate('/cronograma')}
             />
             <MiniGeoMapCard
               geoClusters={geoClusters}

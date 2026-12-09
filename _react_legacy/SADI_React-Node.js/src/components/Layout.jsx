@@ -116,7 +116,7 @@ const Layout = ({ children }) => {
   const allNavigation = [
     { name: isStaffRole ? 'Dashboard Clínico' : 'Dashboard Hospital', path: isStaffRole ? '/doctor/dashboard' : '/dashboard', icon: LayoutDashboard },
     { name: 'Demanda Res. 3280', path: '/demanda-resolucion', icon: Shield },
-    { name: 'Cronograma Res. 3280', path: '/ivr-schedule', icon: Calendar },
+    { name: 'Cronograma Res. 3280', path: '/cronograma', icon: Calendar },
     { name: 'Histograma', path: '/histograma', icon: CalendarRange },
     { name: 'Pacientes', path: isStaffRole ? '/doctor/patients' : '/patients', icon: Users },
     { name: 'Personal', path: '/staff', icon: UserCheck, hospitalOnly: true },

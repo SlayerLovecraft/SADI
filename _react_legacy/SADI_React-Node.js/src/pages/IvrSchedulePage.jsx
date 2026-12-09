@@ -302,7 +302,7 @@ export default function IvrSchedulePage() {
   /**
    * Lanza llamadas REALES salientes de la Resolución 3280 en orden P1 -> P5
    * a través de `liveCallLifecycleService.executeLiveCall` -> Edge Function `vapi-outbound-call`
-   * (con filtro por edad/sexo, memoria persistente del Núcleo SADI, IVR 1/2/3 y agendamiento real).
+   * (con filtro por edad/sexo, memoria persistente del Núcleo SADI, verificación por voz IA y agendamiento real).
    */
   const dispatchResolutionBatch = async ({
     preferredSlotId = null,
@@ -822,9 +822,9 @@ export default function IvrSchedulePage() {
     setConfig(updated);
     setSelectedSlotId(startObj.id);
     toast({
-      title: '🚀 Resolución 3280 ACTIVADA · Lanzando ahora',
+      title: 'Resolución 3280 ACTIVADA · Lanzando ahora',
       description: localSandboxActive
-        ? 'Iniciando llamada real de verificación Res. 3280 (IVR 1/2/3 + Memoria VPS + Agendamiento).'
+        ? 'Iniciando llamada real de verificación Res. 3280 (Agente de Voz IA + Memoria VPS + Agendamiento).'
         : `Motor continuo activo desde ${startObj.hora} (P1 → P5). Despachando la primera tanda real de inmediato.`,
     });
 
@@ -955,7 +955,7 @@ export default function IvrSchedulePage() {
     );
     setConfig(updated);
     toast({
-      title: updated.isLiveEnabled ? "🟢 Motor IVR EN VIVO Activado" : "🟡 Motor IVR en Modo Standby Seguro",
+      title: updated.isLiveEnabled ? "Motor de Llamadas EN VIVO Activado" : "Motor de Llamadas en Modo Standby Seguro",
       description: updated.isLiveEnabled
         ? "El sistema comenzará a lanzar llamadas por tandas a la hora programada."
         : "El sistema no realizará llamadas reales salientes hasta que se reactive."
@@ -1216,7 +1216,7 @@ export default function IvrSchedulePage() {
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                    Lanzamiento de la Resolución 3280 (Producción · IVR 1/2/3 + Memoria VPS)
+                    Lanzamiento de la Resolución 3280 (Producción · Agente de Voz IA + Memoria VPS)
                   </h3>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
@@ -1258,7 +1258,7 @@ export default function IvrSchedulePage() {
                     </>
                   ) : (
                     <>
-                      Activa el lanzamiento real de la <strong>Resolución 3280</strong> para salir a producción: marca inmediatamente la cola activa por Puerto 13 con verificación por curso de vida, sexo, memoria en VPS, opciones <strong>IVR 1/2/3</strong> y agendamiento real de citas, y continúa automáticamente tanda por tanda (desde{' '}
+                      Activa el lanzamiento real de la <strong>Resolución 3280</strong> para salir a producción: marca inmediatamente la cola activa por Puerto 13 con verificación por curso de vida, sexo, memoria en VPS, conversación <strong>por voz IA y confirmación de cita (voz o teclado 1/2/3)</strong> y agendamiento real de citas, y continúa automáticamente tanda por tanda (desde{' '}
                       <strong>{selectedStartSlot.hora}</strong>) hasta apagarlo.
                     </>
                   )}
@@ -1569,7 +1569,7 @@ export default function IvrSchedulePage() {
 
               <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-emerald-100 dark:border-emerald-800/50 shadow-sm bg-emerald-50/20 dark:bg-emerald-950/20">
                 <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 text-xs font-medium">
-                  <span>Confirmados (Tecla 1)</span>
+                  <span>Confirmados / Agendados</span>
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 </div>
                 <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-2">{confirmados}</p>
@@ -1578,7 +1578,7 @@ export default function IvrSchedulePage() {
 
               <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-blue-100 dark:border-blue-800/50 shadow-sm bg-blue-50/20 dark:bg-blue-950/20">
                 <div className="flex items-center justify-between text-blue-700 dark:text-blue-400 text-xs font-medium">
-                  <span>Reagendados (Tecla 2)</span>
+                  <span>Reagendados</span>
                   <PhoneCall className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 </div>
                 <p className="text-2xl font-black text-blue-700 dark:text-blue-400 mt-2">{reagendados}</p>
@@ -2184,7 +2184,7 @@ export default function IvrSchedulePage() {
             <div>
               <h3 className="text-lg font-black text-gray-900 dark:text-white flex items-center gap-2">
                 <Settings className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                Configuración del Motor de Automatización IVR & Campañas
+                Configuración del Motor de Automatización de Voz IA &amp; Campañas
               </h3>
               <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
                 Ajustes de intervalos de tandas (08:00 AM a 06:00 PM), política de reintentos y tope operativo de {DAILY_CALL_CAPACITY} llamadas IA/día.
@@ -2465,11 +2465,11 @@ export default function IvrSchedulePage() {
                 </div>
               )}
 
-              {/* Saludo IVR exacto */}
+              {/* Saludo inicial del Agente de Voz IA */}
               {planPreviewData.firstMessage && (
                 <div className="p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-800/60">
                   <span className="text-[10px] font-black uppercase text-blue-800 dark:text-blue-300 block mb-1">
-                    Saludo Inicial IVR (1 = Sí · 2 = No · 3 = Cancelar)
+                    Saludo Inicial del Agente de Voz IA (Confirmación por Voz: Sí / No)
                   </span>
                   <p className="italic text-slate-800 dark:text-slate-200 leading-relaxed">
                     "{planPreviewData.firstMessage}"
