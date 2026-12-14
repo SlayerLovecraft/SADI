@@ -102,7 +102,12 @@ function mapSupabaseToFrontend(patient) {
     ips_asignada: patient.ips_asignada || null,
     edad: age,
     fechaNacimiento: patient.birthdate || patient.fecha_nacimiento,
-    sexo: patient.sex === 'Masculino' || patient.sexo === 'masculino' || patient.sexo === 'M' ? 'M' : 'F',
+    sexo: (() => {
+      const s = String(patient.sex ?? patient.sexo ?? '').trim().toLowerCase();
+      if (s === 'm' || s.startsWith('masc') || s === 'hombre') return 'M';
+      if (s === 'f' || s.startsWith('fem') || s === 'mujer') return 'F';
+      return '';
+    })(),
     ciudad: patient.city || patient.ciudad || '',
     programa: patient.program || cursoVida,
     program: patient.program || cursoVida,
