@@ -117,7 +117,7 @@ const Layout = ({ children }) => {
 
   const allNavigation = [
     { name: isStaffRole ? 'Dashboard Clínico' : 'Dashboard Hospital', path: isStaffRole ? '/doctor/dashboard' : '/dashboard', icon: LayoutDashboard },
-    { name: 'Llamadas SIM 29–32', path: '/doctor/callers', icon: PhoneCall, staffOnly: true },
+    { name: 'Softphone SIM 29–32', path: '/doctor/callers', icon: PhoneCall, staffOnly: true },
     { name: 'Demanda Res. 3280', path: '/demanda-resolucion', icon: Shield },
     { name: 'Cronograma Res. 3280', path: '/cronograma', icon: Calendar },
     { name: 'Histograma', path: '/histograma', icon: CalendarRange },

@@ -655,4 +655,81 @@ export const manualCallerService = {
       return false;
     });
   },
+
+  /**
+   * Obtiene credenciales y parámetros WSS del Softphone Virtual WebRTC para el puerto SIM elegido (29–32).
+   */
+  async getWebRtcConfig({ port = null, doctorName = '' } = {}) {
+    try {
+      const { data, error } = await supabase.functions.invoke('manual-caller', {
+        body: {
+          action: 'webrtc_config',
+          port: port ? Number(port) : null,
+          doctorName,
+        },
+      });
+      if (error) return parseInvokeError(error);
+      if (data?.ok) return data;
+      return { ok: false, error: data?.error || 'No se pudo obtener la configuración WebRTC.' };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Error consultando configuración WebRTC.' };
+    }
+  },
+
+  /**
+   * Registra el inicio de una llamada WebRTC desde PC y reserva el puerto SIM en PostgreSQL.
+   */
+  async startWebRtcCall({
+    port = 29,
+    patientPhone = '',
+    patientName = 'Paciente',
+    patientDocument = '',
+    patientId = null,
+    doctorId = null,
+    doctorName = 'Auxiliar de Enfermería',
+    hospitalId = null,
+    sourceEscalationId = null,
+  } = {}) {
+    try {
+      const { data, error } = await supabase.functions.invoke('manual-caller', {
+        body: {
+          action: 'webrtc_start_call',
+          port: Number(port),
+          patientPhone,
+          patientName,
+          patientDocument,
+          patientId: sanitizeUuid(patientId),
+          doctorId: sanitizeUuid(doctorId),
+          doctorName,
+          hospitalId: sanitizeUuid(hospitalId),
+          sourceEscalationId: sanitizeUuid(sourceEscalationId),
+        },
+      });
+      if (error) return parseInvokeError(error);
+      if (data?.ok) return data;
+      return { ok: false, error: data?.error || 'No se pudo iniciar la llamada WebRTC.' };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Error registrando llamada WebRTC.' };
+    }
+  },
+
+  /**
+   * Libera el puerto SIM inmediatamente al colgar la llamada WebRTC.
+   */
+  async releaseWebRtcPort({ simPort = 0, callRecordId = null, durationSeconds = 0 } = {}) {
+    try {
+      const { data, error } = await supabase.functions.invoke('manual-caller', {
+        body: {
+          action: 'webrtc_release_port',
+          simPort: Number(simPort || 0),
+          callRecordId: sanitizeUuid(callRecordId),
+          durationSeconds: Math.max(0, Number(durationSeconds || 0)),
+        },
+      });
+      if (error) return parseInvokeError(error);
+      return data || { ok: true };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Error liberando puerto SIM.' };
+    }
+  },
 };

@@ -297,7 +297,7 @@ function App() {
                 <Route
                   path="/doctor/callers"
                   element={
-                    <ProtectedRoute roles={['doctor', 'super_admin']}>
+                    <ProtectedRoute roles={['doctor', 'super_admin', 'hospital_admin']}>
                       <DoctorManualCallerPage />
                     </ProtectedRoute>
                   }

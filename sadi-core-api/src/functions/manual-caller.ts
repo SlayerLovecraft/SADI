@@ -158,16 +158,30 @@ async function loadManualPorts(supabaseAdmin: ReturnType<typeof createClient>) {
     } catch { /* puente sin endpoint manual o inaccesible; usar Vapi SIP */ }
   }
 
+  const webrtcConfigured = Boolean((Deno.env.get("SADI_WEBRTC_SIP_SECRET") || "").trim());
+
   return {
     bridgeReachable,
+    webrtcReady: webrtcConfigured,
     ports: MANUAL_CALLER_PORTS.map((p) => {
       const row = portMap.get(p)!;
       const hasVapi = Boolean(row.vapi_phone_number_id);
       const hasBridge = Boolean(row.bridge_ready);
       return {
         ...row,
-        ready: hasVapi || hasBridge,
-        transport_mode: hasBridge && hasVapi ? "bridge_and_vapi" : hasVapi ? "vapi_issabel_sip" : hasBridge ? "openvox_bridge" : "needs_sim_number",
+        sip_username: `caller${p}`,
+        sip_dial_prefix: `9${p}`,
+        webrtc_ready: webrtcConfigured,
+        ready: webrtcConfigured || hasVapi || hasBridge,
+        transport_mode: webrtcConfigured
+          ? "webrtc_softphone_openvox"
+          : hasBridge && hasVapi
+            ? "bridge_and_vapi"
+            : hasVapi
+              ? "vapi_issabel_sip"
+              : hasBridge
+                ? "openvox_bridge"
+                : "needs_sim_number",
       };
     }),
   };
@@ -231,6 +245,186 @@ export const handler = async (req: Request): Promise<Response> => {
     if (action === "ports") {
       const info = await loadManualPorts(supabaseAdmin);
       return jsonResponse(req, 200, { ok: true, ...info });
+    }
+
+    // =========================================================================
+    // 1B. CONFIGURACIÓN Y CREDENCIALES DEL SOFTPHONE VIRTUAL WEBRTC (SIM 29-32)
+    // =========================================================================
+    if (action === "webrtc_config") {
+      const sipSecret = (Deno.env.get("SADI_WEBRTC_SIP_SECRET") || "").trim();
+      if (!sipSecret) {
+        return jsonResponse(req, 503, {
+          ok: false,
+          error: "El servidor WebRTC Softphone aún no tiene SADI_WEBRTC_SIP_SECRET configurado.",
+        });
+      }
+      const wssUrl = (Deno.env.get("SADI_WEBRTC_WSS_URL") || "wss://openvox.apropiatic.com.co/ws-sip").trim();
+      const sipDomain = (Deno.env.get("SADI_WEBRTC_SIP_DOMAIN") || "openvox.apropiatic.com.co").trim();
+      const requestedPort = body.port ? Number(body.port) : null;
+      const info = await loadManualPorts(supabaseAdmin);
+
+      let chosen = requestedPort && MANUAL_CALLER_PORTS.includes(requestedPort as any)
+        ? info.ports.find((p: any) => Number(p.port_number) === requestedPort)
+        : info.ports.find((p: any) => !p.busy) || info.ports[0];
+
+      if (!chosen) chosen = info.ports[0];
+      const portNum = Number(chosen.port_number);
+
+      return jsonResponse(req, 200, {
+        ok: true,
+        webrtcReady: true,
+        wssUrl,
+        sipDomain,
+        portNumber: portNum,
+        username: `caller${portNum}`,
+        password: sipSecret,
+        dialPrefix: `9${portNum}`,
+        callerNumber: chosen.caller_number || null,
+        displayName: String(body.doctorName || `Auxiliar SADI (SIM ${portNum})`).trim(),
+        stunServers: [
+          "stun:stun.l.google.com:19302",
+          "stun:stun1.l.google.com:19302",
+        ],
+        ports: info.ports,
+        bridgeReachable: info.bridgeReachable,
+      });
+    }
+
+    // =========================================================================
+    // 1C. REGISTRAR INICIO DE LLAMADA WEBRTC DESDE PC (BLOQUEAR PUERTO SIM)
+    // =========================================================================
+    if (action === "webrtc_start_call") {
+      const portNum = Number(body.port || body.simPort || 29);
+      if (!MANUAL_CALLER_PORTS.includes(portNum as any)) {
+        return jsonResponse(req, 400, {
+          ok: false,
+          error: `Puerto ${portNum} no autorizado. Solo puertos SIM 29, 30, 31 y 32.`,
+        });
+      }
+      const rawPhone = String(body.patientPhone || body.phoneNumber || "").trim();
+      const isEchoTest = rawPhone === "*43";
+      const normalizedE164 = isEchoTest ? "*43" : normalizePhoneE164Co(rawPhone);
+      if (!normalizedE164) {
+        return jsonResponse(req, 400, {
+          ok: false,
+          error: "Número telefónico inválido. Usa 10 dígitos de celular (ej. 3232052148) o fijo con indicativo.",
+        });
+      }
+
+      if (isEchoTest) {
+        return jsonResponse(req, 200, {
+          ok: true,
+          isEchoTest: true,
+          simPort: portNum,
+          dialTarget: "*43",
+          manualCallId: null,
+        });
+      }
+
+      const localDigits = normalizedE164.replace(/^\+57/, "").replace(/\D/g, "");
+      const dialTarget = `9${portNum}${localDigits}`;
+      const nowIso = new Date().toISOString();
+      const patientName = String(body.patientName || "Paciente").trim();
+      const doctorName = String(body.doctorName || "Auxiliar de Enfermería").trim();
+      const patientId = safeUuid(body.patientId);
+      const doctorId = safeUuid(body.doctorId);
+      const hospitalId = safeUuid(body.hospitalId);
+      const sourceEscalationId = safeUuid(body.sourceEscalationId);
+
+      // Bloquear puerto SIM en PostgreSQL mientras la llamada esté activa
+      await supabaseAdmin
+        .from("manual_caller_ports")
+        .upsert({
+          port_number: portNum,
+          label: DEFAULT_PORT_CONFIG[portNum].label,
+          role: "manual_caller",
+          caller_number: DEFAULT_PORT_CONFIG[portNum].callerNumber,
+          sip_dial_prefix: `9${portNum}`,
+          is_active: true,
+          busy: true,
+          active_doctor_id: doctorId,
+          active_doctor_name: doctorName,
+          active_patient_name: patientName,
+          last_call_at: nowIso,
+          updated_at: nowIso,
+        } as any)
+        .catch(() => null);
+
+      let manualCallId: string | null = null;
+      try {
+        const { data: ins } = await supabaseAdmin
+          .from("manual_nurse_calls")
+          .insert({
+            hospital_id: hospitalId,
+            patient_id: patientId,
+            patient_name: patientName,
+            patient_document: String(body.patientDocument || "").trim() || null,
+            patient_phone: normalizedE164,
+            doctor_id: doctorId,
+            doctor_name: doctorName,
+            sim_port: portNum,
+            caller_number: DEFAULT_PORT_CONFIG[portNum].callerNumber,
+            nurse_phone: "WebRTC Softphone PC",
+            mode: "webrtc_softphone",
+            status: "in-progress",
+            source_escalation_id: sourceEscalationId,
+            started_at: nowIso,
+            updated_at: nowIso,
+          } as any)
+          .select("id")
+          .single();
+        manualCallId = ins?.id ? String(ins.id) : null;
+      } catch { /* best-effort */ }
+
+      return jsonResponse(req, 200, {
+        ok: true,
+        simPort: portNum,
+        callerNumber: DEFAULT_PORT_CONFIG[portNum].callerNumber,
+        patientPhone: normalizedE164,
+        dialTarget,
+        manualCallId,
+        mode: "webrtc_softphone",
+      });
+    }
+
+    // =========================================================================
+    // 1D. LIBERAR PUERTO SIM AL COLGAR LLAMADA WEBRTC (SIN ESPERAR NOTAS)
+    // =========================================================================
+    if (action === "webrtc_release_port") {
+      const portNum = Number(body.port || body.simPort || 0);
+      const callRecordId = safeUuid(body.callRecordId);
+      const durationSeconds = Math.max(0, Number(body.durationSeconds || 0));
+      const nowIso = new Date().toISOString();
+
+      if (MANUAL_CALLER_PORTS.includes(portNum as any)) {
+        await supabaseAdmin
+          .from("manual_caller_ports")
+          .update({
+            busy: false,
+            active_call_id: null,
+            active_doctor_id: null,
+            active_doctor_name: null,
+            active_patient_name: null,
+            updated_at: nowIso,
+          } as any)
+          .eq("port_number", portNum)
+          .catch(() => null);
+      }
+
+      if (callRecordId) {
+        await supabaseAdmin
+          .from("manual_nurse_calls")
+          .update({
+            status: "ended",
+            duration_seconds: durationSeconds,
+            ended_at: nowIso,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", callRecordId)
+          .catch(() => null);
+      }
+
+      return jsonResponse(req, 200, { ok: true, releasedPort: portNum });
     }
 
     // =========================================================================

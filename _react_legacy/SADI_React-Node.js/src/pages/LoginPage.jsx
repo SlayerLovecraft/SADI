@@ -11,7 +11,6 @@ import {
   ArrowLeft,
   Building2,
   Stethoscope,
-  Smartphone,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -70,9 +69,9 @@ const LoginPage = ({ initialMode = 'hospital' }) => {
 
       // Si el correo pertenece al otro perfil institucional, sugerir cambio con 1 clic
       if (result.portal === 'doctor' && mode !== 'doctor') {
-        setErrorMessage('Este correo es de Médico / Personal. Cambia arriba a "Médico / Personal" para entrar.');
+        setErrorMessage('Este correo es de Auxiliares de Enfermería. Cambia arriba a "Auxiliares de Enfermería" para entrar.');
       } else if (result.portal === 'hospital' && mode !== 'hospital') {
-        setErrorMessage('Este correo es de Hospital / Admin. Cambia arriba a "Hospital / Admin" para entrar.');
+        setErrorMessage('Este correo es de Administración PyP. Cambia arriba a "Administración PyP" para entrar.');
       } else {
         setErrorMessage(result.error || 'Correo o contraseña incorrectos.');
       }
@@ -201,7 +200,7 @@ const LoginPage = ({ initialMode = 'hospital' }) => {
   return (
     <>
       <Helmet>
-        <title>{mode === 'doctor' ? 'Ingreso Médico - SADI' : 'Iniciar Sesión - SADI'}</title>
+        <title>{mode === 'doctor' ? 'Auxiliares de Enfermería - SADI' : 'Administración PyP - SADI'}</title>
       </Helmet>
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/60 to-indigo-50 p-4">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/80 p-8">
@@ -214,35 +213,35 @@ const LoginPage = ({ initialMode = 'hospital' }) => {
             </p>
           </div>
 
-          {/* Selector claro de perfil (solo Hospital o Médico) */}
-          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 rounded-xl mb-6" role="tablist" aria-label="Tipo de acceso">
+          {/* Selector claro de perfil institucional */}
+          <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100 rounded-xl mb-6" role="tablist" aria-label="Tipo de acceso">
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'hospital'}
               onClick={() => handleModeChange('hospital')}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs sm:text-[13px] font-semibold transition-all leading-tight text-center ${
                 mode === 'hospital'
                   ? 'bg-white text-blue-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Building2 className="h-4 w-4" />
-              Hospital / Admin
+              <Building2 className="h-4 w-4 shrink-0" />
+              <span>Administración PyP</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'doctor'}
               onClick={() => handleModeChange('doctor')}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs sm:text-[13px] font-semibold transition-all leading-tight text-center ${
                 mode === 'doctor'
                   ? 'bg-white text-blue-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Stethoscope className="h-4 w-4" />
-              Médico / Personal
+              <Stethoscope className="h-4 w-4 shrink-0" />
+              <span>Auxiliares de Enfermería</span>
             </button>
           </div>
 
@@ -330,16 +329,10 @@ const LoginPage = ({ initialMode = 'hospital' }) => {
               {isSubmitting
                 ? 'Ingresando...'
                 : mode === 'doctor'
-                ? 'Entrar como Médico / Personal'
-                : 'Entrar como Hospital / Admin'}
+                ? 'Entrar como Auxiliares de Enfermería'
+                : 'Entrar como Administración PyP'}
             </Button>
           </form>
-
-          {/* Nota discreta sobre pacientes (solo app móvil) */}
-          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500 text-center">
-            <Smartphone className="h-4 w-4 text-blue-500 flex-shrink-0" />
-            <span>¿Eres paciente? Ingresa desde la aplicación móvil de SADI.</span>
-          </div>
         </div>
       </div>
     </>

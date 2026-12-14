@@ -16,6 +16,7 @@ import LiveCallButton from '@/components/LiveCallButton';
 import { ivrScheduleService } from '@/services/ivrScheduleService';
 import { getDoctorLifeCourseTheme, formatCursosVidaLabel, canonicalizeCursoKey } from '@/services/cursoVidaConfig';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
+import { hasHomeTelemetryDevice } from '@/components/PatientTelemetryTable';
 import { isPatientAssignedToDoctor } from './doctorUtils';
 
 const DoctorPatientsPage = () => {
@@ -319,6 +320,13 @@ const DoctorPatientsPage = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredPatients.map((patient) => {
+              const sexLabel = String(patient.sex || patient.sexo || '').toLowerCase().startsWith('f') ? 'Femenino' : 'Masculino';
+              const ageLabel = patient.edad !== null && patient.edad !== undefined ? `${patient.edad} años` : '—';
+              const barrioComuna = [
+                patient.barrio || patient.vereda || patient.centro_poblado,
+                patient.comuna || patient.corregimiento,
+              ].filter(Boolean).join(' · ') || patient.address || patient.direccion || 'Sin registro';
+              const hasTelemetry = hasHomeTelemetryDevice(patient);
               return (
                 <div
                   key={patient.id || patient.patient_id}
@@ -327,7 +335,7 @@ const DoctorPatientsPage = () => {
                   <div>
                     {/* Header Paciente */}
                     <div className="flex items-start justify-between gap-3 mb-2.5">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0">
                           {(patient.nombre || patient.name || 'P')[0]}
                         </div>
@@ -335,89 +343,72 @@ const DoctorPatientsPage = () => {
                           <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight truncate">
                             {patient.nombre || patient.name}
                           </h3>
-                          <p className="text-[11px] text-gray-500 dark:text-slate-400">
-                            {patient.tipo_documento || 'CC'}: {patient.documento || patient.document || 'N/A'}
+                          <p className="text-[11px] text-gray-500 dark:text-slate-400 font-mono">
+                            {patient.tipo_documento || 'CC'}: {patient.documento || patient.document || 'N/A'} · {ageLabel} · {sexLabel}
                           </p>
                         </div>
                       </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
+                          hasTelemetry
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                        title="Dispositivo de telemetría en hogar"
+                      >
+                        Telemetría: {hasTelemetry ? 'Sí' : 'No'}
+                      </span>
                     </div>
 
-                    {/* Curso de Vida (7 Rutas A-G) y Grupos de Riesgo Reales */}
+                    {/* Grupo de Vida y Grupos de Riesgo Reales */}
                     <div className="mb-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-1.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">Curso:</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">Grupo de Vida:</span>
                         <CursoVidaBadge patient={patient} />
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">Riesgo:</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">Grupos de Riesgo:</span>
                         <GruposRiesgoBadges patient={patient} maxVisible={3} />
                       </div>
                     </div>
 
-                    {/* Dispositivos Caseros de Medición */}
-                    {patient.dispositivos_caseros && patient.dispositivos_caseros.length > 0 && (
-                      <div className="mb-3 p-2.5 bg-gray-50 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-700 mb-1">
-                          <Activity className="h-3.5 w-3.5 text-indigo-600" />
-                          <span>Equipos Caseros de Telemonitoreo:</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {patient.dispositivos_caseros.map((dev, i) => (
-                            <span key={i} className="text-[10px] bg-white border border-gray-200 text-gray-700 px-2 py-0.5 rounded-md font-medium">
-                              📟 {dev}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Datos de contacto y notas */}
-                    <div className="space-y-1 text-xs text-gray-600 mb-4">
-                      {patient.telefono && (
-                        <p className="flex items-center gap-1.5">
-                          <Phone className="h-3.5 w-3.5 text-gray-400" />
-                          <span>{patient.telefono}</span>
-                        </p>
-                      )}
-                      {patient.email && (
-                        <p className="flex items-center gap-1.5 truncate">
-                          <Mail className="h-3.5 w-3.5 text-gray-400 shrink-0" />
-                          <span className="truncate">{patient.email}</span>
-                        </p>
-                      )}
-                      {patient.notas_clinicas && (
-                        <p className="text-[11px] text-gray-500 bg-blue-50/50 p-2 rounded-lg italic line-clamp-2 mt-2">
-                          "{patient.notas_clinicas}"
-                        </p>
-                      )}
+                    {/* Datos de contacto, E-mail y Barrio/Comuna */}
+                    <div className="space-y-1.5 text-xs text-gray-600 dark:text-slate-300 mb-4">
+                      <p className="flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        <span className="font-mono font-semibold">{patient.telefono || patient.phone || 'Sin registro'}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5 truncate">
+                        <Mail className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                        <span className="truncate">{patient.email || 'Sin registro'}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5 truncate" title={barrioComuna}>
+                        <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{barrioComuna}</span>
+                      </p>
                     </div>
                   </div>
 
                   {/* Acciones Rápidas */}
-                  <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
-                    <LiveCallButton
-                      callKey={patient.id || patient.patient_id}
-                      idleLabel="Llamar"
-                      testId="doctor-patient-call-btn"
-                      disabled={!(patient.telefono || patient.phone)}
-                      onClick={() => handleCallPatient(patient)}
-                      className="flex-1 h-auto py-2 px-3 font-bold text-xs rounded-xl shadow-sm gap-1.5"
-                      idleClassName="bg-emerald-600 hover:bg-emerald-700 text-white"
-                      title={patient.telefono || patient.phone ? `Llamar individualmente a ${patient.nombre || patient.name} por Puerto 13` : 'Sin teléfono registrado'}
-                    />
+                  <div className="pt-3 border-t border-gray-100 dark:border-slate-800 flex items-center gap-2">
+                    <Link
+                      to={`/doctor/callers?dial=${encodeURIComponent(patient.telefono || patient.phone || '')}&name=${encodeURIComponent(patient.nombre || patient.name || '')}&doc=${encodeURIComponent(patient.documento || patient.document || '')}&patientId=${encodeURIComponent(patient.id || patient.patient_id || '')}`}
+                      className={`flex-1 py-2 px-3 text-center font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5 ${
+                        patient.telefono || patient.phone
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-slate-200 text-slate-400 pointer-events-none'
+                      }`}
+                      title="Llamar desde el micrófono de tu PC por SIM 29–32"
+                    >
+                      <PhoneCall className="h-3.5 w-3.5" />
+                      <span>Llamar PC</span>
+                    </Link>
                     <Link
                       to="/doctor/clinical-records"
                       className="flex-1 py-2 px-3 text-center bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5"
                     >
                       <FolderArchive className="h-3.5 w-3.5" />
                       <span>Expediente</span>
-                    </Link>
-                    <Link
-                      to="/doctor/telemonitoring"
-                      className="flex-1 py-2 px-3 text-center bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <Activity className="h-3.5 w-3.5 text-indigo-600" />
-                      <span>Curvas RPM</span>
                     </Link>
                   </div>
                 </div>

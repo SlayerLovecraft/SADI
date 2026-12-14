@@ -270,7 +270,7 @@ const DoctorDashboardPage = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-black text-sm sm:text-base">
-                  Central de Llamadas Manuales (SIM 29–32) · Res. 3280
+                  Softphone Virtual desde PC (SIM 29–32) · Res. 3280
                 </h3>
                 {unansweredRes3280Count > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white">
@@ -279,7 +279,7 @@ const DoctorDashboardPage = () => {
                 )}
               </div>
               <p className="text-xs text-sky-100/90 mt-0.5">
-                Llama manualmente de forma libre desde los puertos SIM 29, 30, 31 y 32 y gestiona los pacientes remitidos del Panel de Hospitales que no contestaron llamadas de la Resolución 3280.
+                Llama directamente desde el micrófono de tu computador usando las SIM 29, 30, 31 y 32 del Gateway OpenVox y gestiona los pacientes remitidos que no contestaron llamadas de la Resolución 3280.
               </p>
             </div>
           </div>
@@ -288,7 +288,7 @@ const DoctorDashboardPage = () => {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs shrink-0 transition-colors"
           >
             <Phone className="h-4 w-4" />
-            Abrir Callers SIM 29–32
+            Abrir Softphone SIM 29–32
             <ChevronRight className="h-4 w-4" />
           </Link>
         </div>
