@@ -40,6 +40,9 @@ const DoctorSchedulePage = lazy(() => import('@/pages/doctor/DoctorSchedulePage'
 const DoctorReportsPage = lazy(() => import('@/pages/doctor/DoctorReportsPage'));
 const DoctorManualCallerPage = lazy(() => import('@/pages/doctor/DoctorManualCallerPage'));
 
+// SADI NOC · Portal Interno de Gestión, Infraestructura y Soporte (100% aislado del hospital)
+const OpsNocPage = lazy(() => import('@/pages/ops/OpsNocPage'));
+
 // Fallback ultraligero mientras se descarga el chunk solicitado
 const PageLoader = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-50/80">
@@ -51,6 +54,28 @@ const PageLoader = () => (
 );
 
 function App() {
+  // Ruta interna SADI NOC: se monta completamente fuera de AuthProvider, LocalSandboxBanner y trazas hospitalarias
+  const isOpsNocRoute =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/ops-sadi' || window.location.pathname.startsWith('/ops-sadi/'));
+
+  if (isOpsNocRoute) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-[#060b14] text-slate-300">
+            <div className="flex flex-col items-center gap-3">
+              <div className="animate-spin rounded-full h-9 w-9 border-2 border-cyan-500 border-t-transparent"></div>
+              <p className="font-mono text-xs text-slate-400">Cargando Consola SADI NOC...</p>
+            </div>
+          </div>
+        }
+      >
+        <OpsNocPage />
+      </Suspense>
+    );
+  }
+
   return (
     <AuthProvider>
       <ToastProvider>

@@ -7,6 +7,7 @@ import { createLocalDbClient } from "./db/localDbClient.ts";
 import { registerRuntimeDbClient } from "./lib/runtimeCompat.ts";
 import { createAuthRouter, verifyAccessToken } from "./auth/authRouter.ts";
 import { createFunctionsRouter } from "./functionsRouter.ts";
+import { createOpsRouter } from "./ops/opsRouter.ts";
 
 const PORT = Number(process.env.PORT || 8095);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -30,6 +31,7 @@ app.use(
       "x-sadi-webhook-secret",
       "x-vapi-secret",
       "x-sadi-bridge-secret",
+      "x-sadi-ops-token",
       "apikey",
     ],
   }),
@@ -98,6 +100,9 @@ app.post("/rpc/:fn", async (req, res) => {
 
 // Funciones omnicanal migradas (vapi-outbound-call, vapi-webhook, send-sms, send-campaign-email, sync-campaign-responses, manual-caller, create-patient)
 app.use("/functions", createFunctionsRouter());
+
+// Panel Interno SADI NOC (Gestión, Infraestructura, Puertos SIM, Logs y Soporte — 100% aislado de hospitales)
+app.use("/ops", createOpsRouter(engine));
 
 // Stream SSE en tiempo real para cortes anti-buzón (reemplaza supabase.channel postgres_changes)
 app.get("/realtime", (req, res) => {
