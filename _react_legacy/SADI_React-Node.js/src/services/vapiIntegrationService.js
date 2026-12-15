@@ -1,13 +1,12 @@
 // ==============================================================================
 // VAPI INTEGRATION SERVICE - SADI CARE ENGINE
 // Conexión y alimentación automática del Agente de Voz IA (Vapi)
-// con datos clínicos en tiempo real, alertas de la Res. 3280 y documentos de historias clínicas
+// con datos preventivos mínimos de la Res. 3280 (sin acceso a historias clínicas del ERP)
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
 import { getSadiApiUrl } from '@/lib/sadiApiClient';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { telemonitoringService } from './telemonitoringService';
-import { clinicalRecordsService, sanitizePatientFolder } from './clinicalRecordsService';
 import { getRequiredRIASAppointments, getCursoVida3280 } from './rias3280Engine';
 import {
   isMinorCursoVidaABC,
@@ -67,13 +66,13 @@ export function formatLast3DigitsInWords(doc) {
 
 export const vapiIntegrationService = {
   /**
-   * Construye el contexto clínico en tiempo real de un paciente para alimentar a Vapi.
-   * Se alimenta de:
-   * 1. Datos demográficos y Curso de Vida Res. 3280.
-   * 2. Mediciones caseras más recientes (tensión, glucosa, SpO2) y PAM.
-   * 3. Alertas clínicas activas (Código Azul, crisis hipertensiva, etc.).
-   * 4. Expediente de Historias Clínicas (documentos en HISTORIAS_CLÍNICAS/).
-   * 5. Procedimientos y tamizajes pendientes según la Res. 3280.
+   * Construye el contexto preventivo mínimo de un paciente para alimentar a Vapi.
+   * Se alimenta únicamente de:
+   * 1. Datos básicos y Curso de Vida Res. 3280.
+   * 2. Mediciones domiciliarias recientes (si aplica).
+   * 3. Alertas clínicas activas.
+   * 4. Procedimientos y tamizajes pendientes según la Res. 3280.
+   * (Los datos de historias clínicas del ERP permanecen 100% privados y nunca se consultan).
    */
   async buildPatientVapiContext(patientId) {
     const patient = await telemonitoringService.getPatientById(patientId);
@@ -82,7 +81,6 @@ export const vapiIntegrationService = {
     const curso = getCursoVida3280(patient.fecha_nacimiento);
     const measurements = await telemonitoringService.getMeasurements(patient.id);
     const alerts = await telemonitoringService.getAlerts(patient.id);
-    const docs = await clinicalRecordsService.getDocuments(patient.id);
     const appointments3280 = getRequiredRIASAppointments(
       patient.fecha_nacimiento,
       patient.sexo,
@@ -93,9 +91,6 @@ export const vapiIntegrationService = {
     const latestMeas = measurements[0] || null;
     const activeAlert = alerts[0] || null;
 
-    // Resumen de documentos en carpetas
-    const docsSummary = docs.map(d => `- [${d.carpeta_clasificada}] ${d.nombre_archivo}: ${d.descripcion_clinica} (Subido por: ${d.subido_por_nombre})`).join('\n') || 'Sin documentos previos en el expediente.';
-
     // Resumen de atenciones 3280
     const atencionesSummary = appointments3280.map(a => `- ${a.nombre} (${a.frecuencia}) - ${a.accion}`).join('\n') || 'Valoración integral anual.';
 
@@ -104,10 +99,7 @@ export const vapiIntegrationService = {
       curso,
       latestMeas,
       activeAlert,
-      docsCount: docs.length,
-      docsSummary,
       atencionesSummary,
-      patientFolder: `HISTORIAS_CLÍNICAS/${sanitizePatientFolder(patient.nombre)}/`
     };
   },
 
@@ -119,7 +111,7 @@ export const vapiIntegrationService = {
   generateVapiDynamicPrompt(vapiContext) {
     if (!vapiContext) return '';
 
-    const { patient, curso, latestMeas, activeAlert, docsSummary, atencionesSummary, patientFolder } = vapiContext;
+    const { patient, curso, latestMeas, activeAlert, atencionesSummary } = vapiContext;
 
     let vitalSignsText = 'No hay mediciones domiciliarias recientes.';
     if (latestMeas) {
@@ -160,17 +152,13 @@ export const vapiIntegrationService = {
 - Curso de Vida Res. 3280: ${curso.label}
 - Edad: ${curso.edad}
 - Condición Especial: ${patient.es_gestante ? `GESTANTE EN SEMANA ${patient.semana_gestacional} (Ruta Materno Perinatal)` : (patient.es_diabetico || patient.es_hipertenso ? 'Paciente Crónico Cardiovascular / Metabólico' : 'Atención Preventiva General')}
-- Médico Tratante Asignado: ${patient.doctor_nombre || 'Especialista SADI'}
-- Directorio de Historias Clínicas: ${patientFolder}
+- Profesional Asignado: ${patient.doctor_nombre || 'Equipo PyP SADI'}
 
 === TELEMONITOREO DOMICILIARIO Y SIGNOS VITALES ===
 ${vitalSignsText}
 
 === ESTADO DE ALERTA CLÍNICA ACTUAL ===
 ${alertDirective}
-
-=== EXPEDIENTE CLÍNICO EN ARCHIVO (HISTORIAS CLÍNICAS) ===
-${docsSummary}
 
 === ATENCIONES Y TAMIZAJES PENDIENTES (RESOLUCIÓN 3280) ===
 ${atencionesSummary}
@@ -238,7 +226,7 @@ ${atencionesSummary}
             type: 'function',
             function: {
               name: 'getPatientClinicalContext',
-              description: 'Consulta en tiempo real la historia clínica, últimos signos vitales y alertas 3280 del paciente.',
+              description: 'Consulta en tiempo real las alertas preventivas y citaciones pendientes de la Resolución 3280 del paciente (sin acceso a historias clínicas del ERP).',
               parameters: {
                 type: 'object',
                 properties: {

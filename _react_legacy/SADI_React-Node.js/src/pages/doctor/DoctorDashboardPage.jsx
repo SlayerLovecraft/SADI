@@ -2,14 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Helmet } from 'react-helmet';
 import { Link } from 'react-router-dom';
 import { 
-  Users, Stethoscope, RefreshCw, Activity, FolderArchive, CalendarDays, 
-  ShieldCheck, AlertTriangle, ChevronRight, Phone, CheckCircle2, HeartPulse, HardDrive
+  Users, Stethoscope, RefreshCw, Activity, CalendarDays, CalendarCheck,
+  ShieldCheck, AlertTriangle, ChevronRight, Phone, PhoneCall, CheckCircle2, HeartPulse, HardDrive
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useToast } from '@/components/ui/use-toast';
 import Layout from '@/components/Layout';
+import LiveCallButton from '@/components/LiveCallButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { telemonitoringService, SEED_DOCTORS_3280 } from '@/services/telemonitoringService';
 import { staffService } from '@/services/staffService';
+import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
+import { ivrScheduleService } from '@/services/ivrScheduleService';
 import { 
   getDoctorLifeCourseTheme, 
   formatCursosVidaLabel, 
@@ -21,7 +25,9 @@ import { manualCallerService } from '@/services/manualCallerService';
 
 const DoctorDashboardPage = () => {
   const { user, refreshProfile } = useAuth();
+  const { toast } = useToast();
   const [loading, setLoading] = useState(true);
+  const [callingPatientId, setCallingPatientId] = useState(null);
   const [error, setError] = useState(null);
   const [doctorProfile, setDoctorProfile] = useState(null);
   const [assignedPatients, setAssignedPatients] = useState([]);
@@ -251,12 +257,12 @@ const DoctorDashboardPage = () => {
 
           <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
             <div>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Expedientes 3280</p>
-              <p className="text-2xl font-black text-emerald-600 mt-1">{assignedTotalCount.toLocaleString('es-CO')}</p>
-              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Historias habilitadas</p>
+              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Rescate Res. 3280</p>
+              <p className="text-2xl font-black text-emerald-600 mt-1">{unansweredRes3280Count.toLocaleString('es-CO')}</p>
+              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Pendientes de citación</p>
             </div>
             <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-              <FolderArchive className="h-6 w-6" />
+              <CalendarCheck className="h-6 w-6" />
             </div>
           </div>
         </div>
@@ -343,16 +349,16 @@ const DoctorDashboardPage = () => {
           </Link>
 
           <Link
-            to="/doctor/clinical-records"
+            to="/doctor/schedule"
             className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-emerald-300 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-                <FolderArchive className="h-5 w-5" />
+                <CalendarCheck className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Historias 3280</h3>
-                <p className="text-xs text-gray-500">Expedientes clínicos</p>
+                <h3 className="font-bold text-gray-900 text-sm">Agenda de Citas</h3>
+                <p className="text-xs text-gray-500">Actualización de citas</p>
               </div>
             </div>
             <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-emerald-600 transition-colors" />
@@ -368,7 +374,7 @@ const DoctorDashboardPage = () => {
                 Población Asignada a {doctorProfile?.name || 'su perfil'}
               </h2>
               <p className="text-xs text-gray-500">
-                Solo usted tiene acceso de edición y gestión clínica sobre estos pacientes
+                Gestión de citación y llamadas preventivas (datos clínicos del ERP protegidos y privados)
               </p>
             </div>
             <Link
@@ -409,17 +415,85 @@ const DoctorDashboardPage = () => {
 
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
-                      to="/doctor/clinical-records"
-                      className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs rounded-lg transition-colors"
+                      to={`/doctor/callers?dial=${encodeURIComponent(patient.telefono || patient.phone || '')}&name=${encodeURIComponent(patient.nombre || patient.name || '')}&doc=${encodeURIComponent(patient.documento || patient.document || '')}&patientId=${encodeURIComponent(patient.id || patient.patient_id || '')}`}
+                      className={`px-3 py-1.5 font-semibold text-xs rounded-lg transition-colors inline-flex items-center gap-1 ${
+                        patient.telefono || patient.phone
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-slate-200 text-slate-400 pointer-events-none'
+                      }`}
+                      title="Llamar desde el micrófono de tu PC por SIM 29–32"
                     >
-                      Expediente
+                      <PhoneCall className="h-3.5 w-3.5" />
+                      Llamar desde PC
                     </Link>
-                    <Link
-                      to="/doctor/telemonitoring"
-                      className="px-3 py-1.5 bg-gray-50 text-gray-700 hover:bg-gray-100 font-semibold text-xs rounded-lg transition-colors"
-                    >
-                      Signos
-                    </Link>
+                    <LiveCallButton
+                      callKey={patient.id || patient.patient_id}
+                      idleLabel="Llamar con Agente"
+                      disabled={!(patient.telefono || patient.phone) || callingPatientId === (patient.id || patient.patient_id)}
+                      variant="default"
+                      size="sm"
+                      className="h-7 px-3 font-semibold text-xs rounded-lg inline-flex items-center gap-1"
+                      idleClassName="bg-blue-600 hover:bg-blue-700 text-white border-0"
+                      title="Llamar con Agente IA por Puerto 13 OpenVox"
+                      onClick={async () => {
+                        if (user?.solo_lectura && !user?.puede_lanzar_llamadas) {
+                          toast({
+                            title: 'Permiso Restringido',
+                            description: 'Su usuario está en modo Solo Lectura y no puede lanzar llamadas.',
+                            variant: 'destructive',
+                          });
+                          return;
+                        }
+                        const pid = patient.id || patient.patient_id;
+                        setCallingPatientId(pid);
+                        try {
+                          const execRes = await liveCallLifecycleService.executeLiveCall({
+                            targetKey: pid,
+                            phoneNumber: patient.telefono || patient.phone,
+                            uiOrigin: 'Auxiliares de Enfermería · Panel Principal',
+                            buttonLabel: 'Llamar con Agente',
+                            patientData: {
+                              patientId: pid,
+                              hospitalId: patient.hospital_id || user?.hospitalId || null,
+                              doctorId: doctorProfile?.doctor_id || doctorProfile?.id || user?.doctor_id || null,
+                              nombre: patient.nombre || patient.name,
+                              documento: patient.documento || patient.document || '',
+                              programa3280: patient.program || 'Valoración Preventiva Res. 3280',
+                              motivoLlamada: `Llamada Agente IA Puerto 13 · ${patient.curso_vida || 'Res. 3280'}`,
+                              cursoVida: patient.curso_vida || patient.grupo_vida || '',
+                              curso_vida: patient.curso_vida || patient.grupo_vida || '',
+                              birthdate: patient.fecha_nacimiento || patient.birthdate || null,
+                              edad: patient.edad ?? null,
+                              sex: patient.sex || patient.sexo || null,
+                              sexo: patient.sex || patient.sexo || null,
+                              gsmPort: 13,
+                            },
+                            antiVoicemailConfig: ivrScheduleService.getConfig(),
+                            onSuccess: (res) => {
+                              toast({
+                                title: 'Llamada con Agente completada (Puerto 13)',
+                                description: `${patient.nombre || patient.name} atendido (${res.durationSeconds}s).`,
+                              });
+                            },
+                            onFailure: (err) => {
+                              toast({
+                                title: 'Fallo al Contactar',
+                                description: err?.message || `No se logró contactar a ${patient.nombre || patient.name} por Puerto 13.`,
+                                variant: 'destructive',
+                              });
+                            },
+                          });
+                          if (execRes?.blockedByRecallGuard) {
+                            toast({
+                              title: 'Control de citación activo',
+                              description: execRes.message || `${patient.nombre || patient.name} ya cuenta con cita agendada o llamada atendida.`,
+                            });
+                          }
+                        } finally {
+                          setCallingPatientId(null);
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               ))}

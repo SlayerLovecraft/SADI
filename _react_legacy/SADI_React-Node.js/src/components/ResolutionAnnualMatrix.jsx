@@ -2943,7 +2943,7 @@ function ResolutionAnnualMatrix({
                     onClick={() => setIsRoadmapDayOpen(false)}
                     className="bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs rounded-xl px-5 ml-auto"
                   >
-                    Cerrar Expediente
+                    Cerrar Detalle
                   </Button>
                 </div>
               </div>

@@ -1288,7 +1288,7 @@ export default function DoctorsPage() {
                     <div>
                       <span className="font-bold text-xs text-slate-900 dark:text-white block">Modo Solo Lectura (Consulta)</span>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal block leading-tight mt-0.5">
-                        Solo puede consultar citas, expedientes y alertas clínicas sin realizar llamadas ni envíos.
+                        Solo puede consultar citas y alertas clínicas sin realizar llamadas ni envíos.
                       </span>
                     </div>
                   </div>
@@ -1398,9 +1398,9 @@ export default function DoctorsPage() {
                       <UserCheck className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Editar y Gestionar Pacientes</span>
+                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Gestionar Citas y Contacto</span>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal block leading-tight mt-0.5">
-                        Autoriza la actualización de historias clínicas, datos demográficos y antecedentes.
+                        Autoriza la actualización de citas y datos básicos de contacto (sin acceso a historias clínicas del ERP).
                       </span>
                     </div>
                   </div>

@@ -35,9 +35,7 @@ const BillingPage = lazy(() => import('@/pages/BillingPage'));
 // Doctor Portal Pages (Lazy-loaded)
 const DoctorDashboardPage = lazy(() => import('@/pages/doctor/DoctorDashboardPage'));
 const DoctorPatientsPage = lazy(() => import('@/pages/doctor/DoctorPatientsPage'));
-const DoctorClinicalRecordsPage = lazy(() => import('@/pages/doctor/DoctorClinicalRecordsPage'));
 const DoctorSchedulePage = lazy(() => import('@/pages/doctor/DoctorSchedulePage'));
-const DoctorReportsPage = lazy(() => import('@/pages/doctor/DoctorReportsPage'));
 const DoctorManualCallerPage = lazy(() => import('@/pages/doctor/DoctorManualCallerPage'));
 
 // SADI NOC · Portal Interno de Gestión, Infraestructura y Soporte (100% aislado del hospital)
@@ -292,13 +290,10 @@ function App() {
                   }
                 />
 
+                {/* Expedientes e historias clínicas deshabilitados por privacidad ERP */}
                 <Route
                   path="/doctor/clinical-records"
-                  element={
-                    <ProtectedRoute roles={['doctor', 'super_admin', 'hospital_admin', 'operator']}>
-                      <DoctorClinicalRecordsPage />
-                    </ProtectedRoute>
-                  }
+                  element={<Navigate to="/doctor/dashboard" replace />}
                 />
 
                 <Route
@@ -312,11 +307,7 @@ function App() {
 
                 <Route
                   path="/doctor/reports"
-                  element={
-                    <ProtectedRoute roles={['doctor']}>
-                      <DoctorReportsPage />
-                    </ProtectedRoute>
-                  }
+                  element={<Navigate to="/reports" replace />}
                 />
 
                 <Route

@@ -3,7 +3,7 @@ import { Helmet } from 'react-helmet';
 import { Link } from 'react-router-dom';
 import { 
   User, Search, AlertTriangle, Loader2, Stethoscope, Phone, PhoneCall, Mail, 
-  MapPin, Activity, FolderArchive, ShieldCheck, Heart, ChevronLeft, ChevronRight, X 
+  MapPin, ShieldCheck, ChevronLeft, ChevronRight, X 
 } from 'lucide-react';
 import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';
@@ -161,19 +161,29 @@ const DoctorPatientsPage = () => {
   const handleCallPatient = async (patient) => {
     if (user?.solo_lectura && !user?.puede_lanzar_llamadas) {
       toast({
-        title: "🔒 Permiso Restringido",
+        title: "Permiso Restringido",
         description: "Su usuario tiene permiso de 'Solo Lectura' y no está autorizado para lanzar llamadas.",
         variant: "destructive",
       });
       return;
     }
     const phone = patient.telefono || patient.phone;
+    if (!phone) {
+      toast({
+        title: "Sin número de contacto",
+        description: `${patient.nombre || patient.name} no tiene teléfono registrado para llamar con Agente.`,
+        variant: "destructive",
+      });
+      return;
+    }
     const pid = patient.id || patient.patient_id;
     setCallingPatientId(pid);
     try {
-      await liveCallLifecycleService.executeLiveCall({
+      const execRes = await liveCallLifecycleService.executeLiveCall({
         targetKey: pid,
         phoneNumber: phone,
+        uiOrigin: 'Auxiliares de Enfermería · Mis Pacientes',
+        buttonLabel: 'Llamar con Agente',
         patientData: {
           patientId: pid,
           hospitalId: patient.hospital_id || user?.hospitalId || null,
@@ -181,28 +191,39 @@ const DoctorPatientsPage = () => {
           nombre: patient.nombre || patient.name,
           documento: patient.documento || patient.document || patient.cc || '',
           programa3280: patient.program || 'Valoración Preventiva Res. 3280',
-          motivoLlamada: `Llamada Médica Puerto 13 · ${patient.curso_vida || 'Res. 3280'}`,
+          motivoLlamada: `Llamada Agente IA Puerto 13 · ${patient.curso_vida || 'Res. 3280'}`,
           cursoVida: patient.curso_vida || patient.grupo_vida || '',
           curso_vida: patient.curso_vida || patient.grupo_vida || '',
           birthdate: patient.fecha_nacimiento || patient.birthdate || null,
           edad: patient.edad ?? null,
-          direccion: patient.address || 'Santiago de Cali',
+          sex: patient.sex || patient.sexo || null,
+          sexo: patient.sex || patient.sexo || null,
+          barrio: patient.barrio || '',
+          comuna: patient.comuna || '',
+          direccion: patient.address || patient.direccion || 'Santiago de Cali',
+          gsmPort: 13,
         },
         antiVoicemailConfig: ivrScheduleService.getConfig(),
         onSuccess: (res) => {
           toast({
-            title: "🟢 Llamada exitosa registrada (Puerto 13)",
+            title: "Llamada con Agente completada (Puerto 13)",
             description: `${patient.nombre || patient.name} atendido (${res.durationSeconds}s). Cupo diario restante: ${res.quota?.remainingToday ?? 500} / ${res.quota?.dailyCap ?? 500}.`,
           });
         },
         onFailure: (err) => {
           toast({
             title: "Fallo al Contactar",
-            description: err?.message || `No se logró contactar a ${patient.nombre || patient.name}.`,
+            description: err?.message || `No se logró contactar a ${patient.nombre || patient.name} por Puerto 13.`,
             variant: "destructive",
           });
         },
       });
+      if (execRes?.blockedByRecallGuard) {
+        toast({
+          title: "Control de citación activo",
+          description: execRes.message || `${patient.nombre || patient.name} ya cuenta con cita agendada o llamada atendida.`,
+        });
+      }
     } finally {
       setCallingPatientId(null);
     }
@@ -320,13 +341,16 @@ const DoctorPatientsPage = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredPatients.map((patient) => {
-              const sexLabel = String(patient.sex || patient.sexo || '').toLowerCase().startsWith('f') ? 'Femenino' : 'Masculino';
+              const rawSex = String(patient.sex || patient.sexo || '').trim().toLowerCase();
+              const sexLabel = rawSex.startsWith('f') ? 'Femenino' : rawSex.startsWith('m') ? 'Masculino' : '—';
               const ageLabel = patient.edad !== null && patient.edad !== undefined ? `${patient.edad} años` : '—';
               const barrioComuna = [
                 patient.barrio || patient.vereda || patient.centro_poblado,
                 patient.comuna || patient.corregimiento,
               ].filter(Boolean).join(' · ') || patient.address || patient.direccion || 'Sin registro';
               const hasTelemetry = hasHomeTelemetryDevice(patient);
+              const pid = patient.id || patient.patient_id;
+              const hasPhone = Boolean(patient.telefono || patient.phone);
               return (
                 <div
                   key={patient.id || patient.patient_id}
@@ -389,27 +413,32 @@ const DoctorPatientsPage = () => {
                     </div>
                   </div>
 
-                  {/* Acciones Rápidas */}
-                  <div className="pt-3 border-t border-gray-100 dark:border-slate-800 flex items-center gap-2">
+                  {/* Acciones Rápidas de Llamada (PC SIM 29-32 y Agente IA Puerto 13) */}
+                  <div className="pt-3 border-t border-gray-100 dark:border-slate-800 grid grid-cols-2 gap-2">
                     <Link
-                      to={`/doctor/callers?dial=${encodeURIComponent(patient.telefono || patient.phone || '')}&name=${encodeURIComponent(patient.nombre || patient.name || '')}&doc=${encodeURIComponent(patient.documento || patient.document || '')}&patientId=${encodeURIComponent(patient.id || patient.patient_id || '')}`}
-                      className={`flex-1 py-2 px-3 text-center font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5 ${
-                        patient.telefono || patient.phone
+                      to={`/doctor/callers?dial=${encodeURIComponent(patient.telefono || patient.phone || '')}&name=${encodeURIComponent(patient.nombre || patient.name || '')}&doc=${encodeURIComponent(patient.documento || patient.document || '')}&patientId=${encodeURIComponent(pid || '')}`}
+                      className={`h-9 px-2 text-center font-bold text-[11px] xl:text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1 whitespace-nowrap ${
+                        hasPhone
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           : 'bg-slate-200 text-slate-400 pointer-events-none'
                       }`}
                       title="Llamar desde el micrófono de tu PC por SIM 29–32"
                     >
-                      <PhoneCall className="h-3.5 w-3.5" />
-                      <span>Llamar PC</span>
+                      <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Llamar desde PC</span>
                     </Link>
-                    <Link
-                      to="/doctor/clinical-records"
-                      className="flex-1 py-2 px-3 text-center bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <FolderArchive className="h-3.5 w-3.5" />
-                      <span>Expediente</span>
-                    </Link>
+                    <LiveCallButton
+                      callKey={pid}
+                      idleLabel="Llamar con Agente"
+                      onClick={() => handleCallPatient(patient)}
+                      disabled={!hasPhone || callingPatientId === pid}
+                      variant="default"
+                      size="sm"
+                      className="w-full h-9 px-2 font-bold text-[11px] xl:text-xs rounded-xl shadow-sm flex items-center justify-center gap-1 whitespace-nowrap"
+                      idleClassName="bg-blue-600 hover:bg-blue-700 text-white border-0"
+                      title="Lanzar llamada automática con Agente de Voz IA por Puerto 13 OpenVox"
+                      testId={`agent-call-btn-${pid}`}
+                    />
                   </div>
                 </div>
               );

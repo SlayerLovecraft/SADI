@@ -44,7 +44,7 @@ export function GruposRiesgoBadges({
     return (
       <span
         className={`inline-flex items-center rounded-full font-semibold border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 whitespace-nowrap ${sizeCls} ${className}`}
-        title="Sin grupo de riesgo clínico asignado en historia clínica"
+        title="Sin grupo de riesgo clínico asignado"
       >
         {emptyLabel}
       </span>
