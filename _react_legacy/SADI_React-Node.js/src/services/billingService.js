@@ -39,12 +39,141 @@ export const MESES_ANO = [
   { id: 12, nombre: 'Diciembre', abrev: 'Dic' }
 ];
 
-// Generador determinista auxiliar para distribuir fechas en el mes seleccionado
-function pseudoRng(seed) {
-  let s = Math.abs(seed) || 987654321;
-  return function() {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
+// Formateo real a hora oficial Colombia (UTC-5) sin fechas sintéticas
+export function formatColombiaDateTime(iso) {
+  const dt = iso ? new Date(iso) : null;
+  if (!dt || Number.isNaN(dt.getTime())) {
+    return { date: '', time: '', dateTime: '—' };
+  }
+  const co = new Date(dt.getTime() - 5 * 3600 * 1000);
+  const y = co.getUTCFullYear();
+  const m = String(co.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(co.getUTCDate()).padStart(2, '0');
+  const hh = String(co.getUTCHours()).padStart(2, '0');
+  const mm = String(co.getUTCMinutes()).padStart(2, '0');
+  return {
+    date: `${y}-${m}-${d}`,
+    time: `${hh}:${mm}`,
+    dateTime: `${y}-${m}-${d} ${hh}:${mm}`,
+  };
+}
+
+// Clasificación verídica de cada sesión de llamada en Facturación y RIPS
+export function classifyRealCallSession(sess = {}) {
+  const estadoRaw = String(sess.estado_llamada || '').toLowerCase();
+  const motivoCorte = String(sess.motivo_corte || '').toLowerCase();
+  const duracion = Math.max(0, Number(sess.duracion_segundos) || 0);
+  const transcript = String(sess.transcripcion_completa || '').trim();
+  const sipCode = sess.sip_codigo_respuesta ? Number(sess.sip_codigo_respuesta) : null;
+  const hasUserReply = /\b(user|paciente)\s*:/i.test(transcript);
+  const hasAppointment = Boolean(sess.cita_reagendada_at);
+
+  const isBuzon =
+    Boolean(sess.deteccion_buzon) ||
+    estadoRaw === 'buzon_cortado' ||
+    estadoRaw === 'cancelada_pre_cobro';
+
+  if (isBuzon) {
+    const preCobro = Boolean(sess.cobro_carrier_evitado) || estadoRaw === 'cancelada_pre_cobro';
+    return {
+      code: 'buzon_cortado',
+      label: preCobro ? 'Buzón Pre-Cobro ($0 COP)' : 'Buzón Cortado ($0 COP)',
+      shortLabel: 'Buzón cortado',
+      answered: false,
+      billable: false,
+      hungUpEarly: false,
+      isVoicemail: true,
+      isSipError: false,
+      durationSeconds: 0,
+      billedCop: 0,
+      detail: `Corte automático anti-buzón (${sess.capa_deteccion || 'vapi_amd'}) antes de facturación`,
+    };
+  }
+
+  const isSipTransportFail =
+    (estadoRaw === 'fallida' && duracion === 0) ||
+    (duracion === 0 && (
+      motivoCorte.includes('sip-408') ||
+      motivoCorte.includes('sip-502') ||
+      motivoCorte.includes('sip-503') ||
+      motivoCorte.includes('failed-to-connect') ||
+      motivoCorte.includes('providerfault') ||
+      (sipCode && sipCode >= 400)
+    ));
+
+  if (isSipTransportFail) {
+    return {
+      code: 'fallo_sip',
+      label: sipCode ? `Fallo de red / SIP (${sipCode})` : 'Fallo de red / SIP',
+      shortLabel: sipCode ? `Fallo SIP ${sipCode}` : 'Fallo de red',
+      answered: false,
+      billable: false,
+      hungUpEarly: false,
+      isVoicemail: false,
+      isSipError: true,
+      durationSeconds: 0,
+      billedCop: 0,
+      detail: sess.resumen_ia || `Fallo de conexión troncal SIP (${sess.motivo_corte || `SIP ${sipCode || 'timeout'}`}) · Sin cobro`,
+    };
+  }
+
+  if (duracion > 0 && (isSessionBillable(sess) || estadoRaw === 'completada')) {
+    const billed = Math.round(
+      Number(sess.costo_sadi_cop) > 0
+        ? Number(sess.costo_sadi_cop)
+        : duracion * PRICING_CONSTANTS.PRICE_CALL_PER_SECOND
+    );
+    const hungUpEarly =
+      (motivoCorte === 'customer-ended-call' || motivoCorte.includes('customer-ended')) &&
+      duracion < 25 &&
+      !hasUserReply &&
+      !hasAppointment;
+
+    if (hungUpEarly) {
+      return {
+        code: 'contesto_y_colgo',
+        label: 'Contestó y colgó',
+        shortLabel: 'Contestó y colgó',
+        answered: true,
+        billable: true,
+        hungUpEarly: true,
+        isVoicemail: false,
+        isSipError: false,
+        durationSeconds: duracion,
+        billedCop: billed,
+        detail: `El paciente contestó y colgó a los ${duracion} seg (${sess.motivo_corte || 'customer-ended-call'})`,
+      };
+    }
+
+    return {
+      code: 'contestada',
+      label: hasAppointment ? 'Contestada · Cita agendada' : 'Contestada',
+      shortLabel: hasAppointment ? 'Contestada · Cita' : 'Contestada',
+      answered: true,
+      billable: true,
+      hungUpEarly: false,
+      isVoicemail: false,
+      isSipError: false,
+      durationSeconds: duracion,
+      billedCop: billed,
+      detail: `${duracion} seg hablados con Agente IA${hasAppointment ? ' · Cita confirmada' : ''}`,
+    };
+  }
+
+  return {
+    code: 'no_contesto',
+    label: 'No contestó',
+    shortLabel: 'No contestó',
+    answered: false,
+    billable: false,
+    hungUpEarly: false,
+    isVoicemail: false,
+    isSipError: false,
+    durationSeconds: 0,
+    billedCop: 0,
+    detail: sess.motivo_corte
+      ? `Sin respuesta del paciente (${sess.motivo_corte}) · 0 seg`
+      : '0 seg hablados (sin respuesta del paciente)',
   };
 }
 
@@ -52,9 +181,15 @@ export const billingService = {
   // ----------------------------------------------------------------------------
   // Carga los pacientes REALES desde BD SADI y calcula consumos y entregabilidad
   // ----------------------------------------------------------------------------
-  async getMonthlyBillingData(year = 2026, monthIndex = 11, hospitalId = null) {
-    const safeMonth = Math.min(12, Math.max(1, parseInt(monthIndex) || 11));
-    const mesObj = MESES_ANO.find(m => m.id === safeMonth) || MESES_ANO[10];
+  async getMonthlyBillingData(year = new Date().getFullYear(), monthIndex = new Date().getMonth() + 1, hospitalId = null) {
+    const safeMonth = Math.min(12, Math.max(1, parseInt(monthIndex) || (new Date().getMonth() + 1)));
+    const mesObj = MESES_ANO.find(m => m.id === safeMonth) || MESES_ANO[11];
+
+    // Rango exacto del mes en hora Colombia (UTC-5): 01 00:00 COT = 01 05:00 UTC
+    const endMonth = safeMonth === 12 ? 1 : safeMonth + 1;
+    const endYear = safeMonth === 12 ? year + 1 : year;
+    const startIso = `${year}-${String(safeMonth).padStart(2, '0')}-01T05:00:00.000Z`;
+    const endIso = `${endYear}-${String(endMonth).padStart(2, '0')}-01T05:00:00.000Z`;
 
     // Contar pacientes totales reales en BD SADI sin truncar a 1,000
     let dbPatientsTotalCount = 0;
@@ -67,19 +202,15 @@ export const billingService = {
       dbPatientsTotalCount = 0;
     }
 
-    // Consultar sesiones reales de Vapi / SIP 183 para descontar buzones cortados ($0 COP)
+    // 1. Consultar sesiones reales de llamadas IA en el mes seleccionado
     const sessionsByPatient = new Map();
     try {
-      const startIso = `${year}-${String(safeMonth).padStart(2, '0')}-01T00:00:00.000Z`;
-      const endMonth = safeMonth === 12 ? 1 : safeMonth + 1;
-      const endYear = safeMonth === 12 ? year + 1 : year;
-      const endIso = `${endYear}-${String(endMonth).padStart(2, '0')}-01T00:00:00.000Z`;
-
       let sessQuery = supabase
         .from('vapi_agent_sessions')
         .select('*')
         .gte('created_at', startIso)
-        .lt('created_at', endIso);
+        .lt('created_at', endIso)
+        .order('created_at', { ascending: false });
       if (hospitalId) {
         sessQuery = sessQuery.eq('hospital_id', hospitalId);
       }
@@ -91,22 +222,18 @@ export const billingService = {
         sessionsByPatient.get(pid).push(s);
       });
     } catch {
-      // Si la migración aún no se ejecuta en BD, continúa con fallback determinista
+      // ignore if unavailable
     }
 
-    // Consultar despachos SMS reales en OpenVox SIMs (Puertos 1..32, Puerto 13 activo)
+    // 2. Consultar despachos SMS reales en OpenVox SIMs en el mes seleccionado
     const smsByPatient = new Map();
     try {
-      const startIso = `${year}-${String(safeMonth).padStart(2, '0')}-01T00:00:00.000Z`;
-      const endMonth = safeMonth === 12 ? 1 : safeMonth + 1;
-      const endYear = safeMonth === 12 ? year + 1 : year;
-      const endIso = `${endYear}-${String(endMonth).padStart(2, '0')}-01T00:00:00.000Z`;
-
       let smsQuery = supabase
         .from('openvox_sms_dispatches')
         .select('*')
         .gte('created_at', startIso)
-        .lt('created_at', endIso);
+        .lt('created_at', endIso)
+        .order('created_at', { ascending: false });
       if (hospitalId) {
         smsQuery = smsQuery.eq('hospital_id', hospitalId);
       }
@@ -118,13 +245,37 @@ export const billingService = {
         smsByPatient.get(pid).push(row);
       });
     } catch {
-      // Fallback limpio si tabla OpenVox aún no existe
+      // ignore if unavailable
     }
 
-    // Consultar únicamente pacientes que tuvieron eventos reales este mes o canales acumulados (> 0)
+    // 3. Consultar trazabilidad real de E-mail / SMS de campañas en el mes seleccionado
+    const traceByPatient = new Map();
+    try {
+      let trQuery = supabase
+        .from('campaign_channel_traceability')
+        .select('*')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('created_at', { ascending: false });
+      if (hospitalId) {
+        trQuery = trQuery.eq('hospital_id', hospitalId);
+      }
+      const { data: dbTraces } = await trQuery;
+      (dbTraces || []).forEach(row => {
+        if (!row?.patient_id) return;
+        const pid = String(row.patient_id);
+        if (!traceByPatient.has(pid)) traceByPatient.set(pid, []);
+        traceByPatient.get(pid).push(row);
+      });
+    } catch {
+      // ignore if unavailable
+    }
+
+    // Consultar únicamente pacientes que tuvieron eventos REALES en este mes seleccionado (nunca fantasmas de otros meses)
     const activeIds = Array.from(new Set([
       ...Array.from(sessionsByPatient.keys()),
       ...Array.from(smsByPatient.keys()),
+      ...Array.from(traceByPatient.keys()),
     ])).filter(Boolean);
 
     let patientsRaw = [];
@@ -138,21 +289,6 @@ export const billingService = {
           if (Array.isArray(pChunk)) patientsRaw.push(...pChunk);
         }
       }
-      // También incluir pacientes con conteo_canales registrados directamente (> 0) mediante RPC indexada
-      const { data: chRows } = await supabase.rpc('get_billing_nonzero_canales_patients', {
-        p_hospital_id: hospitalId || null,
-        p_limit: 500,
-      });
-      if (Array.isArray(chRows)) {
-        const seen = new Set(patientsRaw.map((p) => String(p.patient_id || p.id)));
-        chRows.forEach((r) => {
-          const pid = String(r.patient_id || r.id);
-          if (!seen.has(pid)) {
-            seen.add(pid);
-            patientsRaw.push(r);
-          }
-        });
-      }
     } catch {
       patientsRaw = [];
     }
@@ -161,25 +297,28 @@ export const billingService = {
     const logs = [];
 
     patientsRaw.forEach((p, idx) => {
-      const rng = pseudoRng((idx + 1) * 777 + safeMonth * 33 + year);
       const patientIdStr = String(p.patient_id || p.id || '');
       const realSessions = sessionsByPatient.get(patientIdStr) || [];
       const realSms = smsByPatient.get(patientIdStr) || [];
-      
+      const realTraces = traceByPatient.get(patientIdStr) || [];
+
       const edad = p.edad || (p.birthdate ? (new Date().getFullYear() - new Date(p.birthdate).getFullYear()) : 35);
-      const isFemale = (p.sex || 'F').toUpperCase() === 'F';
-      
+      const rawSex = String(p.sex || p.sexo || '').trim().toUpperCase();
+      const isFemale = rawSex.startsWith('F');
+
       // Asignar curso de vida congruente
       let prog = PROGRAMAS_3280.find(pr => edad >= pr.edadMin && edad <= pr.edadMax);
-      if (!prog) prog = PROGRAMAS_3280[4]; // Adultez por defecto
-      
+      if (!prog) prog = PROGRAMAS_3280[4];
+
       const milestone = prog.milestones[(safeMonth - 1) % prog.milestones.length] || prog.milestones[0];
-      
+
       // Tipo y número de documento
-      let tipoDoc = p.tipo_usuario_rips || 'CC';
-      if (edad < 7) tipoDoc = 'RC';
-      else if (edad < 18) tipoDoc = 'TI';
-      
+      let tipoDoc = p.tipo_documento || 'CC';
+      if (!p.tipo_documento) {
+        if (edad < 7) tipoDoc = 'RC';
+        else if (edad < 18) tipoDoc = 'TI';
+      }
+
       const docNum = p.document || p.cedula || `10${idx}890123`;
       const nombreCompleto = p.name || `${p.nombre || 'Paciente'} ${p.apellido || ''}`.trim();
       const partesNombre = nombreCompleto.split(' ');
@@ -187,91 +326,180 @@ export const billingService = {
       const primerApellido = partesNombre[1] || 'SADI';
       const segundoApellido = partesNombre.slice(2).join(' ') || '';
 
-      // Fechas de atención dentro del mes seleccionado
-      const diaAtencion = Math.min(28, Math.max(1, Math.floor(1 + rng() * 27)));
-      const horaAtencion = `${String(Math.floor(8 + rng() * 9)).padStart(2, '0')}:${String(Math.floor(rng() * 60)).padStart(2, '0')}`;
-      const fechaAtencion = `${year}-${String(safeMonth).padStart(2, '0')}-${String(diaAtencion).padStart(2, '0')}`;
-      const fechaHoraAtencion = `${fechaAtencion} ${horaAtencion}`;
+      // Fecha y hora REAL del evento más reciente del paciente en este mes (Colombia UTC-5)
+      const latestEventIso =
+        realSessions[0]?.created_at ||
+        realSms[0]?.created_at ||
+        realTraces[0]?.created_at ||
+        `${year}-${String(safeMonth).padStart(2, '0')}-01T12:00:00.000Z`;
+      const fmtLatest = formatColombiaDateTime(latestEventIso);
+      const fechaAtencion = fmtLatest.date || `${year}-${String(safeMonth).padStart(2, '0')}-01`;
+      const horaAtencion = fmtLatest.time || '08:00';
+      const fechaHoraAtencion = fmtLatest.dateTime;
 
       // ----------------------------------------------------------------------
       // ENTREGABILIDAD Y CONTACTABILIDAD REAL POR CANAL
-      // Regla de Oro: Solo se factura lo entregado con éxito
       // ----------------------------------------------------------------------
-      const canalesRegistrados = p.conteo_canales || {};
-
-      // 1. LLAMADA IA (Regla estricta: buzón cortado o pre-answer SIP 183 = $0 COP)
       let llamadaContestada = false;
+      let llamadaContestoYColgo = false;
       let llamadaCortadaPorBuzon = false;
+      let llamadaFalloSip = false;
       let cortePreCobroCarrier = false;
       let capaDeteccionBuzon = 'none';
       let segundosLlamada = 0;
-      let llamadasIntentos = 1;
+      let cobroLlamada = 0;
+      let llamadasIntentos = realSessions.length;
       let llamadasExitosas = 0;
       let buzonesCortadosPaciente = 0;
       let cortesPreCobroPaciente = 0;
+      const callEvents = [];
 
-      if (realSessions.length > 0) {
-        llamadasIntentos = realSessions.length;
-        realSessions.forEach(sess => {
-          const isBuzon =
-            Boolean(sess.deteccion_buzon) ||
-            sess.estado_llamada === 'buzon_cortado' ||
-            sess.estado_llamada === 'cancelada_pre_cobro';
-          if (isBuzon) {
-            llamadaCortadaPorBuzon = true;
-            buzonesCortadosPaciente += 1;
-            if (sess.cobro_carrier_evitado) {
-              cortePreCobroCarrier = true;
-              cortesPreCobroPaciente += 1;
-            }
-            capaDeteccionBuzon = sess.capa_deteccion || 'pre_answer_sip_183';
-          } else if (isSessionBillable(sess)) {
-            llamadaContestada = true;
-            llamadasExitosas += 1;
-            segundosLlamada += Math.max(0, Number(sess.duracion_segundos) || 0);
+      realSessions.forEach((sess) => {
+        const cls = classifyRealCallSession(sess);
+        const ts = formatColombiaDateTime(sess.created_at);
+        const transcriptSnippet = String(sess.transcripcion_completa || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+
+        if (cls.isVoicemail) {
+          llamadaCortadaPorBuzon = true;
+          buzonesCortadosPaciente += 1;
+          if (sess.cobro_carrier_evitado || sess.estado_llamada === 'cancelada_pre_cobro') {
+            cortePreCobroCarrier = true;
+            cortesPreCobroPaciente += 1;
           }
+          capaDeteccionBuzon = sess.capa_deteccion || 'vapi_amd_post_answer';
+        } else if (cls.isSipError) {
+          llamadaFalloSip = true;
+        } else if (cls.answered) {
+          llamadaContestada = true;
+          llamadasExitosas += 1;
+          segundosLlamada += cls.durationSeconds;
+          cobroLlamada += cls.billedCop;
+          if (cls.hungUpEarly) llamadaContestoYColgo = true;
+        }
+
+        const evtObj = {
+          id: sess.id || sess.vapi_call_id || `call-${Math.random().toString(36).slice(2)}`,
+          vapiCallId: sess.vapi_call_id || null,
+          timestamp: ts.dateTime,
+          code: cls.code,
+          estado: cls.label,
+          shortLabel: cls.shortLabel,
+          answered: cls.answered,
+          billable: cls.billable,
+          hungUpEarly: cls.hungUpEarly,
+          isVoicemail: cls.isVoicemail,
+          isSipError: cls.isSipError,
+          durationSeconds: cls.durationSeconds,
+          billedCop: cls.billedCop,
+          motivoCorte: sess.motivo_corte || null,
+          sipCode: sess.sip_codigo_respuesta || null,
+          detail: cls.detail,
+          transcriptSnippet,
+        };
+        callEvents.push(evtObj);
+
+        logs.push({
+          id: `log-call-${evtObj.id}`,
+          timestamp: ts.dateTime,
+          paciente: nombreCompleto,
+          documento: docNum,
+          canal: 'Llamada IA',
+          estado: cls.label,
+          outcomeCode: cls.code,
+          exito: cls.answered,
+          esContestoYColgo: cls.hungUpEarly,
+          esBuzonCortado: cls.isVoicemail,
+          esFalloSip: cls.isSipError,
+          cobroEvitadoCarrier: Boolean(sess.cobro_carrier_evitado),
+          detalle: transcriptSnippet ? `${cls.detail} · "${transcriptSnippet}"` : cls.detail,
+          facturable: cls.billable,
+          valorCobrado: cls.billedCop,
         });
-      } else {
-        llamadasIntentos = Number(canalesRegistrados.call) || 0;
-        llamadaContestada = false;
+      });
+
+      // Determinar el estado principal más fiel del paciente en llamadas IA
+      const hasFullConversation = callEvents.some((e) => e.code === 'contestada');
+      let estadoLlamadaPrincipal = 'no_contesto';
+      let etiquetaLlamadaPrincipal = 'No contestó';
+      if (hasFullConversation) {
+        estadoLlamadaPrincipal = 'contestada';
+        etiquetaLlamadaPrincipal = 'Contestada';
+      } else if (llamadaContestoYColgo) {
+        estadoLlamadaPrincipal = 'contesto_y_colgo';
+        etiquetaLlamadaPrincipal = 'Contestó y colgó';
+      } else if (llamadaContestada) {
+        estadoLlamadaPrincipal = 'contestada';
+        etiquetaLlamadaPrincipal = 'Contestada';
+      } else if (llamadaCortadaPorBuzon) {
+        estadoLlamadaPrincipal = 'buzon_cortado';
+        etiquetaLlamadaPrincipal = 'Buzón cortado';
+      } else if (llamadaFalloSip && !callEvents.some((e) => e.code === 'no_contesto')) {
+        estadoLlamadaPrincipal = 'fallo_sip';
+        etiquetaLlamadaPrincipal = callEvents[0]?.shortLabel || 'Fallo de red / SIP';
       }
 
-      const cobroLlamada = llamadaContestada ? (segundosLlamada * PRICING_CONSTANTS.PRICE_CALL_PER_SECOND) : 0;
-
-      // 2. WHATSAPP
-      const waIntentos = Number(canalesRegistrados.whatsapp) || 0;
-      const waExitosos = waIntentos;
-      const waEntregado = waExitosos > 0;
+      // 2. WHATSAPP (solo si existen envíos reales)
+      const waTraces = realTraces.filter((t) => String(t.canal || '').toLowerCase().includes('whatsapp'));
+      const waIntentos = waTraces.length;
+      const waExitosos = waTraces.filter((t) => ['entregado', 'enviado', 'sent', 'delivered', 'exitoso'].includes(String(t.estado || '').toLowerCase())).length;
       const cobroWa = waExitosos * PRICING_CONSTANTS.PRICE_WA_UTILITY;
 
-      // 3. SMS (Exclusivo vía OpenVox SIM Cards 1..32; intentos fallidos purgados = $0 COP)
-      let smsIntentos = 0;
+      // 3. SMS (Exclusivo vía OpenVox SIM Cards; intentos fallidos purgados = $0 COP)
+      let smsIntentos = realSms.length;
       let smsExitosos = 0;
       let smsWinningPort = null;
       let smsPurgedCount = 0;
-
-      if (realSms.length > 0) {
-        smsIntentos = realSms.length;
-        realSms.forEach(s => {
-          if (s.status === 'sent') {
-            smsExitosos += 1;
-            smsWinningPort = s.winning_port || smsWinningPort;
-          }
-          if (Array.isArray(s.purged_ports)) {
-            smsPurgedCount += s.purged_ports.length;
-          }
+      realSms.forEach((s) => {
+        const ts = formatColombiaDateTime(s.created_at);
+        const ok = s.status === 'sent';
+        if (ok) {
+          smsExitosos += 1;
+          smsWinningPort = s.winning_port || smsWinningPort;
+        }
+        if (Array.isArray(s.purged_ports)) {
+          smsPurgedCount += s.purged_ports.length;
+        }
+        logs.push({
+          id: `log-sms-${s.id || `${patientIdStr}-${ts.dateTime}`}`,
+          timestamp: ts.dateTime,
+          paciente: nombreCompleto,
+          documento: docNum,
+          canal: 'SMS OpenVox GSM',
+          estado: ok ? 'Entregado SIM' : 'Sin Señal (Purgado $0 COP)',
+          exito: ok,
+          detalle: ok
+            ? (s.winning_port ? `Enviado vía Puerto SIM ${s.winning_port}` : 'Confirmación SIM Gateway OpenVox')
+            : (s.error_reason || 'Puertos SIM sin señal — intento eliminado'),
+          facturable: ok,
+          valorCobrado: ok ? PRICING_CONSTANTS.PRICE_SMS : 0,
         });
-      } else {
-        smsIntentos = Number(canalesRegistrados.sms) || 0;
-        smsExitosos = smsIntentos;
-      }
-      const smsEntregado = smsExitosos > 0;
+      });
       const cobroSms = smsExitosos * PRICING_CONSTANTS.PRICE_SMS;
 
-      // 4. E-MAIL
-      const emailIntentos = Number(canalesRegistrados.email) || 0;
-      const emailExitosos = emailIntentos;
-      const emailEntregado = emailExitosos > 0;
+      // 4. E-MAIL (solo registros reales de trazabilidad del mes)
+      const emailTraces = realTraces.filter((t) => {
+        const c = String(t.canal || '').toLowerCase();
+        return c.includes('mail') || c.includes('correo');
+      });
+      const emailIntentos = emailTraces.length;
+      let emailExitosos = 0;
+      emailTraces.forEach((em) => {
+        const ts = formatColombiaDateTime(em.created_at);
+        const ok = ['entregado', 'enviado', 'sent', 'delivered', 'exitoso'].includes(String(em.estado || '').toLowerCase());
+        if (ok) emailExitosos += 1;
+        logs.push({
+          id: `log-email-${em.id || `${patientIdStr}-${ts.dateTime}`}`,
+          timestamp: ts.dateTime,
+          paciente: nombreCompleto,
+          documento: docNum,
+          canal: 'E-mail',
+          estado: ok ? 'Entregado' : 'Falló Entrega',
+          exito: ok,
+          detalle: em.detalle || (ok ? 'Recibido en bandeja de entrada' : 'Error de envío SMTP'),
+          facturable: ok,
+          valorCobrado: ok ? PRICING_CONSTANTS.PRICE_EMAIL : 0,
+        });
+      });
       const cobroEmail = emailExitosos * PRICING_CONSTANTS.PRICE_EMAIL;
 
       // TOTAL EXACTO FACTURADO AL HOSPITAL POR ESTE PACIENTE
@@ -288,13 +516,13 @@ export const billingService = {
         edad,
         genero: isFemale ? 'F' : 'M',
         generoTexto: isFemale ? 'Femenino' : 'Masculino',
-        telefono: p.phone || p.telefono || '+573001234567',
-        email: p.email || `${primerNombre.toLowerCase()}.${primerApellido.toLowerCase()}@hospital.gov.co`,
+        telefono: p.phone || p.telefono || 'Sin registro',
+        email: p.email || 'Sin registro',
         cursoVida: prog,
         curso_vida: p.curso_vida || prog?.key || 'adultez',
         grupo_riesgo: p.grupo_riesgo || null,
         grupos_riesgo: Array.isArray(p.grupos_riesgo) ? p.grupos_riesgo : [],
-        hito3280: milestone?.hito || 'Control Integral Res. 3280',
+        hito3280: realSessions[0]?.motivo_llamada || milestone?.hito || 'Seguimiento Preventivo',
         cups: PRICING_CONSTANTS.CODIGO_CUPS,
         municipio: { cod: p.cod_municipio_dane || '76001', nombre: p.city || 'Santiago de Cali' },
         zona: p.zona || 'Urbana',
@@ -304,9 +532,13 @@ export const billingService = {
         horaAtencion,
         fechaHoraAtencion,
 
-        // Métricas de entrega y éxito
+        // Métricas verídicas de entrega y éxito
         contactadoExitoso: llamadaContestada,
+        estadoLlamadaPrincipal,
+        etiquetaLlamadaPrincipal,
+        llamadaContestoYColgo,
         llamadaCortadaPorBuzon,
+        llamadaFalloSip,
         cortePreCobroCarrier,
         capaDeteccionBuzon,
         buzonesCortados: buzonesCortadosPaciente,
@@ -314,6 +546,7 @@ export const billingService = {
         segundosLlamada,
         llamadasIntentos,
         llamadasExitosas,
+        callEvents,
         waIntentos,
         waExitosos,
         smsIntentos,
@@ -332,79 +565,11 @@ export const billingService = {
       };
 
       patients.push(pacienteData);
-
-      // Crear logs detallados de eventos para auditoría de facturación
-      const callEstado = llamadaContestada
-        ? 'Contestada'
-        : llamadaCortadaPorBuzon
-        ? (cortePreCobroCarrier ? 'Buzón Pre-Cobro ($0 COP)' : 'Buzón Cortado ($0 COP)')
-        : 'No Contestó';
-      const callDetalle = llamadaContestada
-        ? `${segundosLlamada} seg hablados con IA`
-        : llamadaCortadaPorBuzon
-        ? `Corte automático anti-buzón (${capaDeteccionBuzon}) antes de facturación`
-        : '0 seg hablados (corte previo al salto a buzón)';
-
-      logs.push({
-        id: `log-call-${pacienteData.id}`,
-        timestamp: `${fechaAtencion} ${horaAtencion}`,
-        paciente: nombreCompleto,
-        documento: docNum,
-        canal: 'Llamada IA',
-        estado: callEstado,
-        exito: llamadaContestada,
-        esBuzonCortado: llamadaCortadaPorBuzon,
-        cobroEvitadoCarrier: cortePreCobroCarrier,
-        detalle: callDetalle,
-        facturable: llamadaContestada,
-        valorCobrado: Math.round(cobroLlamada)
-      });
-
-      logs.push({
-        id: `log-wa-${pacienteData.id}`,
-        timestamp: `${fechaAtencion} ${horaAtencion}`,
-        paciente: nombreCompleto,
-        documento: docNum,
-        canal: 'WhatsApp',
-        estado: waEntregado ? 'Entregado' : 'Falló Entrega',
-        exito: waEntregado,
-        detalle: waEntregado ? 'Entregado en terminal (Doble check)' : 'Número no tiene WhatsApp / Desconectado',
-        facturable: waEntregado,
-        valorCobrado: Math.round(cobroWa)
-      });
-
-      if (smsIntentos > 0) {
-        logs.push({
-          id: `log-sms-${pacienteData.id}`,
-          timestamp: `${fechaAtencion} ${horaAtencion}`,
-          paciente: nombreCompleto,
-          documento: docNum,
-          canal: 'SMS OpenVox GSM',
-          estado: smsEntregado ? 'Entregado SIM' : 'Sin Señal (Purgado $0 COP)',
-          exito: smsEntregado,
-          detalle: smsEntregado
-            ? (smsWinningPort ? `Enviado vía Puerto SIM ${smsWinningPort} (purgados: ${smsPurgedCount})` : 'Confirmación SIM Gateway OpenVox')
-            : 'Puertos SIM sin señal — intento eliminado para evitar reenvío',
-          facturable: smsEntregado,
-          valorCobrado: Math.round(cobroSms)
-        });
-      }
-
-      if (emailIntentos > 0) {
-        logs.push({
-          id: `log-email-${pacienteData.id}`,
-          timestamp: `${fechaAtencion} ${horaAtencion}`,
-          paciente: nombreCompleto,
-          documento: docNum,
-          canal: 'E-mail',
-          estado: emailEntregado ? 'Entregado' : 'Rebotado (Bounce)',
-          exito: emailEntregado,
-          detalle: emailEntregado ? 'Recibido en bandeja de entrada' : 'Buzón lleno o dominio inactivo',
-          facturable: emailEntregado,
-          valorCobrado: Math.round(cobroEmail)
-        });
-      }
     });
+
+    // Ordenar pacientes y logs por fecha más reciente primero
+    patients.sort((a, b) => String(b.fechaHoraAtencion || '').localeCompare(String(a.fechaHoraAtencion || '')));
+    logs.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
 
     // ------------------------------------------------------------------------
     // CONSOLIDADO Y TOTALES EXACTOS DEL MES

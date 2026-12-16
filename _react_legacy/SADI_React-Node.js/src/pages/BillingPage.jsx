@@ -41,10 +41,16 @@ import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
 
+const getCurrentColombiaYearMonth = () => {
+  const co = new Date(Date.now() - 5 * 3600 * 1000);
+  return { year: co.getUTCFullYear(), month: co.getUTCMonth() + 1 };
+};
+
 const BillingPage = () => {
   const { user } = useAuth();
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [selectedMonth, setSelectedMonth] = useState(11); // Noviembre por defecto
+  const initialYm = useMemo(() => getCurrentColombiaYearMonth(), []);
+  const [selectedYear, setSelectedYear] = useState(initialYm.year);
+  const [selectedMonth, setSelectedMonth] = useState(initialYm.month);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCursoVida, setSelectedCursoVida] = useState('todos');
   const [selectedPatientModal, setSelectedPatientModal] = useState(null);
@@ -107,7 +113,7 @@ const BillingPage = () => {
         logChannelFilter === 'todos' ||
         (logChannelFilter === 'llamada' && l.canal === 'Llamada IA') ||
         (logChannelFilter === 'whatsapp' && l.canal === 'WhatsApp') ||
-        (logChannelFilter === 'sms' && l.canal === 'SMS') ||
+        (logChannelFilter === 'sms' && String(l.canal || '').toLowerCase().includes('sms')) ||
         (logChannelFilter === 'email' && l.canal === 'E-mail');
 
       const matchStatus =
@@ -572,10 +578,12 @@ const BillingPage = () => {
                         {/* Envíos Efectivos */}
                         <td className="py-3 px-3">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-100 dark:border-emerald-800/60" title="WhatsApp Entregado">
-                              <MessageSquare className="h-3 w-3" />
-                              {p.waExitosos} WA
-                            </span>
+                            {p.waExitosos > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-100 dark:border-emerald-800/60" title="WhatsApp Entregado">
+                                <MessageSquare className="h-3 w-3" />
+                                {p.waExitosos} WA
+                              </span>
+                            )}
                             {p.smsExitosos > 0 && (
                               <span className="inline-flex items-center gap-1 text-[11px] bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded border border-purple-100 dark:border-purple-800/60" title="SMS Recibido">
                                 <Send className="h-3 w-3" />
@@ -588,15 +596,39 @@ const BillingPage = () => {
                                 {p.emailExitosos} Mail
                               </span>
                             )}
+                            {p.waExitosos === 0 && p.smsExitosos === 0 && p.emailExitosos === 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                                <PhoneCall className="h-3 w-3 text-blue-500" />
+                                {p.llamadasIntentos} {p.llamadasIntentos === 1 ? 'llamada' : 'llamadas'}
+                              </span>
+                            )}
                           </div>
                         </td>
 
                         {/* Llamada */}
                         <td className="py-3 px-3">
-                          {p.contactadoExitoso ? (
+                          {p.estadoLlamadaPrincipal === 'contesto_y_colgo' ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded font-bold border border-amber-200 dark:border-amber-800/60"
+                              title="El paciente contestó la llamada y colgó antes de finalizar"
+                            >
+                              <PhoneCall className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                              Contestó y colgó · {p.segundosLlamada}s (${p.cobroDesglose.llamadas.toLocaleString('es-CO')})
+                            </span>
+                          ) : p.contactadoExitoso ? (
                             <span className="inline-flex items-center gap-1 text-[11px] bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded font-bold border border-blue-200 dark:border-blue-800/60">
                               <PhoneCall className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                              {p.segundosLlamada}s (${p.cobroDesglose.llamadas.toLocaleString('es-CO')})
+                              Contestada · {p.segundosLlamada}s (${p.cobroDesglose.llamadas.toLocaleString('es-CO')})
+                            </span>
+                          ) : p.estadoLlamadaPrincipal === 'buzon_cortado' ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 px-2 py-0.5 rounded font-semibold border border-orange-200 dark:border-orange-800/60">
+                              <XCircle className="h-3 w-3 text-orange-500" />
+                              Buzón cortado ($0 COP)
+                            </span>
+                          ) : p.estadoLlamadaPrincipal === 'fallo_sip' ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded font-semibold border border-rose-200 dark:border-rose-800/60">
+                              <AlertCircle className="h-3 w-3 text-rose-500" />
+                              {p.etiquetaLlamadaPrincipal || 'Fallo de red / SIP'} ($0 COP)
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded font-medium border border-slate-200 dark:border-slate-700">
@@ -725,13 +757,18 @@ const BillingPage = () => {
                           {log.canal}
                         </td>
                         <td className="py-2.5 px-3">
-                          {log.exito ? (
+                          {log.esContestoYColgo ? (
+                            <span className="inline-flex items-center gap-1 font-sans font-bold px-2 py-0.5 rounded text-[11px] bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                              <PhoneCall className="h-3 w-3" />
+                              {log.estado}
+                            </span>
+                          ) : log.exito ? (
                             <span className="inline-flex items-center gap-1 font-sans font-bold px-2 py-0.5 rounded text-[11px] bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
                               <CheckCircle className="h-3 w-3" />
                               {log.estado}
                             </span>
                           ) : log.esBuzonCortado ? (
-                            <span className="inline-flex items-center gap-1 font-sans font-bold px-2 py-0.5 rounded text-[11px] bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                            <span className="inline-flex items-center gap-1 font-sans font-bold px-2 py-0.5 rounded text-[11px] bg-orange-100 dark:bg-orange-950/70 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800/60">
                               <XCircle className="h-3 w-3" />
                               {log.estado}
                             </span>
@@ -848,13 +885,25 @@ const BillingPage = () => {
                         <tr>
                           <td className="py-2.5 px-3 font-medium">Llamada IA Vapi + OpenVox GSM</td>
                           <td className="py-2.5 px-3">
-                            {selectedPatientModal.contactadoExitoso ? (
+                            {selectedPatientModal.estadoLlamadaPrincipal === 'contesto_y_colgo' ? (
+                              <span className="text-amber-700 dark:text-amber-400 font-bold">
+                                Contestó y colgó ({selectedPatientModal.segundosLlamada} seg)
+                              </span>
+                            ) : selectedPatientModal.contactadoExitoso ? (
                               <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                                ✓ Contestada ({selectedPatientModal.segundosLlamada} seg)
+                                Contestada ({selectedPatientModal.segundosLlamada} seg)
+                              </span>
+                            ) : selectedPatientModal.estadoLlamadaPrincipal === 'buzon_cortado' ? (
+                              <span className="text-orange-600 dark:text-orange-400 font-semibold">
+                                Buzón cortado (0 seg · $0 COP)
+                              </span>
+                            ) : selectedPatientModal.estadoLlamadaPrincipal === 'fallo_sip' ? (
+                              <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                                {selectedPatientModal.etiquetaLlamadaPrincipal || 'Fallo de red / SIP'} ($0 COP)
                               </span>
                             ) : (
                               <span className="text-rose-600 dark:text-rose-400 font-medium">
-                                ✗ No contestó (0 seg)
+                                No contestó (0 seg)
                               </span>
                             )}
                           </td>
@@ -863,28 +912,30 @@ const BillingPage = () => {
                             ${selectedPatientModal.cobroDesglose.llamadas.toLocaleString('es-CO')}
                           </td>
                         </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-medium">WhatsApp Recordatorio (Utility)</td>
-                          <td className="py-2.5 px-3">
-                            {selectedPatientModal.waExitosos > 0 ? (
-                              <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓ Entregado al dispositivo</span>
-                            ) : (
-                              <span className="text-rose-600 dark:text-rose-400 font-medium">✗ No entregado</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">${PRICING_CONSTANTS.PRICE_WA_UTILITY.toFixed(2)}</td>
-                          <td className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-white">
-                            ${selectedPatientModal.cobroDesglose.whatsapp.toLocaleString('es-CO')}
-                          </td>
-                        </tr>
+                        {selectedPatientModal.waIntentos > 0 && (
+                          <tr>
+                            <td className="py-2.5 px-3 font-medium">WhatsApp Recordatorio (Utility)</td>
+                            <td className="py-2.5 px-3">
+                              {selectedPatientModal.waExitosos > 0 ? (
+                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">Entregado al dispositivo</span>
+                              ) : (
+                                <span className="text-rose-600 dark:text-rose-400 font-medium">No entregado</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">${PRICING_CONSTANTS.PRICE_WA_UTILITY.toFixed(2)}</td>
+                            <td className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-white">
+                              ${selectedPatientModal.cobroDesglose.whatsapp.toLocaleString('es-CO')}
+                            </td>
+                          </tr>
+                        )}
                         {selectedPatientModal.smsIntentos > 0 && (
                           <tr>
                             <td className="py-2.5 px-3 font-medium">Mensaje de Texto SMS</td>
                             <td className="py-2.5 px-3">
                               {selectedPatientModal.smsExitosos > 0 ? (
-                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓ Recibido (DELIVRD)</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">Recibido (DELIVRD)</span>
                               ) : (
-                                <span className="text-rose-600 dark:text-rose-400 font-medium">✗ Fallo de entrega</span>
+                                <span className="text-rose-600 dark:text-rose-400 font-medium">Fallo de entrega</span>
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-right">${PRICING_CONSTANTS.PRICE_SMS.toFixed(2)}</td>
@@ -898,9 +949,9 @@ const BillingPage = () => {
                             <td className="py-2.5 px-3 font-medium">Correo Electrónico Informativo</td>
                             <td className="py-2.5 px-3">
                               {selectedPatientModal.emailExitosos > 0 ? (
-                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓ Entregado en bandeja</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">Entregado en bandeja</span>
                               ) : (
-                                <span className="text-rose-600 dark:text-rose-400 font-medium">✗ Rebotado (Bounce)</span>
+                                <span className="text-rose-600 dark:text-rose-400 font-medium">Rebotado (Bounce)</span>
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-right">${PRICING_CONSTANTS.PRICE_EMAIL.toFixed(2)}</td>
@@ -913,6 +964,48 @@ const BillingPage = () => {
                     </table>
                   </div>
                 </div>
+
+                {/* Historial real de intentos de llamada del paciente */}
+                {Array.isArray(selectedPatientModal.callEvents) && selectedPatientModal.callEvents.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider mb-2">
+                      Detalle Real de Llamadas ({selectedPatientModal.callEvents.length})
+                    </h4>
+                    <div className="space-y-2">
+                      {selectedPatientModal.callEvents.map((evt) => (
+                        <div
+                          key={evt.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              {evt.timestamp}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                                evt.hungUpEarly
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                  : evt.answered
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                  : evt.isVoicemail
+                                  ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300'
+                                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                              }`}
+                            >
+                              {evt.estado} · {evt.durationSeconds}s · ${evt.billedCop.toLocaleString('es-CO')} COP
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300">{evt.detail}</p>
+                          {evt.transcriptSnippet && (
+                            <p className="text-[11px] italic text-slate-500 dark:text-slate-400 border-l-2 border-slate-300 dark:border-slate-600 pl-2">
+                              "{evt.transcriptSnippet}"
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Visor RIPS JSON Oficial */}
                 <div>

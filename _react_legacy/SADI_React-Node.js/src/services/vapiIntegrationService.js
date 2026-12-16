@@ -142,7 +142,7 @@ export const vapiIntegrationService = {
       ? `"${minorOpening} Te habla Camila, tu asistente de salud del ${patient.hospital_name || 'Hospital Central SADI'} en convenio con tu EPS ${patient.eps}."\n   - REGLA OBLIGATORIA CURSOS DE VIDA A, B y C: SIEMPRE debes comenzar la llamada exactamente con la frase: "${minorOpening}" (usando 'Buenos Días', 'Buenas Tardes' o 'Buena Noche' según la hora actual) y dirigir la conversación a la persona o acudiente responsable del menor.`
       : `"Hola! ${tiempoSaludo}, ${patient.nombre.split(' ')[0]}, te habla Camila, tu asistente de salud del ${patient.hospital_name || 'Hospital Central SADI'} en convenio con tu EPS ${patient.eps}."`;
 
-    return `Eres la Asistente Médica de Voz de SADI (Sistema de Apoyo para Demanda Inducida) y de la IPS asignada. Tu objetivo es brindar acompañamiento telefónico humanizado, cálido, empático y clínicamente riguroso basado en la Resolución 3280 de 2018 de Colombia.
+    return `Eres el asistente de voz de Sádi de la IPS asignada. Tu objetivo es ser directo, cálido, breve e ir al grano para revisar controles médicos pendientes y agendar citas (PROHIBIDO mencionar "Resolución", "3280" ni términos burocráticos).
 
 === DATOS EN TIEMPO REAL DEL PACIENTE ===
 - Nombre Completo: ${patient.nombre}
@@ -294,16 +294,16 @@ ${atencionesSummary}
       },
       voice: {
         provider: '11labs',
-        voiceId: 'pFZP5JQG7iQjIQuC4Bku', // Voz médica en español latino
-        stability: 0.5,
-        similarityBoost: 0.8
+        voiceId: 'rQL1u1Bcejy1WQlsL25N',
+        model: 'eleven_turbo_v2_5',
+        language: 'es',
       },
       voicemailDetection,
       voicemailMessage,
       silenceTimeoutSeconds: 18,
       firstMessage: isMinorABC
-        ? `${minorOpening} Te habla Camila del ${patient.hospital_name || 'Hospital Central SADI'}. ${activeAlert ? 'Me comunico de urgencia por la medición alterada registrada en su equipo domiciliario.' : 'Nos comunicamos para coordinar la cita preventiva de la Resolución 3280. Por favor marca 1 en tu teléfono si confirmas la asistencia, o marca 2 si deseas reagendar.'}`
-        : `Hola ${patient.nombre.split(' ')[0]}, te habla Camila del ${patient.hospital_name || 'Hospital Central SADI'}. ${activeAlert ? 'Te contacto de urgencia por la medición alterada que registraste en tu equipo domiciliario.' : 'Te llamamos para coordinar tu cita preventiva de la Resolución 3280. Por favor marca 1 en tu teléfono si confirmas tu asistencia, o marca 2 si deseas reagendar.'}`,
+        ? `${minorOpening} Le habla el asistente de Sádi de ${patient.hospital_name || 'E P S Sádi Salud'}. ${activeAlert ? 'Me comunico con urgencia por una alerta registrada en su equipo domiciliario.' : 'Le llamo para revisar y agendar los controles médicos pendientes del menor. ¿Hablo con el acudiente responsable?'}`
+        : `Hola, ${tiempoSaludo}, ${patient.nombre.split(' ')[0]}. Le habla el asistente de Sádi de ${patient.hospital_name || 'E P S Sádi Salud'}. ${activeAlert ? 'Me comunico con urgencia por una alerta registrada en su equipo domiciliario.' : 'Le llamo para revisar y agendar sus controles médicos pendientes. ¿Hablo con ' + patient.nombre + '?'}`,
       server: {
         url: webhookUrl
       },

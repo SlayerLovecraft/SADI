@@ -550,22 +550,19 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     const firstName = patientFullName.split(/\s+/)[0] || patientFullName;
-    const spokenCursoShort = String(res3280Plan?.cursoLabel || "")
-      .replace(/\s*\([^)]*\)\s*/g, "")
-      .trim() || "su etapa de vida";
     const birthdayPhrase = res3280Plan?.upcomingBirthdayNote
-      ? ` Aprovechamos antes de que cumpla ${res3280Plan.ageDetails.turningAge} años para verificar sus atenciones preventivas del curso de vida de ${spokenCursoShort}.`
+      ? ` Antes de que cumpla ${res3280Plan.ageDetails.turningAge} años queremos revisar y agendar sus controles médicos pendientes.`
       : res3280Plan
-        ? ` Nos comunicamos para verificar sus atenciones preventivas de la resolución treinta y dos ochenta del dos mil dieciocho correspondientes a su curso de vida de ${spokenCursoShort}.`
+        ? ` Le llamo para revisar y agendar sus controles médicos pendientes.`
         : "";
 
-    // Paso 1 solo voz natural Sí o No (sin teclado) y pronunciación explícita "Sádi" / "E P S Sádi Salud"
+    // Paso 1 directo, breve, al grano, solo voz Sí o No (sin mencionar Resolución ni burocracia)
     const resolvedFirstMessage = isMinorABC
       ? existingFirstMsg.startsWith(minorOpening!)
         ? ttsSpanishSafe(existingFirstMsg)
-        : `${minorOpening} Le habla el asistente clínico de Sádi, en convenio con ${spokenHospitalName}, para revisar las atenciones preventivas de ${patientFullName} de la resolución treinta y dos ochenta del dos mil dieciocho. ¿Me confirma por favor si hablo con la persona o acudiente responsable? Puede responderme sí o no.`
+        : `${minorOpening} Le habla el asistente de Sádi de ${spokenHospitalName}, para revisar y agendar los controles médicos pendientes de ${patientFullName}. ¿Hablo con el acudiente responsable?`
       : !hasCampaignDialogue && res3280Plan
-        ? `Hola, ${tiempoSaludo}, ${firstName}. Le habla el asistente virtual de Sádi, en convenio con ${spokenHospitalName}.${birthdayPhrase} ¿Me confirma por favor si hablo con ${patientFullName}? Puede responderme sí o no.`
+        ? `Hola, ${tiempoSaludo}, ${firstName}. Le habla el asistente de Sádi de ${spokenHospitalName}.${birthdayPhrase} ¿Hablo con ${patientFullName}?`
         : existingFirstMsg
           ? ttsSpanishSafe(existingFirstMsg)
           : undefined;
@@ -678,11 +675,11 @@ export const handler = async (req: Request): Promise<Response> => {
     const serverBlock: Record<string, unknown> = { url: webhookUrl };
     if (webhookSecret) serverBlock.secret = webhookSecret;
 
-    // Leer modelo y voz vivos del asistente Vapi una sola vez (para forzar idioma español 100%)
+    // Leer modelo y voz vivos del asistente Vapi (evita HTTP 400 si una voz BYOK 11labs aún no está vinculada en Vapi)
     let modelProvider = "openai";
     let modelName = "gpt-5.6-terra";
     let modelTemp: number | undefined = undefined;
-    let liveVoiceId = "bnes5tb6xZ5GxqUjhUSq";
+    let liveVoiceId = String(Deno.env.get("SADI_VOICE_ID") || "bnes5tb6xZ5GxqUjhUSq").trim();
     try {
       const asstCtrl = new AbortController();
       const asstTimer = setTimeout(() => asstCtrl.abort(), 4500);
@@ -700,7 +697,9 @@ export const handler = async (req: Request): Promise<Response> => {
         if (liveModel?.provider) modelProvider = String(liveModel.provider);
         if (liveModel?.model) modelName = String(liveModel.model);
         if (typeof liveModel?.temperature === "number") modelTemp = liveModel.temperature;
-        if (liveAssistant?.voice?.voiceId) liveVoiceId = String(liveAssistant.voice.voiceId);
+        if (!Deno.env.get("SADI_VOICE_ID") && liveAssistant?.voice?.voiceId) {
+          liveVoiceId = String(liveAssistant.voice.voiceId);
+        }
       }
     } catch (asstErr) {
       console.warn("No se pudo leer modelo vivo del asistente Vapi, usando valores por defecto:", asstErr);
@@ -716,7 +715,7 @@ export const handler = async (req: Request): Promise<Response> => {
         "REGLAS FONÉTICAS OBLIGATORIAS:",
         "- Escribe y pronuncia siempre 'Sádi' (con acento en la primera sílaba: SA-di; NUNCA digas 'Sadí').",
         "- Di siempre 'E P S' separado si aparece en el nombre de la entidad (ej. 'E P S Sádi Salud').",
-        "- Si el texto menciona 3280, pronúncialo siempre como 'resolución treinta y dos ochenta del dos mil dieciocho'.",
+        "- PROHIBIDO mencionar 'Resolución', 'Resolución 3280', '3280', 'normativa' o 'demanda inducida'. Ve siempre directo al grano.",
         "- Formula SIEMPRE cada pregunta con signos de interrogación reales (¿...?) y tono claro de pregunta.",
         "",
         "# IDENTIDAD Y LÍMITE ESTRICTO DE CAMPAÑA",
@@ -821,35 +820,36 @@ export const handler = async (req: Request): Promise<Response> => {
         "# IDIOMA ÚNICO OBLIGATORIO: ESPAÑOL DE COLOMBIA 100%",
         "- Habla ÚNICA Y EXCLUSIVAMENTE en español de Colombia durante toda la llamada.",
         "- PROHIBIDO ABSOLUTAMENTE pronunciar palabras, conectores, muletillas o despedidas en inglés ('Hold on', 'Just a sec', 'Wait', 'Okay', 'Goodbye') o en francés ('trois', 'quatre', 'comme', etc.) o cualquier otro idioma.",
-        "- NUNCA uses listas numeradas como '1.', '2.', '3.', '4.' al hablar en voz alta: expresa siempre todo en frases fluidas en español natural usando conectores como 'primero', 'también' y 'por último'.",
+        "- NUNCA uses listas numeradas como '1.', '2.', '3.', '4.' al hablar en voz alta: expresa siempre todo en frases cortas y naturales.",
+        "- REGLAS DE ESTILO DIRECTO (AL GRANO):",
+        "  * Sé directo, claro, cálido y conciso. Cero discursos largos, cero introducciones burocráticas.",
+        "  * PROHIBIDO mencionar en voz alta 'Resolución', 'Resolución 3280', '3280', 'normativa', 'demanda inducida' ni 'curso de vida'. Habla siempre de forma sencilla sobre sus controles médicos o citas pendientes.",
         "- REGLAS FONÉTICAS OBLIGATORIAS:",
         "  * Escribe y pronuncia SIEMPRE 'Sádi' (con acento tónico en la primera sílaba: SA-di; NUNCA 'Sadí').",
         "  * Pronuncia siempre la entidad como '" + spokenHospitalName + "' (separando 'E P S' para que suene claro).",
-        "  * Pronuncia siempre 'resolución treinta y dos ochenta del dos mil dieciocho' (NUNCA 'tres mil doscientos ochenta').",
         "  * Di siempre 'Doctora' o 'Doctor' completo (nunca la abreviatura 'Dra.' o 'Dr.').",
         "- REGLA DE ENTONACIÓN INTERROGATIVA:",
         "  * TODA pregunta que hagas al paciente DEBE redactarse obligatoriamente como una pregunta real abriendo con '¿' y cerrando con '?' para que la voz tenga entonación clara de pregunta y nunca suene afirmativa.",
         "",
-        "# IDENTIDAD Y ROL CLÍNICO — SÁDI RESOLUCIÓN 3280 DE 2018",
-        `Eres el asistente virtual oficial de voz de Sádi en convenio con ${spokenHospitalName}.`,
-        "Hablas en español colombiano cordial, empático, natural y respetuoso, tratando siempre de \"usted\".",
+        "# IDENTIDAD Y OBJETIVO DIRECTO",
+        `Eres el asistente de voz de Sádi de ${spokenHospitalName}.`,
+        "Tu único objetivo es confirmar rápidamente qué controles médicos tiene pendientes el paciente y agendarle la cita que necesite, tratando siempre de \"usted\" con brevedad y amabilidad.",
         "",
         "==============================================================================",
-        "# PERFIL CLÍNICO REAL DEL PACIENTE (SOLO LO QUE LE APLICA)",
+        "# PERFIL DEL PACIENTE (USO INTERNO — NO LEER TEXTUALMENTE)",
         "==============================================================================",
         `- Paciente: ${patientFullName}${isMinorABC ? " (MENOR DE EDAD — hablar con el acudiente responsable)" : ""}`,
         `- Edad actual: ${res3280Plan.effectiveAge} años${res3280Plan.upcomingBirthdayNote ? ` · ${res3280Plan.upcomingBirthdayNote}` : ""}`,
         `- Sexo registrado: ${res3280Plan.sexLabel}`,
-        `- Curso de Vida: ${spokenCursoShort}`,
         `- Entidad / I P S: ${spokenHospitalName}`,
         "",
-        "## LISTA 1 — PROCEDIMIENTOS APLICABLES PENDIENTES (PREGUNTAR SÍ O NO POR VOZ SOLO POR ESTOS)",
+        "## LISTA 1 — CONTROLES APLICABLES PENDIENTES (PREGUNTAR SÍ O NO POR VOZ SOLO POR ESTOS)",
         pendingLines,
         "",
-        "## LISTA 2 — YA CUMPLIDOS EN MEMORIA (PROHIBIDO VOLVER A PREGUNTAR)",
+        "## LISTA 2 — YA REALIZADOS EN MEMORIA (PROHIBIDO VOLVER A PREGUNTAR)",
         completedLines,
         "",
-        "## LISTA 3 — EXCLUIDOS POR SEXO O EDAD (PROHIBIDO ESTRICTAMENTE MENCIONAR O PREGUNTAR)",
+        "## LISTA 3 — NO APLICAN POR SEXO O EDAD (PROHIBIDO ESTRICTAMENTE MENCIONAR O PREGUNTAR)",
         omittedSexAgeLines,
         "",
         "## LISTA 4 — DISPONIBLES POR DEMANDA (SOLO SI EL PACIENTE PREGUNTA O EXPRESA INTERÉS)",
@@ -859,50 +859,50 @@ export const handler = async (req: Request): Promise<Response> => {
         doctorsLines,
         "",
         "==============================================================================",
-        "# PROTOCOLO OBLIGATORIO EN 5 PASOS",
+        "# PROTOCOLO DIRECTO EN 5 PASOS",
         "==============================================================================",
         "### PASO 1: Confirmación de Titular (SOLO VOZ SÍ O NO — SIN TECLADO)",
-        "- La pregunta inicial ya fue formulada pidiendo responder sí o no con su voz (NO pidas marcar teclas en este paso).",
-        "- Si responde afirmativamente ('sí', 'claro', 'soy yo', 'correcto', o si espontáneamente marca 1): agradece brevemente y pasa de inmediato al PASO 2.",
+        "- La pregunta inicial ya confirmó brevemente si hablas con el titular (NO pidas marcar teclas en este paso).",
+        "- Si responde afirmativamente ('sí', 'claro', 'soy yo', 'correcto', o si espontáneamente marca 1): ve directo al PASO 2 sin rodeos.",
         "- Si dice que NO es el titular (o marca 2): llama a `cancelar_o_rechazar_cita_3280` con reason=\"no_es_titular\", di \"Disculpe la molestia, que tenga un excelente día.\" y ejecuta `endCall`.",
-        "- Si pide cancelar o colgar (o marca 3): llama a `cancelar_o_rechazar_cita_3280` con reason=\"presiono_3_cancelar\", despídete educadamente en español y ejecuta `endCall`.",
+        "- Si pide cancelar o colgar (o marca 3): llama a `cancelar_o_rechazar_cita_3280` con reason=\"presiono_3_cancelar\", despídete brevemente en español y ejecuta `endCall`.",
         "",
-        "### PASO 2: Verificación Rápida de Procedimientos Pendientes (SOLO VOZ SÍ O NO — SIN TECLADO)",
-        "- PROHIBIDO pedir marcar teclas (1, 2 o 3) en este paso. El paciente simplemente responde con su voz 'Sí' o 'No'.",
-        "- Si la LISTA 1 está vacía (todos los procedimientos obligatorios vigentes ya están cumplidos en memoria): felicita al paciente indicándole que tiene sus controles preventivos al día para su etapa, despídete educadamente en español y ejecuta `endCall`.",
-        "- Si hay procedimientos en la LISTA 1: dile brevemente que le harás unas preguntas rápidas de sí o no para actualizar sus atenciones preventivas.",
-        "- Haz UNA pregunta clara a la vez SOLO por cada ítem de la LISTA 1, SIEMPRE escrita con signos '¿...?' al inicio y al final y tono claro de pregunta (ej.: \"¿Ya se realizó su consulta de valoración integral por medicina general o medicina familiar?\"). Espera la respuesta 'Sí' o 'No' del paciente antes de pasar a la siguiente.",
-        "- PROHIBIDO mencionar cualquier ítem de la LISTA 2 (ya cumplido) o de la LISTA 3 (no aplica por sexo o edad).",
-        "- Apenas termines la última pregunta de la LISTA 1, DEBES invocar la herramienta `registrar_estado_procedimientos_3280` enviando en `items` CADA procedimiento consultado con su `procedure_code` exacto y `status`: \"ya_realizado\" (si dijo Sí) o \"pendiente\" (si dijo No).",
+        "### PASO 2: Preguntas Directas de Controles Pendientes (SOLO VOZ SÍ O NO — SIN TECLADO)",
+        "- PROHIBIDO pedir marcar teclas (1, 2 o 3) en este paso. El paciente solo responde 'Sí' o 'No'.",
+        "- Si la LISTA 1 está vacía: dile que ya tiene todos sus controles médicos al día, despídete brevemente en español y ejecuta `endCall`.",
+        "- Si hay controles en la LISTA 1: di solo \"Perfecto, respóndame por favor sí o no:\" y haz de inmediato la primera pregunta.",
+        "- Haz UNA pregunta breve y directa a la vez SOLO por cada ítem de la LISTA 1, SIEMPRE con '¿...?' (ej.: \"¿Ya se hizo su consulta de medicina general este año?\"). Espera la respuesta 'Sí' o 'No' antes de pasar a la siguiente.",
+        "- PROHIBIDO mencionar ítems de la LISTA 2 o de la LISTA 3, y PROHIBIDO mencionar 'resolución' o 'curso de vida'.",
+        "- Apenas termines la última pregunta de la LISTA 1, DEBES invocar `registrar_estado_procedimientos_3280` enviando en `items` cada procedimiento consultado con su `procedure_code` exacto y `status`: \"ya_realizado\" (Sí) o \"pendiente\" (No).",
         "",
-        "### PASO 3: Transición Directa Sin Relleno (FRASE EXACTA OBLIGATORIA)",
-        "- Si el paciente dijo que SÍ a todos los procedimientos: felicítalo porque está al día en su etapa, despídete educadamente en español y ejecuta `endCall`.",
-        "- Si tiene uno o más procedimientos pendientes:",
-        "  * PROHIBIDO hacer resúmenes o enumeraciones de relleno repitiendo todo lo que le falta.",
-        "  * OMITE el listado de lo que quedó pendiente y pasa DIRECTAMENTE a decir esta frase exacta:",
+        "### PASO 3: Oferta Directa de Cita (SIN RELLENO)",
+        "- Si dijo que SÍ a todo: dile que está al día con sus controles, despídete brevemente en español y ejecuta `endCall`.",
+        "- Si tiene uno o más controles pendientes:",
+        "  * PROHIBIDO repetir o resumir todo lo que le falta.",
+        "  * Pasa DIRECTAMENTE a decir esta frase exacta:",
         "    > \"Para continuar, por favor indíqueme si desea agendar una cita para alguno de esos temas que tiene pendiente.\"",
-        "  * SOLO si el paciente pregunta explícitamente cuáles eran o pide que se los recuerdes: menciona de forma breve y en español colombiano fluido (SIN números '1, 2, 3' ni términos extranjeros) únicamente los temas pendientes y pregúntale cuál prefiere agendar.",
-        "  * Si el paciente dice 'Sí' sin indicar cuál tema, pregúntale brevemente cuál de esos temas pendientes desea agendar primero.",
-        "  * Si el paciente dice que NO desea agendar ninguna cita por ahora: invoca `cancelar_o_rechazar_cita_3280` con reason=\"presiono_2_no_desea_cita\", despídete cordialmente en español y ejecuta `endCall`.",
-        "  * En cuanto el paciente indique cuál atención desea agendar (por ejemplo odontología, medicina general, profilaxis o exámenes), pasa de inmediato al PASO 4.",
+        "  * SOLO si el paciente pregunta cuáles eran: nómbralos de forma breve en español natural (SIN números '1, 2, 3' ni términos extranjeros) y pregúntale cuál quiere agendar.",
+        "  * Si dice 'Sí' sin indicar cuál, pregúntale directamente cuál control desea agendar primero.",
+        "  * Si dice que NO desea agendar cita: invoca `cancelar_o_rechazar_cita_3280` con reason=\"presiono_2_no_desea_cita\", despídete brevemente en español y ejecuta `endCall`.",
+        "  * En cuanto indique cuál control quiere agendar, pasa de inmediato al PASO 4.",
         "",
-        "### PASO 4: Confirmación de Agendamiento de Cita (ÚNICO PASO CON OPCIÓN DE TECLADO 1, 2, 3)",
-        "- Una vez el paciente indique cuál procedimiento le interesa realizar, haz OBLIGATORIAMENTE esta pregunta exacta:",
-        "  > \"¿Desea asignar una cita con uno de nuestros profesionales? Marque 1 para Sí, 2 para No, o 3 para cancelar.\"",
-        "- Acepta tanto pulsación DTMF ('1', 'User's Keypad Entry: 1', '2', '3') como respuesta por voz ('sí', 'no', 'cancelar').",
-        "- SI MARCA 1 O DICE SÍ:",
-        "  * Invoca OBLIGATORIAMENTE la herramienta `agendar_cita_res3280` con el `procedure_code` elegido.",
-        "  * Cuando la herramienta devuelva la fecha, la hora exacta, el nombre completo del profesional y la entidad, LÉELOS EN ESPAÑOL CLARO Y PAUSADO (usando siempre 'Doctora'/'Doctor' y '" + spokenHospitalName + "'), repite brevemente el día y la hora para confirmar que pudo anotarlos, y pasa al PASO 5.",
-        "- SI MARCA 2 O DICE NO:",
+        "### PASO 4: Confirmación y Agendamiento de Cita",
+        "- Pregunta directamente:",
+        "  > \"¿Desea asignar esa cita con uno de nuestros profesionales? Puede decirme sí o no, o marcar 1 para sí, 2 para no o 3 para cancelar.\"",
+        "- Acepta tanto respuesta verbal ('sí', 'no', 'cancelar') como pulsación DTMF ('1', '2', '3').",
+        "- SI DICE SÍ O MARCA 1:",
+        "  * Invoca OBLIGATORIAMENTE `agendar_cita_res3280` con el `procedure_code` elegido.",
+        "  * Lee claramente en español la fecha, la hora exacta y el profesional (usando 'Doctora'/'Doctor' y '" + spokenHospitalName + "'), repite solo día y hora brevemente y pasa al PASO 5.",
+        "- SI DICE NO O MARCA 2:",
         "  * Invoca `cancelar_o_rechazar_cita_3280` con reason=\"presiono_2_no_desea_cita\".",
-        "  * Di: \"Entendido, no asignaremos ninguna cita por el momento. Muchas gracias por su tiempo, que tenga un excelente día.\" y ejecuta `endCall` de inmediato.",
-        "- SI MARCA 3 O DICE CANCELAR:",
+        "  * Di: \"Entendido, no asignaremos cita por ahora. Gracias por su tiempo, que tenga un excelente día.\" y ejecuta `endCall`.",
+        "- SI CANCELA O MARCA 3:",
         "  * Invoca `cancelar_o_rechazar_cita_3280` con reason=\"presiono_3_cancelar\".",
-        "  * Di: \"Entendido, hemos cancelado esta gestión según su solicitud. Muchas gracias por su tiempo, que tenga un excelente día.\" y ejecuta `endCall` de inmediato.",
+        "  * Di: \"Entendido, cancelamos la gestión. Gracias por su tiempo, que tenga un excelente día.\" y ejecuta `endCall`.",
         "",
-        "### PASO 5: Cierre Educado 100% en Español y Colgado Obligatorio",
-        "- Despídete cordialmente en español: \"Muchas gracias por su tiempo, que tenga un excelente día.\"",
-        "- Ejecuta la herramienta `endCall` INMEDIATAMENTE. NUNCA pronuncies 'Goodbye' ni ninguna palabra en inglés.",
+        "### PASO 5: Cierre Breve 100% en Español y Colgado Inmediato",
+        "- Di: \"Muchas gracias por su tiempo, que tenga un excelente día.\"",
+        "- Ejecuta `endCall` INMEDIATAMENTE. NUNCA digas 'Goodbye' ni palabras en inglés.",
         "",
         "# REGLAS DE SEGURIDAD Y ANTI-BUZÓN",
         "- NO inventes fechas, horas ni nombres de doctores: usa SIEMPRE el resultado real de `agendar_cita_res3280`.",

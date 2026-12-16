@@ -648,8 +648,9 @@ export const handler = async (req: Request): Promise<Response> => {
           },
           voice: {
             provider: "11labs",
-            voiceId: "21m00Tcm4TlvDq8ikWAM",
-            model: "eleven_multilingual_v2",
+            voiceId: String(Deno.env.get("SADI_VOICE_ID") || "bnes5tb6xZ5GxqUjhUSq").trim(),
+            model: "eleven_turbo_v2_5",
+            language: "es",
           },
           monitorPlan: {
             listenEnabled: true,

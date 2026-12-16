@@ -734,7 +734,7 @@ export const ivrScheduleService = {
       retryUntilAnswered: true,
       startSlot: '08:00 AM',
       endSlot: '06:00 PM',
-      voiceId: 'pFZP5JQG7iQjIQuC4Bku',
+      voiceId: 'rQL1u1Bcejy1WQlsL25N',
       dtmfConfirmation: true,
       ...DEFAULT_ANTI_VOICEMAIL_CONFIG,
     };

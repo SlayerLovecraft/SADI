@@ -15,13 +15,16 @@ import {
 
 export function ttsSpanishSafe(text: string): string {
   return String(text || "")
-    .replace(/Resoluci[oó]n\s*3280|Res\.?\s*3280|\b3280\b/gi, "resolución treinta y dos ochenta del dos mil dieciocho")
+    .replace(/\s*(?:de\s+la\s+|seg[uú]n\s+la\s+)?Resoluci[oó]n\s*3280(?:\s*de\s*2018)?/gi, "")
+    .replace(/\s*(?:de\s+la\s+)?Res\.?\s*3280(?:\s*de\s*2018)?/gi, "")
     .replace(/\bEPS\b/g, "E P S")
     .replace(/\bIPS\b/g, "I P S")
     .replace(/\bSADI\b/g, "Sádi")
     .replace(/\bSadi\b/g, "Sádi")
     .replace(/\bDra\.\s*/gi, "Doctora ")
-    .replace(/\bDr\.\s*/gi, "Doctor ");
+    .replace(/\bDr\.\s*/gi, "Doctor ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 const DEFAULT_VPS_BRIDGE_URL = "https://openvox.apropiatic.com.co";
@@ -1033,7 +1036,7 @@ export async function evaluateRes3280RecallEligibility(
     Promise.resolve(
       supabaseAdmin
         .from("vapi_agent_sessions")
-        .select("id, vapi_call_id, estado_llamada, duracion_segundos, motivo_llamada, created_at")
+        .select("id, vapi_call_id, estado_llamada, duracion_segundos, motivo_llamada, motivo_corte, transcripcion_completa, created_at")
         .eq("patient_id", pid)
         .eq("estado_llamada", "completada")
         .gt("duracion_segundos", 0)
@@ -1080,10 +1083,17 @@ export async function evaluateRes3280RecallEligibility(
     };
   }
 
-  // 2) Verificar si ya atendió exitosamente una llamada de Resolución 3280 (no campaña)
+  // 2) Verificar si ya atendió exitosamente una llamada preventiva (no campaña, y excluyendo colgados inmediatos sin diálogo)
   const lastRes3280Success = sessions.find((s: any) => {
     const mot = String(s?.motivo_llamada || "").trim();
-    return !/^campa[nñ]a\s*:/i.test(mot);
+    if (/^campa[nñ]a\s*:/i.test(mot)) return false;
+    const dur = Number(s?.duracion_segundos || 0);
+    const endedReason = String(s?.motivo_corte || "").toLowerCase();
+    const transcript = String(s?.transcripcion_completa || "");
+    const hasPatientReply = /\b(user|paciente)\s*:/i.test(transcript);
+    const hungUpImmediatelyWithoutReply =
+      endedReason === "customer-ended-call" && dur < 20 && !hasPatientReply;
+    return !hungUpImmediatelyWithoutReply;
   });
 
   if (!lastRes3280Success) {
