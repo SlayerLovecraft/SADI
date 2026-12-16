@@ -268,12 +268,10 @@ const CSVUploadDialog = ({ entity = 'patients', hospitalId, onUploadComplete }) 
         try {
           const entityRow = isDoctors ? mapToDoctor(row) : mapToPatient(row);
 
-          if (!entityRow.email) {
+          if (isDoctors && !entityRow.email) {
             errors.push({
               row: row.__rowNum,
-              [isDoctors ? 'doctor' : 'patient']: isDoctors
-                ? { nombre: entityRow.nombre || 'Desconocido', email: entityRow.email, especialidad: entityRow.especialidad }
-                : { nombre: entityRow.nombre || 'Desconocido', cc: entityRow.cc },
+              doctor: { nombre: entityRow.nombre || 'Desconocido', email: entityRow.email, especialidad: entityRow.especialidad },
               error: 'Falta email (campo obligatorio)',
             });
             return;
@@ -315,9 +313,9 @@ const CSVUploadDialog = ({ entity = 'patients', hospitalId, onUploadComplete }) 
             return;
           }
 
-          // Validar formato de email
+          // Validar formato de email si fue suministrado
           const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-          if (!emailRegex.test(entityRow.email)) {
+          if (entityRow.email && !emailRegex.test(entityRow.email)) {
             errors.push({
               row: row.__rowNum,
               [isDoctors ? 'doctor' : 'patient']: isDoctors

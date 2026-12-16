@@ -24,6 +24,7 @@ export interface RpcParamMeta {
 export interface RpcMeta {
   name: string;
   returnsSet: boolean;
+  returnsComposite: boolean;
   returnType: string;
   params: RpcParamMeta[];
 }
@@ -168,6 +169,7 @@ export class PgEngine {
       SELECT
         p.proname AS name,
         p.proretset AS returns_set,
+        rt.typtype AS return_typtype,
         pg_catalog.format_type(p.prorettype, NULL) AS return_type,
         p.proargnames AS arg_names,
         p.proargmodes AS arg_modes,
@@ -178,6 +180,7 @@ export class PgEngine {
         ) AS arg_types
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
+      JOIN pg_type rt ON rt.oid = p.prorettype
       LEFT JOIN pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
       WHERE n.nspname = 'public' AND d.objid IS NULL
       ORDER BY p.proname
@@ -199,6 +202,7 @@ export class PgEngine {
       list.push({
         name: r.name,
         returnsSet: Boolean(r.returns_set),
+        returnsComposite: String(r.return_typtype || "") === "c",
         returnType: String(r.return_type || "void"),
         params,
       });
@@ -764,6 +768,10 @@ export class PgEngine {
         if (chosen.returnsSet) {
           const res = await db.query(`SELECT * FROM ${callExpr}`, values);
           return { data: res.rows, error: null };
+        }
+        if (chosen.returnsComposite) {
+          const res = await db.query(`SELECT * FROM ${callExpr}`, values);
+          return { data: res.rows[0] ?? null, error: null };
         }
         if (chosen.returnType === "void") {
           await db.query(`SELECT ${callExpr}`, values);

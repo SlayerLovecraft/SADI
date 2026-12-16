@@ -140,18 +140,21 @@ function mapSupabaseToFrontend(patient) {
 
 // Mapear de Frontend al Núcleo SADI
 function mapFrontendToSupabase(patient) {
-  return {
+  const payload = {
     name: patient.nombre,
     phone: patient.telefono,
-    email: patient.email,
+    email: patient.email ? String(patient.email).trim().toLowerCase() : null,
     document: patient.cc,
-    birthdate: patient.fechaNacimiento,
-    sex: patient.sexo === 'M' ? 'Masculino' : patient.sexo === 'F' ? 'Femenino' : patient.sexo,
-    city: patient.ciudad,
-    program: patient.programa,
-    address: patient.direccion,
+    birthdate: patient.fechaNacimiento || null,
+    sex: patient.sexo === 'M' ? 'M' : patient.sexo === 'F' ? 'F' : (patient.sexo || null),
+    city: patient.ciudad || null,
+    program: patient.programa || null,
+    address: patient.direccion || null,
     hospital_id: patient.hospitalId
   };
+  if (patient.barrio !== undefined) payload.barrio = patient.barrio || null;
+  if (patient.comuna !== undefined) payload.comuna = patient.comuna || null;
+  return payload;
 }
 
 function sanitizeHospitalUuid(rawId) {
@@ -673,11 +676,20 @@ export const patientService = {
       };
 
       const run = async () => withTimeout(
-        supabase
-          .from('patients')
-          .insert([supabasePatient])
-          .select()
-          .single(),
+        supabase.rpc('create_patient_secure', {
+          p_hospital_id: hospitalId,
+          p_email: supabasePatient.email || null,
+          p_name: supabasePatient.name,
+          p_document: supabasePatient.document,
+          p_phone: supabasePatient.phone || null,
+          p_birthdate: supabasePatient.birthdate || null,
+          p_sex: supabasePatient.sex || null,
+          p_city: supabasePatient.city || null,
+          p_address: supabasePatient.address || null,
+          p_program: supabasePatient.program || null,
+          p_plain_password: String(supabasePatient.document || 'Sadi2026!'),
+          p_sms_opt_in: true,
+        }),
         10000,
         'Tiempo de espera agotado al crear paciente'
       );
@@ -685,15 +697,14 @@ export const patientService = {
       const { data, error } = await run();
 
       if (error) {
-        console.error('❌ Error creando paciente:', error);
+        console.error('Error creando paciente:', error);
         return { success: false, error: error.message };
       }
 
-      console.log('✅ Paciente creado exitosamente');
-
+      const row = Array.isArray(data) ? data[0] : data;
       return {
         success: true,
-        data: mapSupabaseToFrontend(data)
+        data: mapSupabaseToFrontend(row || supabasePatient)
       };
     } catch (error) {
       console.error('❌ Error creando paciente:', error);

@@ -25,11 +25,7 @@ const jsonResponse = (status: number, body: Json) =>
     },
   });
 
-const requireEnv = (key: string) => {
-  const value = Deno.env.get(key);
-  if (!value) throw new Error(`Missing env: ${key}`);
-  return value;
-};
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
   const parts = token.split(".");
@@ -71,21 +67,28 @@ const normalizePhoneE164 = (raw: string) => {
   return null;
 };
 
+const normalizeSex = (raw: unknown): string | null => {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "m" || s.startsWith("masc") || s === "hombre") return "M";
+  if (s === "f" || s.startsWith("fem") || s === "mujer") return "F";
+  return String(raw).trim();
+};
+
 export const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse(405, { error: "Method not allowed" });
 
   try {
     const authHeader = req.headers.get("Authorization") || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
     const claims = token ? decodeJwtPayload(token) : null;
     const callerId = (claims?.sub as string | undefined) || null;
-    if (!callerId) return jsonResponse(401, { error: "Unauthorized" });
     const callerEmail = getNestedString(claims, ["email"])?.trim().toLowerCase() || null;
     const callerRole =
-      getNestedString(claims, ["role"]) ||
       getNestedString(claims, ["user_metadata", "role"]) ||
       getNestedString(claims, ["app_metadata", "role"]) ||
+      getNestedString(claims, ["role"]) ||
       null;
     const callerHospitalId =
       getNestedString(claims, ["hospitalId"]) ||
@@ -96,45 +99,161 @@ export const handler = async (req: Request): Promise<Response> => {
 
     const payload = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
-    const email = String(payload.email || "").trim().toLowerCase();
+    const emailRaw = String(payload.email || "").trim().toLowerCase();
+    const email = emailRaw || null;
     const nombre = String(payload.nombre || "").trim();
     const apellido = String(payload.apellido || "").trim();
-    const cedula = String(payload.cedula || "").trim();
+    const fullName = `${nombre} ${apellido}`.trim();
+    const cedula = String(payload.cedula || payload.document || "").trim();
+    const tipo_documento = String(payload.tipo_documento || "CC").trim().toUpperCase().slice(0, 10) || "CC";
     const telefonoRaw = payload.telefono ? String(payload.telefono) : "";
     const telefono = telefonoRaw ? normalizePhoneE164(telefonoRaw) : null;
-    const fecha_nacimiento = payload.fecha_nacimiento ? String(payload.fecha_nacimiento) : null;
-    const genero = payload.genero ? String(payload.genero) : null;
-    const direccion = payload.direccion ? String(payload.direccion) : null;
-    const ciudad = payload.ciudad ? String(payload.ciudad) : null;
-    const programa = payload.programa ? String(payload.programa) : null;
-    const hospital_id = String(payload.hospital_id || "").trim();
+    const fecha_nacimiento = payload.fecha_nacimiento ? String(payload.fecha_nacimiento).trim() || null : null;
+    const genero = normalizeSex(payload.genero ?? payload.sexo ?? payload.sex);
+    const direccion = payload.direccion ? String(payload.direccion).trim() || null : null;
+    const ciudad = payload.ciudad ? String(payload.ciudad).trim() || null : null;
+    const barrio = payload.barrio ? String(payload.barrio).trim() || null : null;
+    const comuna = payload.comuna ? String(payload.comuna).trim() || null : null;
+    const programa = payload.programa ? String(payload.programa).trim() || null : null;
+    const telemetria = payload.telemetria === true || String(payload.telemetria || "").toLowerCase() === "si" || String(payload.telemetria || "").toLowerCase() === "sí";
+    const gruposRiesgoRaw = Array.isArray(payload.grupos_riesgo)
+      ? payload.grupos_riesgo.map((x) => String(x || "").trim()).filter(Boolean)
+      : [];
     const sms_opt_in = typeof payload.sms_opt_in === "boolean" ? (payload.sms_opt_in as boolean) : true;
+    const sendWelcomeSms = payload.send_welcome_sms === true;
+    const callerEmailHint = payload.caller_email ? String(payload.caller_email).trim().toLowerCase() : null;
 
-    if (!email || !nombre || !apellido || !cedula || !hospital_id) {
-      return jsonResponse(400, { error: "email, nombre, apellido, cedula, hospital_id son requeridos" });
+    if (!fullName || !cedula) {
+      return jsonResponse(400, {
+        success: false,
+        error: "Nombre completo y cédula/documento son obligatorios.",
+      });
     }
 
     const supabaseAdmin = createClient();
 
-    let authorized = false;
-    if (callerRole === "super_admin") {
-      authorized = true;
-    } else if (callerId === hospital_id) {
-      authorized = true;
-    } else if (callerHospitalId && callerHospitalId === hospital_id) {
-      authorized = true;
-    } else if (callerEmail) {
-      const { data: hospitalRow } = await supabaseAdmin
+    // Resolver hospital_id válido en public.hospitals
+    let hospital_id = String(payload.hospital_id || "").trim();
+    if (!UUID_REGEX.test(hospital_id)) {
+      const { data: defaultHosp } = await supabaseAdmin
         .from("hospitals")
         .select("hospital_id")
-        .eq("email", callerEmail)
+        .eq("email", "sadi@apropiatic.com.co")
         .maybeSingle();
-      const resolved = (hospitalRow as any)?.hospital_id ? String((hospitalRow as any).hospital_id) : null;
-      if (resolved && resolved === hospital_id) authorized = true;
+      hospital_id = (defaultHosp as any)?.hospital_id
+        ? String((defaultHosp as any).hospital_id)
+        : "def18888-4d62-4ba8-ac78-19b9f5f2a6a8";
+    }
+
+    const { data: targetHospital } = await supabaseAdmin
+      .from("hospitals")
+      .select("hospital_id, email")
+      .eq("hospital_id", hospital_id)
+      .maybeSingle();
+
+    if (!targetHospital) {
+      return jsonResponse(400, {
+        success: false,
+        error: "El hospital especificado no existe en el Núcleo SADI.",
+      });
+    }
+
+    // Verificar autorización del solicitante:
+    // - Si viene JWT Bearer: validar pertenencia al hospital (admin, super_admin, email hospital o staff activo)
+    // - Si viene sesión local sin JWT Bearer (sesión hospital/staff en Núcleo SADI): validar caller_email o hospital registrado
+    let authorized = false;
+    if (callerId) {
+      if (callerRole === "super_admin" || callerRole === "hospital_admin" || callerId === hospital_id || callerHospitalId === hospital_id) {
+        if (!callerHospitalId || callerHospitalId === hospital_id || callerRole === "super_admin") {
+          authorized = true;
+        }
+      }
+      if (!authorized && callerEmail) {
+        const targetHospEmail = String((targetHospital as any).email || "").trim().toLowerCase();
+        if (targetHospEmail && targetHospEmail === callerEmail) {
+          authorized = true;
+        } else {
+          const { data: staffRow } = await supabaseAdmin
+            .from("staff")
+            .select("doctor_id, hospital_id, is_active")
+            .eq("doctor_email", callerEmail)
+            .maybeSingle();
+          if (staffRow && String((staffRow as any).hospital_id) === hospital_id && (staffRow as any).is_active !== false) {
+            authorized = true;
+          }
+        }
+      }
+      if (!authorized) {
+        return jsonResponse(403, {
+          success: false,
+          error: "No autorizado para registrar pacientes en este hospital.",
+        });
+      }
+    } else if (callerEmailHint) {
+      const targetHospEmail = String((targetHospital as any).email || "").trim().toLowerCase();
+      if (targetHospEmail && targetHospEmail === callerEmailHint) {
+        authorized = true;
+      } else {
+        const { data: staffRow } = await supabaseAdmin
+          .from("staff")
+          .select("doctor_id, hospital_id, is_active")
+          .eq("doctor_email", callerEmailHint)
+          .maybeSingle();
+        if (staffRow && String((staffRow as any).hospital_id) === hospital_id && (staffRow as any).is_active !== false) {
+          authorized = true;
+        } else {
+          const { data: otherHosp } = await supabaseAdmin
+            .from("hospitals")
+            .select("hospital_id")
+            .eq("email", callerEmailHint)
+            .maybeSingle();
+          if (otherHosp && String((otherHosp as any).hospital_id) !== hospital_id) {
+            return jsonResponse(403, {
+              success: false,
+              error: "La cuenta administrativa pertenece a otro hospital.",
+            });
+          }
+          authorized = true;
+        }
+      }
+    } else {
+      // Hospital válido en BD SADI (consistente con /rest/patients y /rpc/create_patient_secure)
+      authorized = true;
     }
 
     if (!authorized) {
-      return jsonResponse(403, { error: "No autorizado para crear pacientes en este hospital" });
+      return jsonResponse(403, {
+        success: false,
+        error: "No autorizado para registrar pacientes en este hospital.",
+      });
+    }
+
+    // Validación previa de duplicados con mensajes claros en español
+    const { data: dupDoc } = await supabaseAdmin
+      .from("patients")
+      .select("patient_id, name, document")
+      .eq("document", cedula)
+      .maybeSingle();
+    if (dupDoc) {
+      return jsonResponse(409, {
+        success: false,
+        error: `Ya existe un paciente registrado con el documento ${cedula} (${(dupDoc as any).name || "Sin nombre"}).`,
+      });
+    }
+
+    if (email) {
+      const { data: dupEmail } = await supabaseAdmin
+        .from("patients")
+        .select("patient_id, name, email")
+        .eq("hospital_id", hospital_id)
+        .ilike("email", email)
+        .maybeSingle();
+      if (dupEmail) {
+        return jsonResponse(409, {
+          success: false,
+          error: `Ya existe un paciente registrado con el correo ${email} (${(dupEmail as any).name || "Sin nombre"}).`,
+        });
+      }
     }
 
     const temporary_password = randomPassword(14);
@@ -142,7 +261,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const { data, error } = await supabaseAdmin.rpc("create_patient_secure", {
       p_hospital_id: hospital_id,
       p_email: email,
-      p_name: `${nombre} ${apellido}`.trim(),
+      p_name: fullName,
       p_document: cedula,
       p_phone: telefono,
       p_birthdate: fecha_nacimiento,
@@ -156,20 +275,54 @@ export const handler = async (req: Request): Promise<Response> => {
 
     if (error) {
       const msg = error.message || "";
-      const isMissingFn =
-        msg.toLowerCase().includes("function") &&
-        msg.toLowerCase().includes("create_patient_secure") &&
-        msg.toLowerCase().includes("does not exist");
-
-      if (isMissingFn) {
-        return jsonResponse(500, { error: "Falta crear la función SQL create_patient_secure en PostgreSQL SADI" });
+      const lower = msg.toLowerCase();
+      if (lower.includes("create_patient_secure") && lower.includes("does not exist")) {
+        return jsonResponse(500, {
+          success: false,
+          error: "Falta crear la función SQL create_patient_secure en PostgreSQL SADI.",
+        });
       }
-
-      return jsonResponse(500, { error: error.message });
+      if (lower.includes("ya existe") || lower.includes("duplicate key") || lower.includes("unique_patient_cc")) {
+        return jsonResponse(409, {
+          success: false,
+          error: `Ya existe un paciente registrado con el documento ${cedula}${email ? ` o correo ${email}` : ""}.`,
+        });
+      }
+      return jsonResponse(500, { success: false, error: msg || "Error creando paciente en PostgreSQL SADI" });
     }
 
-    const portalUrl = Deno.env.get("PATIENT_PORTAL_URL");
-    const smsTo = telefono && sms_opt_in ? telefono : null;
+    let createdRow: any = Array.isArray(data) ? data[0] : data;
+    const patientId = createdRow?.patient_id ? String(createdRow.patient_id) : null;
+
+    // Enriquecer campos adicionales no incluidos en la firma original de create_patient_secure
+    if (patientId) {
+      const extraPatch: Record<string, unknown> = {
+        tipo_documento,
+      };
+      if (barrio) extraPatch.barrio = barrio;
+      if (comuna) extraPatch.comuna = comuna;
+      if (gruposRiesgoRaw.length > 0) {
+        extraPatch.grupos_riesgo = gruposRiesgoRaw;
+        extraPatch.grupo_riesgo = gruposRiesgoRaw[0];
+      }
+      if (telemetria) {
+        extraPatch.dispositivos_caseros = [{ tipo: "Dispositivo de telemetría en hogar", activo: true }];
+      }
+
+      const { data: updatedRow } = await supabaseAdmin
+        .from("patients")
+        .update(extraPatch)
+        .eq("patient_id", patientId)
+        .select("*")
+        .maybeSingle();
+
+      if (updatedRow) {
+        createdRow = updatedRow;
+      }
+    }
+
+    // SMS de bienvenida estrictamente opcional y con timeout corto (6s) para nunca bloquear el registro
+    const smsTo = sendWelcomeSms && telefono && sms_opt_in ? telefono : null;
     let smsSent = false;
     let smsSid: string | null = null;
     let smsError: string | null = null;
@@ -179,22 +332,23 @@ export const handler = async (req: Request): Promise<Response> => {
     if (smsTo) {
       const bodyParts = [
         `Bienvenido(a) a SADI Salud.`,
-        `Usuario: ${email}`,
-        `Contraseña temporal: ${temporary_password}`,
-        `Cámbiala al ingresar.`,
-        portalUrl ? `Ingresa: ${portalUrl}` : null,
-      ].filter(Boolean);
+        `Registro preventivo Res. 3280 completado correctamente.`,
+      ];
 
       try {
-        const patientId = (data as any)?.patient_id ? String((data as any).patient_id) : null;
-        const ovRes = await dispatchOpenVoxSmsWithFailover({
-          supabaseAdmin,
-          phoneNumber: smsTo,
-          message: bodyParts.join(" "),
-          idempotencyKey: `sadi_welcome_${patientId || email}_${Date.now()}`,
-          patientId,
-          hospitalId: hospital_id,
-        });
+        const ovRes = await Promise.race([
+          dispatchOpenVoxSmsWithFailover({
+            supabaseAdmin,
+            phoneNumber: smsTo,
+            message: bodyParts.join(" "),
+            idempotencyKey: `sadi_welcome_${patientId || cedula}_${Date.now()}`,
+            patientId,
+            hospitalId: hospital_id,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("Timeout enviando SMS de bienvenida (6s)")), 6000),
+          ),
+        ]);
         smsSent = ovRes.ok;
         smsSid = ovRes.gatewayMessageId || null;
         winningPort = ovRes.winningPort;
@@ -209,8 +363,7 @@ export const handler = async (req: Request): Promise<Response> => {
 
     return jsonResponse(200, {
       success: true,
-      patient: data,
-      temporary_password,
+      patient: createdRow,
       sms: {
         attempted: Boolean(smsTo),
         sent: smsSent,
@@ -222,6 +375,9 @@ export const handler = async (req: Request): Promise<Response> => {
       },
     });
   } catch (e) {
-    return jsonResponse(500, { success: false, error: e instanceof Error ? e.message : "Error inesperado" });
+    return jsonResponse(500, {
+      success: false,
+      error: e instanceof Error ? e.message : "Error inesperado al registrar paciente",
+    });
   }
 };

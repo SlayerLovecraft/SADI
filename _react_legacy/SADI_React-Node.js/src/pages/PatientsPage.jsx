@@ -19,7 +19,8 @@ import { ivrScheduleService } from '@/services/ivrScheduleService';
 import { CURSOS_VIDA_LIST } from '@/services/cursoVidaConfig';
 import { programToSpecialty, pickDoctorIdForPatient } from '@/pages/doctor/doctorUtils';
 import PatientTelemetryTable from '@/components/PatientTelemetryTable';
-import { supabase } from '@/lib/supabase'
+import { getStoredHospitalUuid } from '@/lib/sadiCore';
+import { supabase } from '@/lib/supabase';
 import {
   Dialog,
   DialogContent,
@@ -70,19 +71,25 @@ const PatientsPage = () => {
   const hasLoadedOnceRef = useRef(false);
   const requestSeqRef = useRef(0);
 
-  // Estado para nuevo paciente
-  const [newPatient, setNewPatient] = useState({
+  const INITIAL_NEW_PATIENT = {
     nombre: '',
     apellido: '',
+    tipo_documento: 'CC',
     cedula: '',
     telefono: '',
     email: '',
     fecha_nacimiento: '',
     genero: 'M',
-    ciudad: '',
+    ciudad: 'Santiago de Cali',
+    barrio: '',
+    comuna: '',
     direccion: '',
-    programa: ''
-  });
+    programa: '',
+    telemetria: false,
+  };
+
+  // Estado para nuevo paciente
+  const [newPatient, setNewPatient] = useState(INITIAL_NEW_PATIENT);
 
   // Estado para editar paciente
   const [editPatient, setEditPatient] = useState({
@@ -91,6 +98,8 @@ const PatientsPage = () => {
     fechaNacimiento: '',
     sexo: 'M',
     ciudad: '',
+    barrio: '',
+    comuna: '',
     programa: '',
     email: '',
     cc: '',
@@ -228,38 +237,61 @@ const PatientsPage = () => {
     }
   };
 
-  // ✅ NUEVA FUNCIÓN: Crear paciente usando Edge Function
+  // Crear paciente usando la función del Núcleo SADI (create-patient)
   const handleAddPatient = async (e) => {
     e.preventDefault();
     setCreatingPatient(true);
-    
+
     try {
-      console.log('🚀 Llamando a Edge Function create-patient...');
-      
-      // Validar campos obligatorios
-      if (!newPatient.email || !newPatient.nombre || !newPatient.apellido || !newPatient.cedula) {
+      const nombreTrim = String(newPatient.nombre || '').trim();
+      const apellidoTrim = String(newPatient.apellido || '').trim();
+      const cedulaTrim = String(newPatient.cedula || '').trim();
+      const emailTrim = String(newPatient.email || '').trim().toLowerCase();
+
+      if (!nombreTrim || !apellidoTrim || !cedulaTrim) {
         toast({
           title: "Campos obligatorios",
-          description: "Complete todos los campos requeridos",
+          description: "Complete nombre, apellido y cédula/documento del paciente.",
           variant: "destructive"
         });
         setCreatingPatient(false);
         return;
       }
 
-      // Timeout wrapper for Edge Function
-      const timeoutMs = 25000; // 25s timeout
+      if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) {
+        toast({
+          title: "Correo electrónico inválido",
+          description: "Verifique el formato del correo electrónico o déjelo vacío.",
+          variant: "destructive"
+        });
+        setCreatingPatient(false);
+        return;
+      }
+
+      const resolvedHospitalId =
+        user?.hospitalId ||
+        user?.hospital_id ||
+        getStoredHospitalUuid();
+
+      const timeoutMs = 25000;
       const invokePromise = supabase.functions.invoke('create-patient', {
         body: {
-          email: newPatient.email,
-          nombre: newPatient.nombre,
-          apellido: newPatient.apellido,
-          cedula: newPatient.cedula,
-          telefono: newPatient.telefono,
-          fecha_nacimiento: newPatient.fecha_nacimiento,
-          genero: newPatient.genero,
-          direccion: newPatient.direccion,
-          hospital_id: user.hospitalId
+          email: emailTrim || null,
+          nombre: nombreTrim,
+          apellido: apellidoTrim,
+          tipo_documento: newPatient.tipo_documento || 'CC',
+          cedula: cedulaTrim,
+          telefono: String(newPatient.telefono || '').trim(),
+          fecha_nacimiento: newPatient.fecha_nacimiento || null,
+          genero: newPatient.genero || 'M',
+          ciudad: String(newPatient.ciudad || '').trim() || null,
+          barrio: String(newPatient.barrio || '').trim() || null,
+          comuna: String(newPatient.comuna || '').trim() || null,
+          direccion: String(newPatient.direccion || '').trim() || null,
+          programa: String(newPatient.programa || '').trim() || null,
+          telemetria: Boolean(newPatient.telemetria),
+          hospital_id: resolvedHospitalId,
+          caller_email: user?.email || null,
         }
       });
 
@@ -269,65 +301,37 @@ const PatientsPage = () => {
       ]);
 
       if (error) {
-        console.error('❌ Error de Edge Function:', error);
-        throw new Error(error.message || 'Error al crear paciente');
+        throw new Error(error.message || 'Error al registrar paciente');
       }
 
       if (data && data.success) {
-        console.log('✅ Paciente creado exitosamente:', data);
-        
+        const createdName = data.patient?.name || `${nombreTrim} ${apellidoTrim}`.trim();
         toast({
-          title: "✅ Paciente registrado",
-          description: (
-            <div className="space-y-2">
-              <p>
-                {data.sms?.sent
-                  ? <>Paciente creado y SMS de bienvenida enviado a <strong>{data.sms.to}</strong> (Puerto {data.sms.winningPort || 13}).</>
-                  : <>Paciente registrado en SADI para <strong>{newPatient.email}</strong>.</>}
-              </p>
-              <p className="text-xs bg-yellow-50 p-2 rounded border border-yellow-200">
-                🔑 Contraseña temporal generada: <strong>{data.temporary_password}</strong>
-              </p>
-            </div>
-          ),
-          duration: 8000,
-        });
-        
-        setShowAddDialog(false);
-        // Resetear formulario antes de recargar
-        setNewPatient({
-          nombre: '',
-          apellido: '',
-          cedula: '',
-          telefono: '',
-          email: '',
-          fecha_nacimiento: '',
-          genero: 'M',
-          ciudad: '',
-          direccion: '',
-          programa: ''
+          title: "Paciente registrado",
+          description: `${createdName} (${newPatient.tipo_documento || 'CC'} ${cedulaTrim}) fue agregado correctamente al censo SADI.`,
+          duration: 6000,
         });
 
-        // Recargar silenciosamente
-        await loadPatients(false);
-        
+        setShowAddDialog(false);
+        setNewPatient(INITIAL_NEW_PATIENT);
+        setPage(1);
+        await loadPatients(false, { page: 1 });
       } else {
-        throw new Error(data?.error || 'Error desconocido');
+        throw new Error(data?.error || 'Error desconocido al registrar paciente');
       }
     } catch (error) {
-      console.error('💥 Error adding patient:', error);
-      
+      console.error('Error adding patient:', error);
+
       if (error.message === 'timeout') {
-         toast({
+        toast({
           title: "Tiempo de espera agotado",
-          description: "La creación está tardando demasiado. Por favor verifica si el paciente aparece en la lista en unos momentos.",
-          variant: "warning"
+          description: "El registro tardó más de lo esperado. Verifica si el paciente ya aparece en el listado.",
+          variant: "destructive"
         });
-        setShowAddDialog(false);
         await loadPatients(false);
       } else {
         toast({
-          title: "Error al crear paciente",
+          title: "No se pudo registrar el paciente",
           description: error.message || "Ocurrió un error inesperado",
           variant: "destructive"
         });
@@ -410,6 +414,8 @@ const PatientsPage = () => {
       fechaNacimiento: patient.fechaNacimiento || '',
       sexo: patient.sexo || 'M',
       ciudad: patient.ciudad || '',
+      barrio: patient.barrio || '',
+      comuna: patient.comuna || '',
       programa: patient.programa || '',
       email: patient.email || '',
       cc: patient.cc || '',
@@ -677,8 +683,8 @@ const PatientsPage = () => {
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Agregar Nuevo Paciente</DialogTitle>
-                  <p className="text-sm text-gray-500 dark:text-slate-400 mt-2">
-                    Registra el paciente en el censo clínico de SADI (se generará una contraseña temporal y SMS de bienvenida si tiene teléfono).
+                  <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
+                    Registra el paciente en el censo de SADI para seguimiento preventivo Res. 3280.
                   </p>
                 </DialogHeader>
                 <form onSubmit={handleAddPatient} className="space-y-4">
@@ -707,46 +713,63 @@ const PatientsPage = () => {
                     </div>
                   </div>
 
-                  <div>
-                    <Label htmlFor="cedula">Cédula/Documento *</Label>
-                    <input
-                      id="cedula"
-                      type="text"
-                      value={newPatient.cedula}
-                      onChange={(e) => setNewPatient({ ...newPatient, cedula: e.target.value })}
-                      className={modalInputClass}
-                      required
-                    />
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Documento único de identificación del paciente</p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="email">Email *</Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <Label htmlFor="tipo_documento">Tipo Doc.</Label>
+                      <select
+                        id="tipo_documento"
+                        value={newPatient.tipo_documento}
+                        onChange={(e) => setNewPatient({ ...newPatient, tipo_documento: e.target.value })}
+                        className={modalInputClass}
+                      >
+                        <option value="CC">CC</option>
+                        <option value="TI">TI</option>
+                        <option value="RC">RC</option>
+                        <option value="CE">CE</option>
+                        <option value="PA">PA</option>
+                        <option value="PPT">PPT</option>
+                      </select>
+                    </div>
+                    <div className="col-span-2">
+                      <Label htmlFor="cedula">Cédula / Documento *</Label>
                       <input
-                        id="email"
-                        type="email"
-                        value={newPatient.email}
-                        onChange={(e) => setNewPatient({ ...newPatient, email: e.target.value })}
-                        className={`${modalInputClass} pl-10`}
-                        placeholder="paciente@email.com"
+                        id="cedula"
+                        type="text"
+                        value={newPatient.cedula}
+                        onChange={(e) => setNewPatient({ ...newPatient, cedula: e.target.value })}
+                        className={modalInputClass}
                         required
                       />
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">Correo de contacto para notificaciones y campañas</p>
                   </div>
 
-                  <div>
-                    <Label htmlFor="telefono">Teléfono *</Label>
-                    <input
-                      id="telefono"
-                      type="tel"
-                      value={newPatient.telefono}
-                      onChange={(e) => setNewPatient({ ...newPatient, telefono: e.target.value })}
-                      className={modalInputClass}
-                      required
-                    />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="telefono">Teléfono *</Label>
+                      <input
+                        id="telefono"
+                        type="tel"
+                        placeholder="3001234567"
+                        value={newPatient.telefono}
+                        onChange={(e) => setNewPatient({ ...newPatient, telefono: e.target.value })}
+                        className={modalInputClass}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="email">E-mail (opcional)</Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <input
+                          id="email"
+                          type="email"
+                          value={newPatient.email}
+                          onChange={(e) => setNewPatient({ ...newPatient, email: e.target.value })}
+                          className={`${modalInputClass} pl-10`}
+                          placeholder="paciente@correo.com"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
@@ -762,7 +785,7 @@ const PatientsPage = () => {
                       />
                     </div>
                     <div>
-                      <Label htmlFor="genero">Género *</Label>
+                      <Label htmlFor="genero">Sexo *</Label>
                       <select
                         id="genero"
                         value={newPatient.genero}
@@ -776,15 +799,54 @@ const PatientsPage = () => {
                     </div>
                   </div>
 
-                  <div>
-                    <Label htmlFor="ciudad">Ciudad</Label>
-                    <input
-                      id="ciudad"
-                      type="text"
-                      value={newPatient.ciudad}
-                      onChange={(e) => setNewPatient({ ...newPatient, ciudad: e.target.value })}
-                      className={modalInputClass}
-                    />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="barrio">Barrio</Label>
+                      <input
+                        id="barrio"
+                        type="text"
+                        placeholder="Ej. San Fernando"
+                        value={newPatient.barrio}
+                        onChange={(e) => setNewPatient({ ...newPatient, barrio: e.target.value })}
+                        className={modalInputClass}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="comuna">Comuna</Label>
+                      <input
+                        id="comuna"
+                        type="text"
+                        placeholder="Ej. Comuna 19"
+                        value={newPatient.comuna}
+                        onChange={(e) => setNewPatient({ ...newPatient, comuna: e.target.value })}
+                        className={modalInputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="ciudad">Ciudad</Label>
+                      <input
+                        id="ciudad"
+                        type="text"
+                        value={newPatient.ciudad}
+                        onChange={(e) => setNewPatient({ ...newPatient, ciudad: e.target.value })}
+                        className={modalInputClass}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="telemetria">Telemetría en hogar</Label>
+                      <select
+                        id="telemetria"
+                        value={newPatient.telemetria ? 'si' : 'no'}
+                        onChange={(e) => setNewPatient({ ...newPatient, telemetria: e.target.value === 'si' })}
+                        className={modalInputClass}
+                      >
+                        <option value="no">No</option>
+                        <option value="si">Sí</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div>
@@ -800,7 +862,7 @@ const PatientsPage = () => {
 
                   <div className="bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 rounded-lg p-3">
                     <p className="text-xs text-blue-800 dark:text-blue-200">
-                      ℹ️ <strong>Registro automático:</strong> Al guardar, SADI genera una contraseña temporal segura y envía las credenciales por SMS (OpenVox) al teléfono registrado.
+                      <strong>Clasificación automática Res. 3280:</strong> Al guardar, SADI asigna automáticamente el Curso de Vida y el profesional responsable según la edad del paciente.
                     </p>
                   </div>
 
@@ -850,15 +912,37 @@ const PatientsPage = () => {
                   </div>
 
                   <div>
-                    <Label htmlFor="edit-email">Email</Label>
+                    <Label htmlFor="edit-email">E-mail (opcional)</Label>
                     <input
                       id="edit-email"
                       type="email"
                       value={editPatient.email}
                       onChange={(e) => setEditPatient({ ...editPatient, email: e.target.value })}
                       className={modalInputClass}
-                      required
                     />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="edit-barrio">Barrio</Label>
+                      <input
+                        id="edit-barrio"
+                        type="text"
+                        value={editPatient.barrio}
+                        onChange={(e) => setEditPatient({ ...editPatient, barrio: e.target.value })}
+                        className={modalInputClass}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="edit-comuna">Comuna</Label>
+                      <input
+                        id="edit-comuna"
+                        type="text"
+                        value={editPatient.comuna}
+                        onChange={(e) => setEditPatient({ ...editPatient, comuna: e.target.value })}
+                        className={modalInputClass}
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">

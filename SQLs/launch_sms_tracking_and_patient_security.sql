@@ -222,8 +222,8 @@ BEGIN
   FROM public.patients
   WHERE hospital_id = p_hospital_id
     AND (
-      lower(email) = lower(trim(coalesce(p_email, '')))
-      OR document = trim(coalesce(p_document, ''))
+      (NULLIF(trim(coalesce(p_email, '')), '') IS NOT NULL AND lower(email) = lower(trim(p_email)))
+      OR (NULLIF(trim(coalesce(p_document, '')), '') IS NOT NULL AND document = trim(p_document))
     )
   LIMIT 1;
 
@@ -248,7 +248,7 @@ BEGIN
     sms_opt_out_at
   ) VALUES (
     p_hospital_id,
-    lower(trim(p_email)),
+    NULLIF(lower(trim(coalesce(p_email, ''))), ''),
     trim(p_name),
     trim(p_document),
     p_phone,
