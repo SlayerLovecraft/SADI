@@ -1,28 +1,60 @@
 import { supabase } from '@/lib/supabase';
-import { DEFAULT_HOSPITAL_ID, STORAGE_KEYS } from '@/lib/sadiCore';
+import { STORAGE_KEYS, sanitizeUuid } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from './cursoVidaConfig';
-import { SEED_DOCTORS_3280 } from './telemonitoringService';
 
-const STAFF_SNAPSHOT_KEY = 'sadi_staff_snapshot_v1';
+const LEGACY_STAFF_SNAPSHOT_KEY = 'sadi_staff_snapshot_v1';
+const STAFF_SNAPSHOT_PREFIX = 'sadi_staff_snapshot_v2_';
 
-const saveStaffSnapshot = (staffList) => {
+const purgeLegacyStaffSnapshot = () => {
   try {
-    if (typeof localStorage !== 'undefined' && Array.isArray(staffList) && staffList.length > 0) {
-      localStorage.setItem(STAFF_SNAPSHOT_KEY, JSON.stringify(staffList));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_STAFF_SNAPSHOT_KEY);
     }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const getHospitalSnapshotKey = (hospitalId) => {
+  const safeId = sanitizeUuid(hospitalId);
+  return safeId ? `${STAFF_SNAPSHOT_PREFIX}${safeId}` : null;
+};
+
+const saveStaffSnapshot = (hospitalId, staffList) => {
+  purgeLegacyStaffSnapshot();
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = getHospitalSnapshotKey(hospitalId);
+    if (!key) return;
+    if (!Array.isArray(staffList) || staffList.length === 0) {
+      localStorage.removeItem(key);
+      return;
+    }
+    const scoped = staffList.filter((s) => sanitizeUuid(s?.hospitalId || s?.hospital_id) === sanitizeUuid(hospitalId));
+    if (scoped.length === 0) {
+      localStorage.removeItem(key);
+      return;
+    }
+    localStorage.setItem(key, JSON.stringify(scoped));
   } catch {
     // Ignore storage quota errors
   }
 };
 
-const loadStaffSnapshot = () => {
+const loadStaffSnapshot = (hospitalId) => {
+  purgeLegacyStaffSnapshot();
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(STAFF_SNAPSHOT_KEY);
+    const safeId = sanitizeUuid(hospitalId);
+    const key = getHospitalSnapshotKey(safeId);
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+    if (!Array.isArray(parsed)) return null;
+    const scoped = parsed.filter((s) => sanitizeUuid(s?.hospitalId || s?.hospital_id) === safeId);
+    return scoped.length > 0 ? scoped : null;
   } catch {
     return null;
   }
@@ -31,12 +63,15 @@ const loadStaffSnapshot = () => {
 const updateSnapshotAndActiveDoctor = (updatedStaff) => {
   try {
     if (typeof localStorage === 'undefined' || !updatedStaff) return;
-    const current = loadStaffSnapshot();
-    if (current) {
-      const next = current.map((s) =>
-        (s.id === updatedStaff.id || s.doctor_id === updatedStaff.doctor_id) ? { ...s, ...updatedStaff } : s
-      );
-      saveStaffSnapshot(next);
+    const hospId = sanitizeUuid(updatedStaff.hospitalId || updatedStaff.hospital_id);
+    if (hospId) {
+      const current = loadStaffSnapshot(hospId);
+      if (current) {
+        const next = current.map((s) =>
+          (s.id === updatedStaff.id || s.doctor_id === updatedStaff.doctor_id) ? { ...s, ...updatedStaff } : s
+        );
+        saveStaffSnapshot(hospId, next);
+      }
     }
 
     const rawUser = localStorage.getItem(STORAGE_KEYS.USER);
@@ -70,14 +105,18 @@ const updateSnapshotAndActiveDoctor = (updatedStaff) => {
   }
 };
 
-const normalizeRol = (rol, specialty = '', name = '') => {
+const normalizeRol = (rol, specialty = '', name = '', email = '') => {
   const r = (rol || '').trim();
   const n = (name || '').toLowerCase();
   const s = (specialty || '').toLowerCase();
+  const e = (email || '').toLowerCase();
 
-  if (r === 'Enfermera Jefe' || n.includes('jefe sandra') || s.includes('jefe')) {
-    // Solo Jefe Sandra Milena Duque Ríos es Enfermera Jefe
-    if (n.includes('sandra') || r === 'Enfermera Jefe' && !n.includes('claudia')) return 'Enfermera Jefe';
+  if (r === 'Enfermera Jefe') {
+    if (e === 'claudia.morales@sadi.med.co') return 'Enfermera';
+    return 'Enfermera Jefe';
+  }
+  if (n.includes('jefe sandra') || (s.includes('jefe') && n.includes('sandra'))) {
+    return 'Enfermera Jefe';
   }
   if (r === 'Enfermera' || r === 'Enfermera Asistencial' || n.includes('enf.') || s.includes('enferm')) {
     return 'Enfermera';
@@ -94,7 +133,7 @@ const mapSupabaseToFrontend = (doctor) => ({
   nombre: doctor.doctor_name || '',
   email: doctor.doctor_email || '',
   especialidad: doctor.doctor_specialty || '',
-  rol: normalizeRol(doctor.rol, doctor.doctor_specialty, doctor.doctor_name),
+  rol: normalizeRol(doctor.rol, doctor.doctor_specialty, doctor.doctor_name, doctor.doctor_email),
   cursos_vida_asignados: normalizeCursosArray(doctor.cursos_vida_asignados),
   grupos_riesgo_asignados: Array.isArray(doctor.grupos_riesgo_asignados) ? doctor.grupos_riesgo_asignados : [],
   solo_lectura: doctor.solo_lectura !== undefined ? Boolean(doctor.solo_lectura) : true,
@@ -120,77 +159,68 @@ const getCurrentUserContext = () => {
 };
 
 export const staffService = {
-  async getAll() {
-    const { role, hospitalId } = getCurrentUserContext();
+  async getAll(overrideHospitalId = null) {
+    purgeLegacyStaffSnapshot();
+    const { role, hospitalId: storedHospitalId } = getCurrentUserContext();
+    const isSuperAdmin = role === 'super_admin';
+    const effectiveHospitalId =
+      sanitizeUuid(overrideHospitalId) ||
+      (isSuperAdmin ? null : sanitizeUuid(storedHospitalId));
 
-    const mapFallbackDoctor = (d, defaultHospId) => ({
-      id: d.id,
-      doctor_id: d.id,
-      nombre: d.name,
-      email: d.email,
-      especialidad: d.specialty,
-      rol: d.rol || (d.name?.toLowerCase().includes('enf') ? 'Enfermera' : 'Médico General'),
-      cursos_vida_asignados: normalizeCursosArray(d.cursos_vida_asignados),
-      grupos_riesgo_asignados: [],
-      solo_lectura: true,
-      puede_lanzar_llamadas: true,
-      puede_enviar_mensajes: true,
-      puede_crear_campanas: false,
-      puede_editar_pacientes: false,
-      hospitalId: defaultHospId,
-      is_active: true,
-      created_at: new Date().toISOString()
-    });
+    if (!isSuperAdmin && !effectiveHospitalId) {
+      return {
+        success: false,
+        error: 'No se pudo identificar el hospital activo para consultar su personal.',
+        data: [],
+      };
+    }
 
     try {
-      // 1. Consulta principal directa al Núcleo SADI con recuperación automática de JWT expirado
+      // 1. Consulta principal directa al Núcleo SADI estrictamente filtrada por hospital_id
       const { data: allStaff, error: allErr } = await runWithSupabaseAuthRecovery(
         supabase,
-        () =>
-          supabase
+        () => {
+          let query = supabase
             .from('staff')
             .select('doctor_id, doctor_name, doctor_email, doctor_specialty, rol, cursos_vida_asignados, grupos_riesgo_asignados, solo_lectura, puede_lanzar_llamadas, puede_enviar_mensajes, puede_crear_campanas, puede_editar_pacientes, hospital_id, is_active, created_at, updated_at')
             .not('doctor_name', 'is', null)
-            .order('created_at', { ascending: false }),
+            .order('created_at', { ascending: false });
+
+          if (!isSuperAdmin && effectiveHospitalId) {
+            query = query.eq('hospital_id', effectiveHospitalId);
+          } else if (isSuperAdmin && effectiveHospitalId) {
+            query = query.eq('hospital_id', effectiveHospitalId);
+          }
+          return query;
+        },
         15000,
         'Tiempo de espera agotado al consultar el personal'
       );
 
-      if (!allErr && allStaff && allStaff.length > 0) {
+      if (!allErr && Array.isArray(allStaff)) {
         let mapped = allStaff.map(mapSupabaseToFrontend);
-        if (role !== 'super_admin' && hospitalId && hospitalId !== 'a0000000-0000-0000-0000-000000000001') {
-          const filteredByHosp = mapped.filter(s => s.hospitalId === hospitalId);
-          if (filteredByHosp.length > 0) {
-            mapped = filteredByHosp;
-          }
+        // Defensa en profundidad multi-hospital: nunca mezclar personal de otro hospital
+        if (effectiveHospitalId) {
+          mapped = mapped.filter((s) => sanitizeUuid(s.hospitalId) === effectiveHospitalId);
         }
-        saveStaffSnapshot(mapped);
+        saveStaffSnapshot(effectiveHospitalId, mapped);
         return { success: true, data: mapped };
       }
 
-      const snapshot = loadStaffSnapshot();
-      if (snapshot) {
-        return {
-          success: false,
-          fromFallback: true,
-          error: allErr?.message || 'No se pudo sincronizar con la base de datos',
-          data: snapshot,
-        };
-      }
-
+      const snapshot = effectiveHospitalId ? loadStaffSnapshot(effectiveHospitalId) : null;
       return {
         success: false,
-        fromFallback: true,
-        error: allErr?.message || 'Base de datos no disponible',
-        data: SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || DEFAULT_HOSPITAL_ID)),
+        fromFallback: Boolean(snapshot),
+        error: allErr?.message || 'No se pudo sincronizar el personal con la base de datos',
+        data: snapshot || [],
       };
     } catch (error) {
-      const snapshot = loadStaffSnapshot();
+      const snapshot = effectiveHospitalId ? loadStaffSnapshot(effectiveHospitalId) : null;
       return {
         success: false,
-        fromFallback: true,
+        fromFallback: Boolean(snapshot),
         error: error?.message || 'Error al consultar personal',
-        data: snapshot || SEED_DOCTORS_3280.map(d => mapFallbackDoctor(d, hospitalId || DEFAULT_HOSPITAL_ID)),
+        data: snapshot || [],
       };
     }
   },
@@ -352,8 +382,11 @@ export const staffService = {
       if (error) return { success: false, error: error.message };
 
       const mapped = mapSupabaseToFrontend(data);
-      const current = loadStaffSnapshot() || [];
-      saveStaffSnapshot([mapped, ...current.filter((s) => s.id !== mapped.id)]);
+      const targetHosp = sanitizeUuid(mapped.hospitalId || insertHospitalId);
+      if (targetHosp) {
+        const current = loadStaffSnapshot(targetHosp) || [];
+        saveStaffSnapshot(targetHosp, [mapped, ...current.filter((s) => s.id !== mapped.id)]);
+      }
       return { success: true, data: mapped };
     } catch (error) {
       return { success: false, error: error?.message || 'Error creando doctor' };
@@ -381,16 +414,24 @@ export const staffService = {
       if (changes?.puede_editar_pacientes !== undefined) payload.puede_editar_pacientes = Boolean(changes.puede_editar_pacientes);
       payload.updated_at = new Date().toISOString();
 
-      // doctor_id es la clave primaria UUID única del registro; sobrescribe en BD de forma persistente
+      const { role, hospitalId } = getCurrentUserContext();
+      const safeHospitalId = sanitizeUuid(hospitalId);
+
+      // doctor_id es la clave primaria UUID única del registro; restringido siempre al hospital activo
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
-        () =>
-          supabase
+        () => {
+          let query = supabase
             .from('staff')
             .update(payload)
-            .eq('doctor_id', id)
+            .eq('doctor_id', id);
+          if (role !== 'super_admin' && safeHospitalId) {
+            query = query.eq('hospital_id', safeHospitalId);
+          }
+          return query
             .select('doctor_id, doctor_name, doctor_email, doctor_specialty, rol, cursos_vida_asignados, grupos_riesgo_asignados, solo_lectura, puede_lanzar_llamadas, puede_enviar_mensajes, puede_crear_campanas, puede_editar_pacientes, hospital_id, is_active, created_at, updated_at')
-            .single(),
+            .single();
+        },
         15000,
         'Tiempo de espera agotado al guardar permisos en base de datos'
       );
@@ -430,9 +471,12 @@ export const staffService = {
       );
 
       if (error) return { success: false, error: error.message };
-      const current = loadStaffSnapshot();
-      if (current) {
-        saveStaffSnapshot(current.filter((s) => s.id !== id && s.doctor_id !== id));
+      const safeHospitalId = sanitizeUuid(hospitalId);
+      if (safeHospitalId) {
+        const current = loadStaffSnapshot(safeHospitalId);
+        if (current) {
+          saveStaffSnapshot(safeHospitalId, current.filter((s) => s.id !== id && s.doctor_id !== id));
+        }
       }
       return { success: true };
     } catch (error) {
@@ -443,7 +487,12 @@ export const staffService = {
   async getAssignmentStats(overrideHospitalId = null) {
     try {
       const { role, hospitalId } = getCurrentUserContext();
-      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || DEFAULT_HOSPITAL_ID;
+      const targetHospital =
+        sanitizeUuid(overrideHospitalId) ||
+        (role === 'super_admin' ? null : sanitizeUuid(hospitalId));
+      if (role !== 'super_admin' && !targetHospital) {
+        return { success: true, totalPatients: 0, byCurso: {}, byDoctorDirect: {} };
+      }
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>
@@ -478,7 +527,12 @@ export const staffService = {
   } = {}) {
     try {
       const { role, hospitalId } = getCurrentUserContext();
-      const targetHospital = overrideHospitalId || (role === 'super_admin' ? null : hospitalId) || DEFAULT_HOSPITAL_ID;
+      const targetHospital =
+        sanitizeUuid(overrideHospitalId) ||
+        (role === 'super_admin' ? null : sanitizeUuid(hospitalId));
+      if (role !== 'super_admin' && !targetHospital) {
+        return { success: true, data: [], totalCount: 0 };
+      }
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>

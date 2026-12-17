@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/use-toast';
 import Layout from '@/components/Layout';
 import LiveCallButton from '@/components/LiveCallButton';
 import { useAuth } from '@/contexts/AuthContext';
-import { telemonitoringService, SEED_DOCTORS_3280 } from '@/services/telemonitoringService';
+import { telemonitoringService } from '@/services/telemonitoringService';
 import { staffService } from '@/services/staffService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { ivrScheduleService } from '@/services/ivrScheduleService';
@@ -49,8 +49,8 @@ const DoctorDashboardPage = () => {
         await refreshProfile();
       }
 
-      // 1. Obtener perfil del doctor desde BD SADI / Servicio
-      const doctors = await telemonitoringService.getDoctors();
+      // 1. Obtener perfil del doctor desde BD SADI / Servicio aislado al hospital del doctor
+      const doctors = await telemonitoringService.getDoctors(user?.hospitalId || user?.hospital_id || null);
       const currentDoc = doctors.find(d => 
         (d.email && user?.email && d.email.toLowerCase() === user.email.toLowerCase()) ||
         d.id === user?.id || 

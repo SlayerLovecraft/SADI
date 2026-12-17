@@ -1,14 +1,13 @@
 import { supabase } from '@/lib/supabase'
 import {
-  DEFAULT_HOSPITAL_ID,
   UUID_REGEX,
   EMPTY_CHANNEL_COUNTS,
-  getStoredHospitalUuid,
+  getStrictStoredHospitalUuid,
+  sanitizeUuid,
 } from '@/lib/sadiCore'
 import { isSupabaseAuthError, withTimeout, runWithSupabaseAuthRecovery } from '@/lib/utils'
 import { programToSpecialty, pickDoctorIdForPatient } from '@/pages/doctor/doctorUtils'
 import { staffService } from './staffService'
-import { SEED_PATIENTS_3280 } from './telemonitoringService'
 import { getPatientCursoVida, getPatientGrupoRiesgo, getPatientGruposRiesgo } from './callCapacityService'
 
 // Función auxiliar para calcular edad desde fecha de nacimiento
@@ -178,13 +177,13 @@ function mapFrontendToSupabase(patient) {
 
 function sanitizeHospitalUuid(rawId) {
   const s = String(rawId || '').trim();
-  if (!s || s === 'hosp-001' || !UUID_REGEX.test(s)) return DEFAULT_HOSPITAL_ID;
-  return s;
+  if (!s || s === 'hosp-001' || !UUID_REGEX.test(s)) return null;
+  return sanitizeUuid(s);
 }
 
-// Obtener hospital_id del usuario logueado con fallback seguro al hospital oficial
+// Obtener hospital_id estricto del usuario logueado (sin fallback a otro hospital)
 function getCurrentHospitalId() {
-  return getStoredHospitalUuid();
+  return getStrictStoredHospitalUuid();
 }
 
 export const patientService = {
@@ -209,7 +208,7 @@ export const patientService = {
       const safeSize = Math.max(1, Math.min(1000, Number(pageSize) || 50));
       const cleanSearch = search?.trim() || null;
 
-      let { data: rpcData, error: rpcError } = await runWithSupabaseAuthRecovery(
+      const { data: rpcData, error: rpcError } = await runWithSupabaseAuthRecovery(
         supabase,
         () =>
           supabase.rpc('get_patients_paginated', {
@@ -223,27 +222,6 @@ export const patientService = {
         20000,
         'Tiempo de espera agotado al consultar pacientes paginados'
       );
-
-      // Si una cuenta alias sin censo propio devuelve 0 sin filtros, reintentar con censo global
-      if (!rpcError && Array.isArray(rpcData) && rpcData.length === 0 && !cleanSearch && safePage === 1 && (!cursoVida || cursoVida === 'todos') && !doctorId) {
-        const retryGlobal = await runWithSupabaseAuthRecovery(
-          supabase,
-          () =>
-            supabase.rpc('get_patients_paginated', {
-              p_hospital_id: null,
-              p_search: null,
-              p_curso_vida: 'todos',
-              p_doctor_id: null,
-              p_page: safePage,
-              p_page_size: safeSize,
-            }),
-          20000,
-          'Tiempo de espera agotado al consultar censo global'
-        );
-        if (!retryGlobal.error && Array.isArray(retryGlobal.data) && retryGlobal.data.length > 0) {
-          rpcData = retryGlobal.data;
-        }
-      }
 
       if (!rpcError && Array.isArray(rpcData)) {
         const totalCount = rpcData.length > 0 ? Number(rpcData[0].total_count || 0) : 0;
@@ -508,40 +486,11 @@ export const patientService = {
       };
 
     } catch (error) {
-      console.warn('⚠️ Excepción al cargar pacientes, fallback a pacientes 3280 con segmentación clínica:', error);
+      console.warn('⚠️ Excepción al cargar pacientes:', error);
       return {
-        success: true,
-        data: SEED_PATIENTS_3280.map(p => {
-          const cvObj = getPatientCursoVida(p);
-          const grObj = getPatientGrupoRiesgo(p);
-          const age = calculateAge(p.fecha_nacimiento);
-          const cv = p.curso_vida?.replace('_', ' ') || cvObj.nombre;
-          const gr = p.grupo_riesgo || grObj.nombre;
-          return {
-            id: p.id,
-            nombre: p.nombre,
-            telefono: p.telefono,
-            email: p.email,
-            cc: p.documento,
-            edad: age,
-            fechaNacimiento: p.fecha_nacimiento,
-            sexo: p.sexo === 'masculino' ? 'M' : 'F',
-            ciudad: 'Cali / Medellín / Bogotá',
-            programa: cv,
-            direccion: p.direccion || 'Dirección registrada',
-            hospitalId: sanitizeHospitalUuid(hospitalId),
-            fechaRegistro: new Date().toISOString(),
-            grupo_vida: cv,
-            curso_vida: cv,
-            grupo_riesgo: gr,
-            tipo_usuario: 'Activo',
-            dispositivos: p.dispositivos_caseros || [],
-            dispositivos_caseros: p.dispositivos_caseros || [],
-            valores_criticos: { tiene_critico: false, tipo: 'Sin alertas', valor: 'Normal', fecha_hora: 'N/A', estado: 'Estable' },
-            historial_medidas: [],
-            conteo_canales: EMPTY_CHANNEL_COUNTS()
-          };
-        })
+        success: false,
+        error: error?.message || 'Error consultando pacientes del hospital',
+        data: [],
       };
     }
   },
@@ -905,8 +854,8 @@ export const patientService = {
       console.log(`🤖 Iniciando asignación automática para ${patients.length} pacientes...`);
       const hospitalId = getCurrentHospitalId();
 
-      // 1. Obtener staff
-      const rosterRes = await staffService.getAll();
+      // 1. Obtener staff estrictamente del hospital activo
+      const rosterRes = await staffService.getAll(hospitalId);
       if (!rosterRes.success) {
         console.warn('⚠️ No se pudo obtener el staff para asignación automática');
         return { success: false, error: 'No se pudo cargar staff' };

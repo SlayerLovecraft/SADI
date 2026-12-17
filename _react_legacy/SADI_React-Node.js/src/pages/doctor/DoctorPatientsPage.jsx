@@ -9,7 +9,7 @@ import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { telemonitoringService, SEED_DOCTORS_3280 } from '@/services/telemonitoringService';
+import { telemonitoringService } from '@/services/telemonitoringService';
 import { staffService } from '@/services/staffService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import LiveCallButton from '@/components/LiveCallButton';
@@ -67,7 +67,7 @@ const DoctorPatientsPage = () => {
     let active = true;
     const initDoctorScope = async () => {
       try {
-        const doctors = await telemonitoringService.getDoctors();
+        const doctors = await telemonitoringService.getDoctors(user?.hospitalId || user?.hospital_id || null);
         const currentDoc = doctors.find(d =>
           (d.email && user?.email && d.email.toLowerCase() === user.email.toLowerCase()) ||
           d.id === user?.id ||

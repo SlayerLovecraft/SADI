@@ -12,9 +12,8 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { staffService } from '@/services/staffService';
-import { DEFAULT_HOSPITAL_ID, sanitizeUuid } from '@/lib/sadiCore';
+import { sanitizeUuid } from '@/lib/sadiCore';
 import { patientService } from '@/services/patientService';
-import { telemonitoringService } from '@/services/telemonitoringService';
 import StaffPatientInteractionsTable from '@/components/StaffPatientInteractionsTable';
 import {
   Dialog,
@@ -113,25 +112,37 @@ export default function DoctorsPage() {
 
   const [savingAction, setSavingAction] = useState(false);
 
+  const activeHospitalId = useMemo(() => {
+    if (!user) return null;
+    if (user.role === 'super_admin') return null;
+    return sanitizeUuid(user?.hospitalId || user?.hospital_id || user?.Hospital_ID);
+  }, [user]);
+
   const loadData = async (showLoading = true) => {
+    if (!user) return;
+    if (user.role !== 'super_admin' && !activeHospitalId) {
+      setStaffList([]);
+      setAssignmentStats({ totalPatients: 0, byCurso: {}, byDoctorDirect: {} });
+      if (showLoading) setLoading(false);
+      return;
+    }
+
     if (showLoading) setLoading(true);
     try {
       const [resStaff, resStats] = await Promise.all([
-        staffService.getAll(),
-        staffService.getAssignmentStats(user?.hospitalId)
+        staffService.getAll(activeHospitalId),
+        staffService.getAssignmentStats(activeHospitalId)
       ]);
 
       if (resStaff.success) {
         setStaffList(resStaff.data || []);
       } else {
+        setStaffList(Array.isArray(resStaff.data) ? resStaff.data : []);
         toast({
-          title: 'Advertencia de sincronización',
-          description: resStaff.error || 'No se pudo consultar la base de datos en este momento. Mostrando respaldo local.',
+          title: 'Error de sincronización',
+          description: resStaff.error || 'No se pudo consultar el personal del hospital en este momento.',
           variant: 'destructive'
         });
-        if (staffList.length === 0 && Array.isArray(resStaff.data) && resStaff.data.length > 0) {
-          setStaffList(resStaff.data);
-        }
       }
 
       if (resStats?.success) {
@@ -140,17 +151,23 @@ export default function DoctorsPage() {
           byCurso: resStats.byCurso || {},
           byDoctorDirect: resStats.byDoctorDirect || {}
         });
+      } else {
+        setAssignmentStats({ totalPatients: 0, byCurso: {}, byDoctorDirect: {} });
       }
     } catch (e) {
       console.error(e);
+      setStaffList([]);
     } finally {
       if (showLoading) setLoading(false);
     }
   };
 
   useEffect(() => {
+    setStaffList([]);
+    setAssignmentStats({ totalPatients: 0, byCurso: {}, byDoctorDirect: {} });
+    setViewingPatientsStaff(null);
     loadData();
-  }, [user?.hospitalId]);
+  }, [activeHospitalId, user?.role]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -168,7 +185,7 @@ export default function DoctorsPage() {
       .getAssignedPatientsPaginated({
         doctorId: viewingPatientsStaff.doctor_id || viewingPatientsStaff.id,
         cursos: Array.isArray(viewingPatientsStaff.cursos_vida_asignados) ? viewingPatientsStaff.cursos_vida_asignados : [],
-        hospitalId: user?.hospitalId,
+        hospitalId: activeHospitalId,
         search: debouncedPatientSearch,
         mode: modalMode,
         page: modalPage,
@@ -213,12 +230,12 @@ export default function DoctorsPage() {
         puede_enviar_mensajes: newStaff.puede_enviar_mensajes,
         puede_crear_campanas: newStaff.puede_crear_campanas,
         puede_editar_pacientes: newStaff.puede_editar_pacientes,
-        hospitalId: sanitizeUuid(user?.hospitalId || user?.hospital_id) || DEFAULT_HOSPITAL_ID
+        hospitalId: activeHospitalId
       });
 
       if (res.success) {
         if ((newStaff.cursos_vida_asignados || []).length > 0) {
-          patientService.autoAssignDoctors(false, user?.hospitalId).catch(() => {});
+          patientService.autoAssignDoctors(false, activeHospitalId).catch(() => {});
         }
         toast({ title: "Personal registrado", description: `${newStaff.nombre} fue añadida al equipo asistencial.` });
         setShowAddDialog(false);
@@ -346,7 +363,7 @@ export default function DoctorsPage() {
         });
         setShowPermissionsDialog(false);
         setSelectedStaff(null);
-        await patientService.autoAssignDoctors(false, user?.hospitalId);
+        await patientService.autoAssignDoctors(false, activeHospitalId);
         await loadData(false);
       } else {
         toast({ title: "Error al guardar permisos", description: res.error, variant: "destructive" });
@@ -526,6 +543,11 @@ export default function DoctorsPage() {
     return getStaffDirectCount(viewingPatientsStaff);
   }, [viewingPatientsStaff, assignmentStats]);
 
+  const nurseLeadCount = useMemo(
+    () => staffList.filter((s) => s.rol === 'Enfermera Jefe').length,
+    [staffList]
+  );
+
   return (
     <Layout>
       <Helmet>
@@ -548,7 +570,8 @@ export default function DoctorsPage() {
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                   Recurso humano clínico y demanda inducida •{' '}
                   <span className="font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800/60">
-                    {staffList.length} profesionales vinculados (1 Enfermera Jefe)
+                    {staffList.length} {staffList.length === 1 ? 'profesional vinculado' : 'profesionales vinculados'}
+                    {nurseLeadCount > 0 ? ` (${nurseLeadCount} ${nurseLeadCount === 1 ? 'Enfermera Jefe' : 'Enfermeras Jefe'})` : ''}
                   </span>
                 </p>
               </div>
@@ -614,6 +637,32 @@ export default function DoctorsPage() {
                       <div className="flex flex-col items-center gap-2">
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 dark:border-blue-400"></div>
                         <span className="text-xs font-semibold">Cargando personal institucional...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : staffList.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="text-center py-12 px-6">
+                      <div className="flex flex-col items-center justify-center gap-3 max-w-md mx-auto">
+                        <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100 dark:border-blue-900/50">
+                          <Users className="w-6 h-6" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                            Este hospital aún no tiene personal registrado
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Cada institución administra únicamente sus propios médicos y auxiliares de enfermería. Registra el primer profesional para comenzar.
+                          </p>
+                        </div>
+                        <Button
+                          onClick={() => setShowAddDialog(true)}
+                          size="sm"
+                          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 mt-1"
+                        >
+                          <Plus className="h-4 w-4" />
+                          Agregar Personal / Enfermera
+                        </Button>
                       </div>
                     </td>
                   </tr>

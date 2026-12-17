@@ -4,11 +4,10 @@
 // Con 35 Pacientes Reales (5 por cada caso/curso de vida) y 8 Doctores Especialistas
 // ==============================================================================
 import { supabase } from '@/lib/supabase';
-import { getStoredUser } from '@/lib/sadiCore';
+import { getStoredUser, sanitizeUuid } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from './cursoVidaConfig';
 import { evaluateVitalSigns3280, generateAIAgentScript, getCursoVida3280 } from './rias3280Engine';
-import { getAssignedDoctorEmailForPatient } from '@/pages/doctor/doctorUtils';
 
 const LOCAL_STORAGE_KEY_MEASUREMENTS = 'sadi_3280_measurements_v2';
 const LOCAL_STORAGE_KEY_ALERTS = 'sadi_3280_alerts_v2';
@@ -1114,27 +1113,54 @@ const setLocal = (key, val) => {
   }
 };
 
+const getScopedLocalKey = (baseKey) => {
+  const user = getStoredUser();
+  const hospId = sanitizeUuid(user?.hospitalId || user?.hospital_id);
+  return hospId ? `${baseKey}_${hospId}` : baseKey;
+};
+
 export const telemonitoringService = {
-  // Obtener todos los doctores desde tabla persistente staff (BD SADI)
-  async getDoctors() {
+  // Obtener todos los doctores desde tabla persistente staff (BD SADI) aislados por hospital
+  async getDoctors(overrideHospitalId = null) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('sadi_staff_snapshot_v1');
+      }
+    } catch { /* ignore */ }
+
+    const user = getStoredUser();
+    const isSuperAdmin = user?.role === 'super_admin';
+    const effectiveHospitalId =
+      sanitizeUuid(overrideHospitalId) ||
+      (isSuperAdmin ? null : sanitizeUuid(user?.hospitalId || user?.hospital_id));
+
+    if (!isSuperAdmin && !effectiveHospitalId) {
+      return [];
+    }
+
     try {
       const { data, error } = await runWithSupabaseAuthRecovery(
         supabase,
-        () =>
-          supabase
+        () => {
+          let query = supabase
             .from('staff')
-            .select('*')
+            .select('doctor_id, doctor_name, doctor_email, doctor_specialty, rol, cursos_vida_asignados, grupos_riesgo_asignados, solo_lectura, puede_lanzar_llamadas, puede_enviar_mensajes, puede_crear_campanas, puede_editar_pacientes, hospital_id, is_active, created_at')
             .not('doctor_name', 'is', null)
-            .order('created_at', { ascending: false }),
+            .order('created_at', { ascending: false });
+          if (effectiveHospitalId) {
+            query = query.eq('hospital_id', effectiveHospitalId);
+          }
+          return query;
+        },
         15000,
         'Tiempo de espera agotado al consultar doctores'
       );
-      if (!error && data && data.length > 0) {
-        const mapped = data.map(d => {
+      if (!error && Array.isArray(data)) {
+        const filtered = effectiveHospitalId
+          ? data.filter((d) => sanitizeUuid(d.hospital_id) === effectiveHospitalId)
+          : data;
+        return filtered.map((d) => {
           const cursos = normalizeCursosArray(d.cursos_vida_asignados);
-          const seedMeta = SEED_DOCTORS_3280.find(
-            (s) => s.email?.toLowerCase() === (d.doctor_email || '').toLowerCase() || s.id === d.doctor_id
-          );
           return {
             id: d.doctor_id,
             doctor_id: d.doctor_id,
@@ -1154,37 +1180,15 @@ export const telemonitoringService = {
             puede_editar_pacientes: Boolean(d.puede_editar_pacientes),
             hospital_id: d.hospital_id,
             hospitalId: d.hospital_id,
-            registro_medico: d.registro_medico || seedMeta?.registro_medico || 'RM-SADI-3280',
+            registro_medico: d.registro_medico || 'RM-SADI-3280',
             is_active: d.is_active
           };
         });
-        try {
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('sadi_staff_snapshot_v1', JSON.stringify(mapped));
-          }
-        } catch {}
-        return mapped;
       }
-    } catch (e) {
-      // fallback a respaldo local de última sincronización antes que seed vacío
+    } catch {
+      // Sin fallback a datos semilla ni a caché global de otro hospital
     }
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const raw = localStorage.getItem('sadi_staff_snapshot_v1');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.map(d => ({
-              ...d,
-              name: d.name || d.nombre || '',
-              specialty: d.specialty || d.especialidad || '',
-              cursos_vida_asignados: normalizeCursosArray(d.cursos_vida_asignados),
-            }));
-          }
-        }
-      }
-    } catch {}
-    return SEED_DOCTORS_3280;
+    return [];
   },
 
   // Helper de mapeo común para pacientes reales de BD en telemonitoreo
@@ -1210,23 +1214,6 @@ export const telemonitoringService = {
       curso = 'preventivo_mujer';
     }
 
-    const assignedEmail = getAssignedDoctorEmailForPatient(p);
-    const docInfoMap = {
-      'paola.gil@sadi.med.co': { id: 'a9165a9c-ebb5-4419-8499-dfce0b5c9c0c', name: 'Dra. Paola Andrea Gil Restrepo', email: 'paola.gil@sadi.med.co' },
-      'juan.bermudez@sadi.med.co': { id: 'd2222222-2222-2222-2222-222222222222', name: 'Dr. Juan Camilo Bermúdez Orozco', email: 'juan.bermudez@sadi.med.co' },
-      'sandra.castano@sadi.med.co': { id: 'd3333333-3333-3333-3333-333333333333', name: 'Dra. Sandra Milena Castaño Ríos', email: 'sandra.castano@sadi.med.co' },
-      'fernando.rincon@sadi.med.co': { id: 'd4444444-4d44-4444-4444-444444444444', name: 'Dr. Fernando Rincón Velásquez', email: 'fernando.rincon@sadi.med.co' },
-      'beatriz.arango@sadi.med.co': { id: 'd5555555-5555-5555-5555-555555555555', name: 'Dra. Beatriz Elena Arango Salazar', email: 'beatriz.arango@sadi.med.co' },
-      'mauricio.villa@sadi.med.co': { id: 'd6666666-6666-6666-6666-666666666666', name: 'Dr. Mauricio Villa Cardona', email: 'mauricio.villa@sadi.med.co' },
-      'natalia.ocampo@sadi.med.co': { id: 'd7777777-7777-7777-7777-777777777777', name: 'Dra. Natalia Ocampo Henao', email: 'natalia.ocampo@sadi.med.co' },
-      'carlos.salazar@sadi.med.co': { id: 'd8888888-8888-8888-8888-888888888888', name: 'Dr. Carlos Eduardo Salazar Montoya', email: 'carlos.salazar@sadi.med.co' },
-      'alejandro.morales@sadi.med.co': { id: 'd39515b8-39cb-41e7-b1f8-ceb5fa778371', name: 'Dr. Alejandro Morales Restrepo', email: 'alejandro.morales@sadi.med.co' },
-      'valentina.gomez@sadi.med.co': { id: 'd0200000-0000-0000-0000-000000000002', name: 'Dra. Valentina Gómez Salazar', email: 'valentina.gomez@sadi.med.co' },
-      'daniel.vargas@sadi.med.co': { id: 'd0300000-0000-0000-0000-000000000003', name: 'Dr. Daniel Felipe Vargas Ruiz', email: 'daniel.vargas@sadi.med.co' }
-    };
-
-    const assignedDoc = docInfoMap[assignedEmail] || docInfoMap['alejandro.morales@sadi.med.co'];
-
     return {
       ...p,
       id: p.patient_id || p.id,
@@ -1236,9 +1223,9 @@ export const telemonitoringService = {
       telefono: p.phone || p.telefono,
       fecha_nacimiento: birthdate,
       curso_vida: curso,
-      doctor_asignado_id: p.doctor_id || assignedDoc.id,
-      doctor_nombre: p.doctor_name || assignedDoc.name,
-      doctor_email: p.doctor_email || assignedDoc.email,
+      doctor_asignado_id: p.doctor_id || null,
+      doctor_nombre: p.doctor_name || 'Sin asignar',
+      doctor_email: p.doctor_email || null,
       dispositivos_caseros: Array.isArray(p.dispositivos_caseros) && p.dispositivos_caseros.length > 0
         ? p.dispositivos_caseros
         : (p.program?.toLowerCase().includes('hipertension')
@@ -1248,17 +1235,22 @@ export const telemonitoringService = {
           : ['Equipo de Telemonitoreo 3280']),
       notas_clinicas: p.program ? `Programa activo: ${p.program}. Seguimiento Res. 3280.` : 'Seguimiento por curso de vida Res. 3280.',
       regimen: 'Contributivo',
-      eps: p.eps || 'EPS SADI Salud'
+      eps: p.eps || ''
     };
   },
 
-  // Obtener lista COMPLETA (100%, sin corte en 1,000) por lotes keyset
+  // Obtener lista COMPLETA (100%, sin corte en 1,000) por lotes keyset aislada por hospital
   async getPatients(hospitalId = null) {
     try {
-      const targetHospitalId = hospitalId || (() => {
-        const stored = getStoredUser();
-        return stored?.hospitalId || stored?.hospital_id || null;
-      })();
+      const stored = getStoredUser();
+      const isSuperAdmin = stored?.role === 'super_admin';
+      const targetHospitalId =
+        sanitizeUuid(hospitalId) ||
+        (isSuperAdmin ? null : sanitizeUuid(stored?.hospitalId || stored?.hospital_id));
+
+      if (!isSuperAdmin && !targetHospitalId) {
+        return [];
+      }
 
       let cursor = null;
       let hasMore = true;
@@ -1283,13 +1275,10 @@ export const telemonitoringService = {
         cursor = batchRes.next_cursor || null;
         if (rows.length === 0) break;
       }
-      if (allMapped.length > 0) return allMapped;
-    } catch (e) {
-      // Fallback
+      return allMapped;
+    } catch {
+      return [];
     }
-    const local = getLocal(LOCAL_STORAGE_KEY_PATIENTS, null);
-    if (local && local.length >= 4) return local;
-    return SEED_PATIENTS_3280;
   },
 
   // Obtener un paciente específico por ID directo en BD (O(1))
@@ -1306,14 +1295,12 @@ export const telemonitoringService = {
         // continuar
       }
     }
-    const { data: firstRows } = await supabase.from('patients').select('*').limit(1);
-    if (firstRows && firstRows.length > 0) return this._mapTelePatientRow(firstRows[0]);
-    return SEED_PATIENTS_3280[0];
+    return null;
   },
 
-  // Obtener mediciones de un paciente o de todos
+  // Obtener mediciones de un paciente o de todos (aisladas por hospital)
   async getMeasurements(patientId = null) {
-    let measurements = getLocal(LOCAL_STORAGE_KEY_MEASUREMENTS, SEED_MEASUREMENTS);
+    let measurements = getLocal(getScopedLocalKey(LOCAL_STORAGE_KEY_MEASUREMENTS), []);
     if (patientId) {
       measurements = measurements.filter(m => m.patient_id === patientId);
     }
@@ -1370,9 +1357,10 @@ export const telemonitoringService = {
       medido_at: new Date().toISOString()
     };
 
-    // Guardar medición local
-    const currentMeasurements = getLocal(LOCAL_STORAGE_KEY_MEASUREMENTS, SEED_MEASUREMENTS);
-    setLocal(LOCAL_STORAGE_KEY_MEASUREMENTS, [newMeasurement, ...currentMeasurements]);
+    // Guardar medición local aislada por hospital
+    const measKey = getScopedLocalKey(LOCAL_STORAGE_KEY_MEASUREMENTS);
+    const currentMeasurements = getLocal(measKey, []);
+    setLocal(measKey, [newMeasurement, ...currentMeasurements]);
 
     let generatedAlert = null;
 
@@ -1404,8 +1392,9 @@ export const telemonitoringService = {
         created_at: new Date().toISOString()
       };
 
-      const currentAlerts = getLocal(LOCAL_STORAGE_KEY_ALERTS, SEED_ALERTS);
-      setLocal(LOCAL_STORAGE_KEY_ALERTS, [generatedAlert, ...currentAlerts]);
+      const alertsKey = getScopedLocalKey(LOCAL_STORAGE_KEY_ALERTS);
+      const currentAlerts = getLocal(alertsKey, []);
+      setLocal(alertsKey, [generatedAlert, ...currentAlerts]);
 
       // Guardar evidencia de la interacción del agente IA
       const newEvidence = {
@@ -1420,8 +1409,9 @@ export const telemonitoringService = {
         created_at: new Date().toISOString()
       };
 
-      const currentEvidence = getLocal(LOCAL_STORAGE_KEY_EVIDENCE, SEED_EVIDENCE);
-      setLocal(LOCAL_STORAGE_KEY_EVIDENCE, [newEvidence, ...currentEvidence]);
+      const evidKey = getScopedLocalKey(LOCAL_STORAGE_KEY_EVIDENCE);
+      const currentEvidence = getLocal(evidKey, []);
+      setLocal(evidKey, [newEvidence, ...currentEvidence]);
     }
 
     return {
@@ -1431,9 +1421,9 @@ export const telemonitoringService = {
     };
   },
 
-  // Obtener alertas activas
+  // Obtener alertas activas aisladas por hospital
   async getAlerts(patientId = null) {
-    let alerts = getLocal(LOCAL_STORAGE_KEY_ALERTS, SEED_ALERTS);
+    let alerts = getLocal(getScopedLocalKey(LOCAL_STORAGE_KEY_ALERTS), []);
     if (patientId) {
       alerts = alerts.filter(a => a.patient_id === patientId);
     }
@@ -1442,7 +1432,8 @@ export const telemonitoringService = {
 
   // Actualizar nota o estado de enfermería en una alerta
   async updateAlertStatus(alertId, newStatus, notasEnfermeria = '') {
-    const alerts = getLocal(LOCAL_STORAGE_KEY_ALERTS, SEED_ALERTS);
+    const alertsKey = getScopedLocalKey(LOCAL_STORAGE_KEY_ALERTS);
+    const alerts = getLocal(alertsKey, []);
     const updated = alerts.map(a => {
       if (a.id === alertId) {
         return {
@@ -1454,13 +1445,13 @@ export const telemonitoringService = {
       }
       return a;
     });
-    setLocal(LOCAL_STORAGE_KEY_ALERTS, updated);
+    setLocal(alertsKey, updated);
     return updated.find(a => a.id === alertId);
   },
 
-  // Obtener evidencias de contacto del agente IA
+  // Obtener evidencias de contacto del agente IA aisladas por hospital
   async getEvidence(patientId = null) {
-    let evidence = getLocal(LOCAL_STORAGE_KEY_EVIDENCE, SEED_EVIDENCE);
+    let evidence = getLocal(getScopedLocalKey(LOCAL_STORAGE_KEY_EVIDENCE), []);
     if (patientId) {
       evidence = evidence.filter(e => e.patient_id === patientId);
     }

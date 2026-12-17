@@ -5,7 +5,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { useToast } from '@/components/ui/use-toast';
 import { authService } from '@/services/authService';
 import { supabase } from '@/lib/supabase';
-import { STORAGE_KEYS } from '@/lib/sadiCore';
+import { STORAGE_KEYS, clearTenantLocalCaches } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from '@/services/cursoVidaConfig';
 
@@ -249,6 +249,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem('authToken');
+    clearTenantLocalCaches();
     setLoading(false);
   };
 
@@ -283,6 +284,13 @@ export const AuthProvider = ({ children }) => {
               const u = retryUser.data.user;
               const h = retryUser.data.hospital || null;
               const hydrated = buildAuthoritativeUser(u, h);
+              try {
+                const prevRaw = localStorage.getItem(STORAGE_KEYS.USER);
+                const prevUser = prevRaw ? JSON.parse(prevRaw) : null;
+                if (prevUser?.hospitalId && hydrated?.hospitalId && prevUser.hospitalId !== hydrated.hospitalId) {
+                  clearTenantLocalCaches();
+                }
+              } catch { /* ignore */ }
               setUser(hydrated);
               localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(hydrated));
               return;
@@ -297,6 +305,13 @@ export const AuthProvider = ({ children }) => {
       const u = serverPayload.user;
       const h = serverPayload.hospital || null;
       const hydrated = buildAuthoritativeUser(u, h);
+      try {
+        const prevRaw = localStorage.getItem(STORAGE_KEYS.USER);
+        const prevUser = prevRaw ? JSON.parse(prevRaw) : null;
+        if (prevUser?.hospitalId && hydrated?.hospitalId && prevUser.hospitalId !== hydrated.hospitalId) {
+          clearTenantLocalCaches();
+        }
+      } catch { /* ignore */ }
       setUser(hydrated);
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(hydrated));
     } catch (error) {
@@ -327,7 +342,7 @@ export const AuthProvider = ({ children }) => {
         puede_crear_campanas: Boolean(serverUser.puede_crear_campanas),
         puede_editar_pacientes: Boolean(serverUser.puede_editar_pacientes),
         hospitalId: serverUser.hospitalId || null,
-        hospital_name: serverUser.hospital_name || 'EPS SADI Salud',
+        hospital_name: serverUser.hospital_name || null,
       };
     }
 
@@ -401,6 +416,7 @@ export const AuthProvider = ({ children }) => {
         hospital_name: null
       };
 
+      clearTenantLocalCaches();
       setUser(normalizedUser);
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
 
@@ -457,6 +473,7 @@ export const AuthProvider = ({ children }) => {
         ...userData
       };
 
+      clearTenantLocalCaches();
       setUser(normalizedUser);
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
       if (!localStorage.getItem('authToken')) {
@@ -504,6 +521,7 @@ export const AuthProvider = ({ children }) => {
         ...doctor
       };
 
+      clearTenantLocalCaches();
       setUser(normalizedUser);
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
 
@@ -548,6 +566,7 @@ export const AuthProvider = ({ children }) => {
       const result = await authService.registerHospital(hospitalData);
 
       if (result.success) {
+        clearTenantLocalCaches();
         if (result.user) {
           setUser(result.user);
           try {

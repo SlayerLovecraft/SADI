@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
-import { telemonitoringService, SEED_PATIENTS_3280 } from '@/services/telemonitoringService';
+import { telemonitoringService } from '@/services/telemonitoringService';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { patientService } from '@/services/patientService';
 import { staffService } from '@/services/staffService';
@@ -335,7 +335,15 @@ const TelemonitoringDashboardPage = () => {
                   </tr>
                 ) : (
                   filteredAlerts.map((alert) => {
-                    const patient = alertPatientsMap[alert.patient_id] || patients.find(p => p.patient_id === alert.patient_id) || SEED_PATIENTS_3280[0];
+                    const patient = alertPatientsMap[alert.patient_id] || patients.find(p => p.patient_id === alert.patient_id) || {
+                      id: alert.patient_id,
+                      patient_id: alert.patient_id,
+                      nombre: 'Paciente no encontrado',
+                      documento: '—',
+                      telefono: '',
+                      curso_vida: '',
+                      grupos_riesgo: [],
+                    };
                     const isCritical = alert.severidad === 'critica_roja';
                     const isUrgent = alert.severidad === 'urgente_naranja';
                     const isIntervened = alert.estado === 'intervenida_enfermeria';

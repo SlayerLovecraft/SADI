@@ -604,12 +604,17 @@ const PatientsPage = () => {
 
   const clearSelection = () => setSelectedPatientIds([]);
 
+  useEffect(() => {
+    setDoctors([]);
+    setBulkDoctorId('');
+  }, [user?.hospitalId, user?.hospital_id]);
+
   const ensureDoctorsLoaded = async () => {
     if (loadingDoctors) return;
     if (doctors.length > 0) return;
     setLoadingDoctors(true);
     try {
-      const res = await staffService.getAll();
+      const res = await staffService.getAll(user?.hospitalId || user?.hospital_id || null);
       if (!res.success) {
         toast({
           title: "Error",

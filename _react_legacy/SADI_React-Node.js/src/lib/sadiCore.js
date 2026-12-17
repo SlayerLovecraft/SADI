@@ -46,6 +46,7 @@ export function applyCleanSlateStorageResetIfNeeded() {
       'sadi_ivr_daily_schedule',
       STORAGE_KEYS.IVR_CONFIG,
       'sadi_individual_calls_log',
+      'sadi_staff_snapshot_v1',
       'sadi_3280_measurements_v2',
       'sadi_3280_alerts_v2',
       'sadi_3280_evidence_v2',
@@ -61,7 +62,8 @@ export function applyCleanSlateStorageResetIfNeeded() {
       if (
         key &&
         (key.startsWith('sadi_roadmap_res3280_') ||
-          key.startsWith('sadi_call_trace'))
+          key.startsWith('sadi_call_trace') ||
+          key.startsWith('sadi_staff_snapshot_'))
       ) {
         dynamicKeys.push(key);
       }
@@ -207,6 +209,57 @@ export function getStoredUser() {
   } catch {
     return null;
   }
+}
+
+export function clearTenantLocalCaches() {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    const exactKeys = [
+      'sadi_staff_snapshot_v1',
+      STORAGE_KEYS.CAMPAIGNS,
+      'sadi_campaigns',
+      STORAGE_KEYS.DISPATCH_LEDGER,
+      'sadi_ivr_daily_schedule',
+      STORAGE_KEYS.IVR_CONFIG,
+      'sadi_individual_calls_log',
+      'sadi_3280_measurements_v2',
+      'sadi_3280_alerts_v2',
+      'sadi_3280_evidence_v2',
+      'sadi_3280_patients_v2',
+    ];
+    for (const k of exactKeys) {
+      localStorage.removeItem(k);
+    }
+
+    const dynamicKeys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith('sadi_staff_snapshot_') ||
+          key.startsWith('sadi_roadmap_res3280_') ||
+          key.startsWith('sadi_call_trace') ||
+          key.startsWith('sadi_3280_alerts_v2_') ||
+          key.startsWith('sadi_3280_measurements_v2_') ||
+          key.startsWith('sadi_3280_evidence_v2_'))
+      ) {
+        dynamicKeys.push(key);
+      }
+    }
+    for (const k of dynamicKeys) {
+      localStorage.removeItem(k);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getStrictStoredHospitalUuid(overrideId = null) {
+  const direct = sanitizeUuid(overrideId);
+  if (direct) return direct;
+  const user = getStoredUser();
+  return sanitizeUuid(user?.hospitalId || user?.hospital_id || user?.Hospital_ID);
 }
 
 export function getStoredHospitalUuid(overrideId = null) {

@@ -150,8 +150,8 @@ export const authService = {
           puede_enviar_mensajes: Boolean(staffDoc.puede_enviar_mensajes),
           puede_crear_campanas: Boolean(staffDoc.puede_crear_campanas),
           puede_editar_pacientes: Boolean(staffDoc.puede_editar_pacientes),
-          hospitalId: staffDoc.hospital_id || DEFAULT_HOSPITAL_ID,
-          hospital_name: staffDoc.hospital_name || 'EPS SADI Salud',
+          hospitalId: staffDoc.hospital_id || null,
+          hospital_name: staffDoc.hospital_name || null,
         },
       };
     } catch (error) {
