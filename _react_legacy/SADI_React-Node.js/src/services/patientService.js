@@ -152,8 +152,27 @@ function mapFrontendToSupabase(patient) {
     address: patient.direccion || null,
     hospital_id: patient.hospitalId
   };
+  if (patient.zona !== undefined) {
+    payload.zona = patient.zona || 'Urbana';
+    payload.zona_residencia_dane = payload.zona === 'Rural' ? '02' : '01';
+  }
   if (patient.barrio !== undefined) payload.barrio = patient.barrio || null;
   if (patient.comuna !== undefined) payload.comuna = patient.comuna || null;
+  if (patient.corregimiento !== undefined) payload.corregimiento = patient.corregimiento || null;
+  if (patient.vereda !== undefined) payload.vereda = patient.vereda || null;
+  if (patient.centro_poblado !== undefined) payload.centro_poblado = patient.centro_poblado || null;
+  if (patient.eps !== undefined) payload.eps = patient.eps || null;
+  if (patient.ips_asignada !== undefined) payload.ips_asignada = patient.ips_asignada || null;
+  if (patient.tipo_usuario_rips !== undefined) payload.tipo_usuario_rips = patient.tipo_usuario_rips || '01';
+  if (Array.isArray(patient.grupos_riesgo)) {
+    payload.grupos_riesgo = patient.grupos_riesgo;
+    payload.grupo_riesgo = patient.grupos_riesgo[0] || null;
+  }
+  if (patient.telemetria !== undefined) {
+    payload.dispositivos_caseros = patient.telemetria
+      ? [{ tipo: 'Dispositivo de telemetría en hogar', activo: true }]
+      : [];
+  }
   return payload;
 }
 

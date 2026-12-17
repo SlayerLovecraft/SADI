@@ -75,6 +75,36 @@ const normalizeSex = (raw: unknown): string | null => {
   return String(raw).trim();
 };
 
+const normalizeZona = (raw: unknown): "Urbana" | "Rural" => {
+  const s = String(raw || "").trim().toLowerCase();
+  return s.startsWith("rur") || s === "02" ? "Rural" : "Urbana";
+};
+
+const resolveColombiaDaneCodes = (cityRaw: string | null): { municipio: string; departamento: string } => {
+  const norm = String(cityRaw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!norm || norm.includes("cali")) return { municipio: "76001", departamento: "76" };
+  if (norm.includes("palmira")) return { municipio: "76520", departamento: "76" };
+  if (norm.includes("yumbo")) return { municipio: "76892", departamento: "76" };
+  if (norm.includes("jamundi")) return { municipio: "76364", departamento: "76" };
+  if (norm.includes("buga")) return { municipio: "76111", departamento: "76" };
+  if (norm.includes("tulua")) return { municipio: "76834", departamento: "76" };
+  if (norm.includes("buenaventura")) return { municipio: "76109", departamento: "76" };
+  if (norm.includes("bogota")) return { municipio: "11001", departamento: "11" };
+  if (norm.includes("medellin")) return { municipio: "05001", departamento: "05" };
+  if (norm.includes("barranquilla")) return { municipio: "08001", departamento: "08" };
+  if (norm.includes("cartagena")) return { municipio: "13001", departamento: "13" };
+  if (norm.includes("popayan")) return { municipio: "19001", departamento: "19" };
+  if (norm.includes("pereira")) return { municipio: "66001", departamento: "66" };
+  if (norm.includes("manizales")) return { municipio: "17001", departamento: "17" };
+  if (norm.includes("armenia")) return { municipio: "63001", departamento: "63" };
+  if (norm.includes("bucaramanga")) return { municipio: "68001", departamento: "68" };
+  return { municipio: "76001", departamento: "76" };
+};
+
 export const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse(405, { error: "Method not allowed" });
@@ -111,14 +141,31 @@ export const handler = async (req: Request): Promise<Response> => {
     const fecha_nacimiento = payload.fecha_nacimiento ? String(payload.fecha_nacimiento).trim() || null : null;
     const genero = normalizeSex(payload.genero ?? payload.sexo ?? payload.sex);
     const direccion = payload.direccion ? String(payload.direccion).trim() || null : null;
-    const ciudad = payload.ciudad ? String(payload.ciudad).trim() || null : null;
-    const barrio = payload.barrio ? String(payload.barrio).trim() || null : null;
-    const comuna = payload.comuna ? String(payload.comuna).trim() || null : null;
-    const programa = payload.programa ? String(payload.programa).trim() || null : null;
+    const ciudad = payload.ciudad ? String(payload.ciudad).trim() || null : "Santiago de Cali";
+    const zona = normalizeZona(payload.zona);
+    const zona_residencia_dane = zona === "Rural" ? "02" : "01";
+    const barrio = zona === "Urbana" && payload.barrio ? String(payload.barrio).trim() || null : null;
+    const comuna = zona === "Urbana" && payload.comuna ? String(payload.comuna).trim() || null : null;
+    const corregimiento = zona === "Rural" && payload.corregimiento ? String(payload.corregimiento).trim() || null : null;
+    const vereda = zona === "Rural" && payload.vereda ? String(payload.vereda).trim() || null : null;
+    const centro_poblado = zona === "Rural" && payload.centro_poblado ? String(payload.centro_poblado).trim() || null : null;
+    const eps = payload.eps ? String(payload.eps).trim() || null : null;
+    const ips_asignada = payload.ips_asignada ? String(payload.ips_asignada).trim() || null : null;
+    const tipo_usuario_rips = payload.tipo_usuario_rips ? String(payload.tipo_usuario_rips).trim().slice(0, 4) || "01" : "01";
+    const pertenencia_etnica = payload.pertenencia_etnica ? String(payload.pertenencia_etnica).trim().slice(0, 4) || "06" : "06";
+    const gestante = payload.gestante === true && genero === "F";
+    const programaBase = payload.programa ? String(payload.programa).trim() || null : null;
+    const programa = gestante ? (programaBase || "Materno-Perinatal / RIAMP") : programaBase;
     const telemetria = payload.telemetria === true || String(payload.telemetria || "").toLowerCase() === "si" || String(payload.telemetria || "").toLowerCase() === "sí";
-    const gruposRiesgoRaw = Array.isArray(payload.grupos_riesgo)
-      ? payload.grupos_riesgo.map((x) => String(x || "").trim()).filter(Boolean)
-      : [];
+    const gruposRiesgoSet = new Set<string>(
+      Array.isArray(payload.grupos_riesgo)
+        ? payload.grupos_riesgo.map((x) => String(x || "").trim()).filter(Boolean)
+        : [],
+    );
+    if (gestante) {
+      gruposRiesgoSet.add("Población Materno-Perinatal");
+    }
+    const gruposRiesgoRaw = Array.from(gruposRiesgoSet);
     const sms_opt_in = typeof payload.sms_opt_in === "boolean" ? (payload.sms_opt_in as boolean) : true;
     const sendWelcomeSms = payload.send_welcome_sms === true;
     const callerEmailHint = payload.caller_email ? String(payload.caller_email).trim().toLowerCase() : null;
@@ -127,6 +174,24 @@ export const handler = async (req: Request): Promise<Response> => {
       return jsonResponse(400, {
         success: false,
         error: "Nombre completo y cédula/documento son obligatorios.",
+      });
+    }
+    if (!telefono) {
+      return jsonResponse(400, {
+        success: false,
+        error: "El teléfono celular de 10 dígitos es obligatorio para contacto por llamada y SMS.",
+      });
+    }
+    if (!fecha_nacimiento || !/^\d{4}-\d{2}-\d{2}$/.test(fecha_nacimiento)) {
+      return jsonResponse(400, {
+        success: false,
+        error: "La fecha de nacimiento es obligatoria para clasificar el Curso de Vida (Res. 3280).",
+      });
+    }
+    if (!genero || !["M", "F"].includes(genero)) {
+      return jsonResponse(400, {
+        success: false,
+        error: "El sexo biológico (M o F) es obligatorio para los tamizajes de la Res. 3280 y RIPS.",
       });
     }
 
@@ -296,11 +361,23 @@ export const handler = async (req: Request): Promise<Response> => {
 
     // Enriquecer campos adicionales no incluidos en la firma original de create_patient_secure
     if (patientId) {
+      const dane = resolveColombiaDaneCodes(ciudad);
       const extraPatch: Record<string, unknown> = {
         tipo_documento,
+        zona,
+        zona_residencia_dane,
+        cod_municipio_dane: dane.municipio,
+        cod_departamento_dane: dane.departamento,
+        tipo_usuario_rips,
+        pertenencia_etnica,
+        barrio: zona === "Urbana" ? barrio : null,
+        comuna: zona === "Urbana" ? comuna : null,
+        corregimiento: zona === "Rural" ? corregimiento : null,
+        vereda: zona === "Rural" ? vereda : null,
+        centro_poblado: zona === "Rural" ? centro_poblado : null,
       };
-      if (barrio) extraPatch.barrio = barrio;
-      if (comuna) extraPatch.comuna = comuna;
+      if (eps) extraPatch.eps = eps;
+      if (ips_asignada) extraPatch.ips_asignada = ips_asignada;
       if (gruposRiesgoRaw.length > 0) {
         extraPatch.grupos_riesgo = gruposRiesgoRaw;
         extraPatch.grupo_riesgo = gruposRiesgoRaw[0];
