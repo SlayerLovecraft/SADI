@@ -376,17 +376,22 @@ export const manualCallerService = {
     vapiCallId = null,
     motivoLlamada = 'Demanda Inducida Res. 3280',
     failedReason = 'no_contesta',
-    sourceChannel = 'call',
-    sentFromHospitalBy = 'Panel de Hospitales',
+    sourceChannel = null,
+    channel = null,
+    sentFromHospitalBy = null,
+    sentBy = null,
+    assignedDoctor = null,
     assignedDoctorId = null,
     assignedDoctorName = null,
     assignedDoctorRole = null,
     campaignId = null,
     campaignName = null,
   }) {
+    const effectiveChannel = sourceChannel || channel || 'call';
+    const effectiveSentBy = sentFromHospitalBy || sentBy || 'Panel de Hospitales';
     if (
       !isStrictResolution3280Call({
-        channel: sourceChannel,
+        channel: effectiveChannel,
         motivo_llamada: motivoLlamada,
         campaignId,
         campaignName,
@@ -405,9 +410,9 @@ export const manualCallerService = {
     }
 
     const safeHosp = sanitizeUuid(hospitalId || patient.hospital_id);
-    let docId = sanitizeUuid(assignedDoctorId || patient.doctor_id);
-    let docName = assignedDoctorName || null;
-    let docRole = assignedDoctorRole || null;
+    let docId = sanitizeUuid(assignedDoctorId || assignedDoctor?.doctor_id || assignedDoctor?.id || patient.doctor_id);
+    let docName = assignedDoctorName || assignedDoctor?.doctor_name || assignedDoctor?.name || null;
+    let docRole = assignedDoctorRole || assignedDoctor?.rol || assignedDoctor?.role || null;
 
     if ((!docId || !docName) && safeHosp) {
       const { data: staffRows } = await supabase
@@ -415,11 +420,20 @@ export const manualCallerService = {
         .select('doctor_id, doctor_name, rol, cursos_vida_asignados, is_active')
         .eq('hospital_id', safeHosp)
         .eq('is_active', true);
-      const picked = pickResponsibleStaffForPatient({ ...patient, doctor_id: docId || patient.doctor_id }, staffRows || []);
-      if (picked) {
-        docId = docId || sanitizeUuid(picked.doctor_id);
-        docName = docName || picked.doctor_name;
-        docRole = docRole || picked.rol;
+      if (docId) {
+        const matched = (staffRows || []).find((s) => String(s.doctor_id) === String(docId));
+        if (matched) {
+          docName = docName || matched.doctor_name;
+          docRole = docRole || matched.rol;
+        }
+      }
+      if (!docId || !docName) {
+        const picked = pickResponsibleStaffForPatient({ ...patient, doctor_id: docId || patient.doctor_id }, staffRows || []);
+        if (picked) {
+          docId = docId || sanitizeUuid(picked.doctor_id);
+          docName = docName || picked.doctor_name;
+          docRole = docRole || picked.rol;
+        }
       }
     }
 
@@ -446,7 +460,7 @@ export const manualCallerService = {
           attempt_count: Number(existing.attempt_count || 1) + 1,
           last_attempt_at: nowIso,
           sent_from_hospital_at: nowIso,
-          sent_from_hospital_by: sentFromHospitalBy,
+          sent_from_hospital_by: effectiveSentBy,
           updated_at: nowIso,
         })
         .eq('id', existing.id)
@@ -477,7 +491,7 @@ export const manualCallerService = {
         attempt_count: 1,
         last_attempt_at: nowIso,
         sent_from_hospital_at: nowIso,
-        sent_from_hospital_by: sentFromHospitalBy,
+        sent_from_hospital_by: effectiveSentBy,
         status: 'pendiente',
       })
       .select('*')
@@ -491,8 +505,12 @@ export const manualCallerService = {
    * Lista para el PANEL DE HOSPITALES:
    * Pacientes con llamadas NO atendidas EXCLUSIVAMENTE de la Resolución 3280.
    */
-  async fetchHospitalUnansweredResolutionCalls(hospitalId = null) {
-    const safeHosp = sanitizeUuid(hospitalId);
+  async fetchHospitalUnansweredResolutionCalls(hospitalIdOrOpts = null) {
+    const rawHosp =
+      hospitalIdOrOpts && typeof hospitalIdOrOpts === 'object'
+        ? hospitalIdOrOpts.hospitalId
+        : hospitalIdOrOpts;
+    const safeHosp = sanitizeUuid(rawHosp);
 
     const [staffRes, escRes, sessRes] = await Promise.all([
       Promise.resolve(
@@ -510,9 +528,8 @@ export const manualCallerService = {
           let q = supabase
             .from('res3280_unanswered_call_escalations')
             .select('*')
-            .in('status', ['pendiente', 'en_llamada'])
-            .order('last_attempt_at', { ascending: false })
-            .limit(150);
+            .order('updated_at', { ascending: false })
+            .limit(200);
           if (safeHosp) q = q.eq('hospital_id', safeHosp);
           return q;
         })()
@@ -531,7 +548,9 @@ export const manualCallerService = {
     ]);
 
     const staffList = (staffRes.data || []).filter((s) => s.doctor_id && s.doctor_name);
-    const escalations = Array.isArray(escRes.data) ? escRes.data : [];
+    const allEscalations = Array.isArray(escRes.data) ? escRes.data : [];
+    const activeEscalations = allEscalations.filter((e) => ['pendiente', 'en_llamada'].includes(String(e.status || '')));
+    const resolvedEscalations = allEscalations.filter((e) => ['resuelto', 'contactado', 'no_contactable'].includes(String(e.status || '')));
     const sessions = Array.isArray(sessRes.data) ? sessRes.data : [];
 
     // Filtrar estrictamente SOLO llamadas NO atendidas de la Resolución 3280 (nunca campañas!)
@@ -566,7 +585,33 @@ export const manualCallerService = {
       }
     }
 
-    const allPids = [...new Set([...byPatient.keys(), ...escalations.map((e) => String(e.patient_id))])].filter(Boolean);
+    const escByPatient = new Map();
+    for (const e of activeEscalations) {
+      const pid = String(e.patient_id);
+      if (!escByPatient.has(pid)) escByPatient.set(pid, e);
+    }
+
+    const resolvedByPatient = new Map();
+    for (const r of resolvedEscalations) {
+      const pid = String(r.patient_id);
+      if (!resolvedByPatient.has(pid)) resolvedByPatient.set(pid, r);
+    }
+
+    const allPids = [...new Set([...byPatient.keys(), ...activeEscalations.map((e) => String(e.patient_id))])].filter((pid) => {
+      if (!pid) return false;
+      // Si ya fue resuelto después del último intento fallido y no tiene escalamiento activo, no re-mostrar como pendiente
+      if (!escByPatient.has(pid) && resolvedByPatient.has(pid)) {
+        const resRow = resolvedByPatient.get(pid);
+        const sess = byPatient.get(pid);
+        const resTs = new Date(resRow.resolved_at || resRow.updated_at || 0).getTime();
+        const sessTs = new Date(sess?.last_attempt_at || 0).getTime();
+        if (resTs >= sessTs || (resRow.source_session_id && resRow.source_session_id === sess?.source_session_id)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
     const patMap = new Map();
     for (let i = 0; i < allPids.length; i += 100) {
       const slice = allPids.slice(i, i + 100);
@@ -579,12 +624,6 @@ export const manualCallerService = {
       }
     }
 
-    const escByPatient = new Map();
-    for (const e of escalations) {
-      const pid = String(e.patient_id);
-      if (!escByPatient.has(pid)) escByPatient.set(pid, e);
-    }
-
     const items = allPids.map((pid) => {
       const pat = patMap.get(pid) || {};
       const sess = byPatient.get(pid);
@@ -592,6 +631,7 @@ export const manualCallerService = {
       const responsible =
         (esc?.assigned_doctor_id && staffList.find((s) => String(s.doctor_id) === String(esc.assigned_doctor_id))) ||
         pickResponsibleStaffForPatient({ ...pat, doctor_id: pat.doctor_id || sess?.doctor_id }, staffList);
+      const sentFlag = Boolean(esc?.id);
 
       return {
         patient_id: pid,
@@ -604,10 +644,12 @@ export const manualCallerService = {
         failed_reason: esc?.failed_reason || sess?.failed_reason || 'no_contesta',
         attempt_count: Math.max(Number(esc?.attempt_count || 0), Number(sess?.attempt_count || 1)),
         last_attempt_at: esc?.last_attempt_at || sess?.last_attempt_at || new Date().toISOString(),
+        sent_from_hospital_at: esc?.sent_from_hospital_at || null,
         source_session_id: esc?.source_session_id || sess?.source_session_id || null,
         vapi_call_id: esc?.vapi_call_id || sess?.vapi_call_id || null,
         escalation_id: esc?.id || null,
-        already_sent: Boolean(esc?.id),
+        already_sent: sentFlag,
+        sent_to_doctor: sentFlag,
         status: esc?.status || 'sin_enviar',
         assigned_doctor_id: esc?.assigned_doctor_id || responsible?.doctor_id || null,
         assigned_doctor_name: esc?.assigned_doctor_name || responsible?.doctor_name || 'Enfermería a cargo',
