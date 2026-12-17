@@ -3,17 +3,13 @@ import {
   classifyAttendanceResponse,
   type AttendanceResponseStatus,
 } from "./_shared/attendanceClassifier.ts";
+import {
+  buildFunctionCorsHeaders,
+  generateTraceId,
+  parseVerifiedClaimsHeader,
+} from "../security/securityMiddleware.ts";
 
-const corsHeaders = (req: Request) => {
-  const origin = req.headers.get("Origin") || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-  };
-};
+const corsHeaders = (req: Request) => buildFunctionCorsHeaders(req, "GET, POST, OPTIONS");
 
 const jsonResponse = (req: Request, status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -112,7 +108,11 @@ export const handler = async (req: Request): Promise<Response> => {
     const action = String(body.action || "sync").toLowerCase();
     const onlyDocument = String(body.onlyDocument || "").trim();
     const campaignIdFilter = String(body.campaignId || "").trim();
-    const hospitalId = String(body.hospitalId || "").trim() || null;
+    const claims = parseVerifiedClaimsHeader(req);
+    const hospitalId =
+      claims && claims.appRole !== "super_admin" && claims.hospital_id
+        ? String(claims.hospital_id)
+        : (String(body.hospitalId || "").trim() || null);
 
     // -------------------------------------------------------------------------
     // 1B. CONFIRMACIÓN / RECHAZO DESDE PORTAL OFICIAL (/confirmar-asistencia)
@@ -512,6 +512,9 @@ export const handler = async (req: Request): Promise<Response> => {
       .order("sent_at", { ascending: false })
       .limit(500);
 
+    if (hospitalId) {
+      outQuery = outQuery.eq("hospital_id", hospitalId);
+    }
     if (onlyDocument) {
       outQuery = outQuery.eq("patient_document", onlyDocument);
     }
@@ -521,7 +524,9 @@ export const handler = async (req: Request): Promise<Response> => {
 
     const { data: records, error: readErr } = await outQuery;
     if (readErr) {
-      return jsonResponse(req, 500, { ok: false, error: readErr.message });
+      const traceId = generateTraceId("SADI-SYNC");
+      console.error(`[${traceId}] sync-campaign-responses read error:`, readErr);
+      return jsonResponse(req, 500, { ok: false, error: `Error consultando trazabilidad. Referencia: ${traceId}` });
     }
 
     return jsonResponse(req, 200, {
@@ -535,9 +540,11 @@ export const handler = async (req: Request): Promise<Response> => {
       records: records || [],
     });
   } catch (e) {
+    const traceId = generateTraceId("SADI-SYNC");
+    console.error(`[${traceId}] sync-campaign-responses error:`, e);
     return jsonResponse(req, 500, {
       ok: false,
-      error: e instanceof Error ? e.message : "Error inesperado en sync-campaign-responses",
+      error: `Error interno sincronizando respuestas. Referencia: ${traceId}`,
     });
   }
 };

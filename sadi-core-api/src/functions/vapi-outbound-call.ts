@@ -12,6 +12,11 @@ import {
   resolvePatientAssignedDoctors,
   ttsSpanishSafe,
 } from "./_shared/res3280Memory.ts";
+import {
+  generateTraceId,
+  isValidColombianPhoneE164,
+  parseVerifiedClaimsHeader,
+} from "../security/securityMiddleware.ts";
 
 interface AntiVoicemailOptions {
   antiVoicemail?: boolean;
@@ -309,6 +314,12 @@ export const handler = async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return jsonResponse(req, 405, { error: "Method not allowed" });
 
   try {
+    // BAC-003: Claims criptográficamente verificados por functionsRouter
+    const claims = parseVerifiedClaimsHeader(req);
+    if (!claims?.sub) {
+      return jsonResponse(req, 401, { ok: false, error: "Sesión inválida o expirada." });
+    }
+
     const supabaseAdmin = createClient();
 
     const body = (await req.json().catch(() => null)) as OutboundCallBody | null;
@@ -364,8 +375,39 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     const formattedPhone = normalizePhoneE164Co(body.phoneNumber);
-    if (!formattedPhone) {
-      return jsonResponse(req, 400, { ok: false, error: "Formato telefónico inválido (use E.164 o 10 dígitos Colombia)" });
+    if (!formattedPhone || !isValidColombianPhoneE164(formattedPhone)) {
+      return jsonResponse(req, 400, { ok: false, error: "Solo se permiten números telefónicos válidos de Colombia (+57)." });
+    }
+
+    // Fijar hospitalId y doctorId desde el JWT verificado para usuarios no super_admin
+    const effectiveHospitalId =
+      claims.appRole === "super_admin"
+        ? (body.hospitalId || (claims.hospital_id ? String(claims.hospital_id) : null))
+        : (claims.hospital_id ? String(claims.hospital_id) : null);
+    if (effectiveHospitalId) {
+      body.hospitalId = effectiveHospitalId;
+    }
+    if (claims.appRole === "doctor" && claims.doctor_id) {
+      body.doctorId = String(claims.doctor_id);
+    }
+
+    // TEL-002: Verificar cuota diaria real en servidor (500 llamadas/día por hospital) antes de lanzar llamada
+    const dailyCallCap = Math.max(10, Number(Deno.env.get("SADI_DAILY_CALL_CAP") || "500"));
+    const todayStartCo = new Date(new Date().setUTCHours(5, 0, 0, 0)).toISOString();
+    let capQuery = supabaseAdmin
+      .from("vapi_agent_sessions")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", todayStartCo)
+      .not("estado_llamada", "in", "(fallida,cancelada_pre_cobro)");
+    if (effectiveHospitalId) {
+      capQuery = capQuery.eq("hospital_id", effectiveHospitalId);
+    }
+    const { count: callsTodayCount } = await capQuery;
+    if (Number(callsTodayCount || 0) >= dailyCallCap) {
+      return jsonResponse(req, 429, {
+        ok: false,
+        error: `Se alcanzó el tope operativo diario de ${dailyCallCap} llamadas del hospital.`,
+      });
     }
 
     // Verificación de permisos cuando hay doctorId indicado
@@ -1300,9 +1342,11 @@ export const handler = async (req: Request): Promise<Response> => {
       },
     });
   } catch (e) {
+    const traceId = generateTraceId("SADI-CALL");
+    console.error(`[${traceId}] vapi-outbound-call error:`, e);
     return jsonResponse(req, 500, {
       ok: false,
-      error: e instanceof Error ? e.message : "Error inesperado en vapi-outbound-call",
+      error: `Error interno al procesar la llamada. Referencia: ${traceId}`,
     });
   }
 };

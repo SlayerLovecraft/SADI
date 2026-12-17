@@ -67,8 +67,8 @@ const ResetPasswordPage = () => {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMessage('La contraseña debe tener al menos 6 caracteres');
+    if (password.length < 8) {
+      setErrorMessage('La contraseña debe tener al menos 8 caracteres');
       setIsSubmitting(false);
       return;
     }
@@ -184,7 +184,7 @@ const ResetPasswordPage = () => {
                       setErrorMessage('');
                     }}
                     className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     required
                     disabled={checkingLink || !hasRecoverySession}
                   />

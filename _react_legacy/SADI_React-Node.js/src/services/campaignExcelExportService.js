@@ -7,6 +7,7 @@
 // ==============================================================================
 
 import { getColombiaTodayIso } from '@/lib/sadiCore';
+import { sanitizeExcelJsWorkbook } from '@/lib/spreadsheetSecurity';
 import {
   EXCEL_PALETTE,
   EXCEL_CHANNELS,
@@ -624,6 +625,7 @@ export async function exportCampaignsTemplateExcel({
     splitMultiChannel,
   });
 
+  sanitizeExcelJsWorkbook(workbook);
   const buffer = await workbook.xlsx.writeBuffer();
   const stamp = getColombiaTodayIso();
   const fileName = `${filePrefix}_${stamp}.xlsx`;

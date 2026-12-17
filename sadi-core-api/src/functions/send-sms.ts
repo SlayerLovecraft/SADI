@@ -1,6 +1,12 @@
 
 import { createClient } from "../lib/runtimeCompat.ts";
 import { dispatchOpenVoxSmsWithFailover } from "./_shared/openvoxSms.ts";
+import {
+  buildFunctionCorsHeaders,
+  generateTraceId,
+  isValidColombianPhoneE164,
+  parseVerifiedClaimsHeader,
+} from "../security/securityMiddleware.ts";
 
 type Json =
   | string
@@ -10,16 +16,7 @@ type Json =
   | { [key: string]: Json }
   | Json[];
 
-const corsHeaders = (req: Request) => {
-  const origin = req.headers.get("Origin") || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-  };
-};
+const corsHeaders = (req: Request) => buildFunctionCorsHeaders(req, "POST, OPTIONS");
 
 const jsonResponse = (req: Request, status: number, body: Json) =>
   new Response(JSON.stringify(body), {
@@ -31,33 +28,16 @@ const jsonResponse = (req: Request, status: number, body: Json) =>
     },
   });
 
-const requireEnv = (key: string) => {
-  const value = Deno.env.get(key);
-  if (!value) throw new Error(`Missing env: ${key}`);
-  return value;
-};
-
-const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
-  const parts = token.split(".");
-  if (parts.length < 2) return null;
-  const base64 = parts[1].replaceAll("-", "+").replaceAll("_", "/");
-  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-  try {
-    const json = atob(padded);
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-};
-
 const getCallerFromRequest = (req: Request) => {
-  const authHeader = req.headers.get("Authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : "";
-  const claims = token ? decodeJwtPayload(token) : null;
-  const callerId = (claims?.sub as string | undefined) || null;
-  const email = typeof claims?.email === "string" ? String(claims.email).trim().toLowerCase() : null;
-  if (!callerId) return null;
-  return { callerId, email };
+  // BAC-003: Leer únicamente claims verificados criptográficamente por functionsRouter
+  const claims = parseVerifiedClaimsHeader(req);
+  if (!claims?.sub) return null;
+  return {
+    callerId: String(claims.sub),
+    email: typeof claims.email === "string" ? String(claims.email).trim().toLowerCase() : null,
+    appRole: String(claims.appRole || "hospital_admin"),
+    hospitalId: claims.hospital_id ? String(claims.hospital_id) : null,
+  };
 };
 
 const normalizePhoneE164 = (raw: string) => {
@@ -170,9 +150,30 @@ export const handleSendSms = async (req: Request) => {
   if (req.method !== "POST") return jsonResponse(req, 405, { error: "Method not allowed" });
 
   try {
+    const caller = getCallerFromRequest(req);
+    if (!caller?.callerId) {
+      return jsonResponse(req, 401, { success: false, error: "Sesión inválida o expirada." });
+    }
+
     const supabaseAdmin = createClient();
 
     const reqBody = (await req.json().catch(() => ({}))) as Record<string, any>;
+
+    // TEL-002: Verificar cuota diaria real de SMS en servidor antes de despachar
+    const dailySmsCap = Math.max(50, Number(Deno.env.get("SADI_DAILY_SMS_CAP") || "2000"));
+    const todayStartIso = new Date(new Date().setUTCHours(5, 0, 0, 0)).toISOString();
+    const { count: sentTodayCount } = await supabaseAdmin
+      .from("openvox_sms_dispatches")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", todayStartIso)
+      .eq("status", "sent");
+    const usedTodaySms = Number(sentTodayCount || 0);
+    if (usedTodaySms >= dailySmsCap) {
+      return jsonResponse(req, 429, {
+        success: false,
+        error: "Se alcanzó el tope diario de envíos SMS del hospital.",
+      });
+    }
 
     // -------------------------------------------------------------------------
     // MODO DIRECTO / CAMPAÑA LOCAL O INDIVIDUAL (OpenVox Puerto 13 con failover)
@@ -186,7 +187,7 @@ export const handleSendSms = async (req: Request) => {
       if (!bridgeConfigured) {
         return jsonResponse(req, 503, {
           success: false,
-          error: "OPENVOX_BRIDGE_URL no configurado en el Núcleo SADI.",
+          error: "Servicio de mensajería SMS no disponible temporalmente.",
         });
       }
 
@@ -197,7 +198,8 @@ export const handleSendSms = async (req: Request) => {
       const campaignIdRaw = String(reqBody.campaignId || "").trim();
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const safeCampaignUuid = uuidRe.test(campaignIdRaw) ? campaignIdRaw : null;
-      const hospitalId = uuidRe.test(String(reqBody.hospitalId || "")) ? String(reqBody.hospitalId) : null;
+      const reqHospId = uuidRe.test(String(reqBody.hospitalId || "")) ? String(reqBody.hospitalId) : null;
+      const hospitalId = caller.appRole === "super_admin" ? (reqHospId || caller.hospitalId) : caller.hospitalId;
       const preferredPorts = Array.isArray(reqBody.preferredPorts) && reqBody.preferredPorts.length > 0
         ? reqBody.preferredPorts.map((p: unknown) => Number(p)).filter((n: number) => n >= 1 && n <= 28)
         : [13];
@@ -231,9 +233,9 @@ export const handleSendSms = async (req: Request) => {
         const firstName = patName.split(/\s+/)[0] || "Paciente";
         const toPhone = normalizePhoneE164(String(rec?.phone || rec?.telefono || ""));
 
-        if (!toPhone) {
+        if (!toPhone || !isValidColombianPhoneE164(toPhone)) {
           omitidos += 1;
-          results.push({ patientId: patId, name: patName, ok: false, status: "skipped_no_phone", error: "Sin teléfono válido" });
+          results.push({ patientId: patId, name: patName, ok: false, status: "skipped_invalid_phone", error: "Solo se permiten líneas telefónicas de Colombia (+57)" });
           continue;
         }
 
@@ -349,8 +351,6 @@ export const handleSendSms = async (req: Request) => {
       });
     }
 
-    const caller = getCallerFromRequest(req);
-    if (!caller?.callerId) return jsonResponse(req, 401, { error: "Unauthorized" });
     const callerId = caller.callerId;
 
     const { campaignId, onlyDocument } = reqBody as { campaignId?: string; onlyDocument?: string };
@@ -524,7 +524,7 @@ export const handleSendSms = async (req: Request) => {
 
       const sendOne = async (row: SendEntry) => {
         const to = row.to_phone;
-        if (!to) {
+        if (!to || !isValidColombianPhoneE164(to)) {
           fallidos += 1;
           if (trackingEnabled && row.message_id) {
             await supabaseAdmin
@@ -641,9 +641,11 @@ export const handleSendSms = async (req: Request) => {
       fallidos: result.fallidos,
     });
   } catch (e) {
+    const traceId = generateTraceId("SADI-SMS");
+    console.error(`[${traceId}] send-sms error:`, e);
     return jsonResponse(req, 500, {
       success: false,
-      error: e instanceof Error ? e.message : "Error inesperado",
+      error: `Error interno enviando SMS. Referencia: ${traceId}`,
     });
   }
 };

@@ -19,14 +19,18 @@ import {
   savePatientRes3280Memory,
   scheduleNextRes3280FollowupSlot,
 } from "./_shared/res3280Memory.ts";
-
-const requireEnv = (key: string) => {
-  const v = Deno.env.get(key);
-  if (!v) throw new Error(`Missing env: ${key}`);
-  return v;
-};
+import {
+  generateTraceId,
+  isAllowedVapiControlUrl,
+  timingSafeEqualString,
+} from "../security/securityMiddleware.ts";
 
 async function terminateVapiCallImmediately(controlUrl: string) {
+  // TEL-001: Protección SSRF estricta — solo dominios oficiales https://*.vapi.ai
+  if (!isAllowedVapiControlUrl(controlUrl)) {
+    console.warn("[security.ssrf_blocked] controlUrl rechazado:", String(controlUrl).slice(0, 120));
+    return false;
+  }
   try {
     const res = await fetch(controlUrl, {
       method: "POST",
@@ -75,15 +79,19 @@ export const handler = async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return jsonResponse(req, 405, { error: "Method not allowed" });
 
   try {
-    const expectedSecret = Deno.env.get("VAPI_WEBHOOK_SECRET") || "";
-    if (expectedSecret) {
-      const provided =
-        req.headers.get("x-vapi-secret") ||
-        req.headers.get("x-sadi-webhook-secret") ||
-        "";
-      if (provided !== expectedSecret) {
-        return jsonResponse(req, 401, { ok: false, error: "Invalid webhook secret" });
-      }
+    // TEL-001: Fail-closed obligatorio con comparación en tiempo constante (timingSafeEqual)
+    const expectedSecret = (Deno.env.get("VAPI_WEBHOOK_SECRET") || "").trim();
+    if (!expectedSecret) {
+      console.error("[security.webhook_misconfigured] VAPI_WEBHOOK_SECRET no configurado en el entorno.");
+      return jsonResponse(req, 503, { ok: false, error: "Webhook no configurado correctamente." });
+    }
+    const provided = (
+      req.headers.get("x-vapi-secret") ||
+      req.headers.get("x-sadi-webhook-secret") ||
+      ""
+    ).trim();
+    if (!provided || !timingSafeEqualString(provided, expectedSecret)) {
+      return jsonResponse(req, 401, { ok: false, error: "Autenticación de webhook inválida." });
     }
 
     const supabaseAdmin = createClient();
@@ -760,9 +768,11 @@ export const handler = async (req: Request): Promise<Response> => {
 
     return jsonResponse(req, 200, { ok: true, receivedType: msgType });
   } catch (e) {
+    const traceId = generateTraceId("SADI-WH");
+    console.error(`[${traceId}] vapi-webhook error:`, e);
     return jsonResponse(req, 500, {
       ok: false,
-      error: e instanceof Error ? e.message : "Error inesperado en vapi-webhook",
+      error: `Error interno procesando webhook. Referencia: ${traceId}`,
     });
   }
 };

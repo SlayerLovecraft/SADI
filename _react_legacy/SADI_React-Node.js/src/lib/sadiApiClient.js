@@ -283,6 +283,54 @@ export function createSadiApiClient(apiUrl = getSadiApiUrl()) {
       }
     },
 
+    async signInDoctor({ email, password }) {
+      try {
+        const res = await fetchWithTimeout(`${apiBase}/auth/doctor-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const payload = await res.json().catch(() => ({
+          data: { user: null, session: null, staff: null },
+          error: { message: `HTTP ${res.status}` },
+        }));
+        if (!payload.error && payload.data?.session) {
+          writeStoredSession(payload.data.session);
+          notifyAuth('SIGNED_IN', payload.data.session);
+        }
+        return payload;
+      } catch (err) {
+        return {
+          data: { user: null, session: null, staff: null },
+          error: { message: err?.message || 'Error conectando con Núcleo SADI' },
+        };
+      }
+    },
+
+    async signInPatient({ identifier, password }) {
+      try {
+        const res = await fetchWithTimeout(`${apiBase}/auth/patient-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password }),
+        });
+        const payload = await res.json().catch(() => ({
+          data: { user: null, session: null, patient: null },
+          error: { message: `HTTP ${res.status}` },
+        }));
+        if (!payload.error && payload.data?.session) {
+          writeStoredSession(payload.data.session);
+          notifyAuth('SIGNED_IN', payload.data.session);
+        }
+        return payload;
+      } catch (err) {
+        return {
+          data: { user: null, session: null, patient: null },
+          error: { message: err?.message || 'Error conectando con Núcleo SADI' },
+        };
+      }
+    },
+
     async signUp({ email, password, options }) {
       try {
         const res = await fetchWithTimeout(`${apiBase}/auth/signup`, {
@@ -413,11 +461,17 @@ export function createSadiApiClient(apiUrl = getSadiApiUrl()) {
     },
 
     async signOut() {
+      const prevSession = readStoredSession();
+      const logoutHeaders = { 'Content-Type': 'application/json' };
+      if (prevSession?.access_token) {
+        logoutHeaders.Authorization = `Bearer ${prevSession.access_token}`;
+      }
       writeStoredSession(null);
       try {
         await fetchWithTimeout(`${apiBase}/auth/logout`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: logoutHeaders,
+          body: JSON.stringify({ refresh_token: prevSession?.refresh_token || null }),
         }, 5000).catch(() => null);
       } catch {
         // ignore
@@ -502,6 +556,7 @@ export function createSadiApiClient(apiUrl = getSadiApiUrl()) {
   const channel = (name) => {
     const handlers = [];
     let es = null;
+    let closed = false;
     const ch = {
       name,
       on(type, filter, cb) {
@@ -511,27 +566,46 @@ export function createSadiApiClient(apiUrl = getSadiApiUrl()) {
       subscribe() {
         try {
           if (typeof EventSource === 'undefined') return ch;
+          const session = readStoredSession();
+          if (!session?.access_token) return ch;
           const table = handlers.find((h) => h.filter?.table)?.filter?.table || '';
-          const qs = table ? `?table=${encodeURIComponent(table)}` : '';
-          es = new EventSource(`${apiBase}/realtime${qs}`);
-          es.addEventListener('db_change', (e) => {
-            try {
-              const payload = JSON.parse(e.data);
-              for (const h of handlers) {
-                if (h.type === 'postgres_changes' && (!h.filter?.table || h.filter.table === payload.table)) {
-                  h.cb(payload);
+
+          // BAC-004: Solicitar ticket SSE efímero autenticado (60s, un solo uso) antes de abrir EventSource
+          fetchWithTimeout(
+            `${apiBase}/auth/realtime-ticket`,
+            {
+              method: 'POST',
+              headers: getAuthHeaders(),
+            },
+            8000
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .then((ticketPayload) => {
+              if (closed || !ticketPayload?.ticket) return;
+              const params = new URLSearchParams({ ticket: ticketPayload.ticket });
+              if (table) params.set('table', table);
+              es = new EventSource(`${apiBase}/realtime?${params.toString()}`);
+              es.addEventListener('db_change', (e) => {
+                try {
+                  const payload = JSON.parse(e.data);
+                  for (const h of handlers) {
+                    if (h.type === 'postgres_changes' && (!h.filter?.table || h.filter.table === payload.table)) {
+                      h.cb(payload);
+                    }
+                  }
+                } catch {
+                  // ignore malformed sse event
                 }
-              }
-            } catch {
-              // ignore malformed sse event
-            }
-          });
+              });
+            })
+            .catch(() => null);
         } catch {
           // ignore sse connection errors
         }
         return ch;
       },
       _close() {
+        closed = true;
         try {
           es?.close();
         } catch {

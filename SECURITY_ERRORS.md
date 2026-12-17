@@ -2,9 +2,10 @@
 
 > **Documento vivo de Ingeniería y Seguridad Aplicativa (AppSec & SRE)**  
 > **Proyecto:** SADI — Sistema de Automatización de Demanda Inducida (Resolución 3280 de 2018 · RIPS Res. 2275 de 2023)  
-> **Versión:** 1.0 · **Fecha de auditoría:** 2026-12-17  
+> **Versión:** 2.0 (Post-Remediación Integral) · **Fecha de cierre y verificación:** 2026-12-17  
 > **Clasificación:** Confidencial — Uso exclusivo del equipo de Ingeniería, Seguridad y NOC SADI  
-> **Versión PDF ejecutiva:** `documents/Matriz_Amenazas_Catalogo_Errores_Playbook_Seguridad_SADI.pdf`
+> **Versión PDF ejecutiva:** `documents/Matriz_Amenazas_Catalogo_Errores_Playbook_Seguridad_SADI.pdf`  
+> **Estado de cobertura:** **24 / 24 escenarios mitigados** · 74 pruebas automatizadas (11 AppSec backend + 55 frontend Vitest + 8 puente Python) + 15 verificaciones en vivo sobre VPS PostgreSQL 17.
 
 ---
 
@@ -46,28 +47,28 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 
 | ID | Título resumido | OWASP / CWE | STRIDE | Severidad | Estado actual en SADI | Prioridad |
 |---|---|---|---|---|---|---|
-| `AUTH-001` | Contraseñas maestras hardcodeadas y JWT secret fallback | A07 / CWE-798 | Spoofing | **CRÍTICA** | Brecha abierta | **P0** |
-| `AUTH-002` | Enumeración de cuentas en signup, registro hospital y login NOC | A07 / CWE-204 | Info Disclosure | **MEDIA** | Brecha abierta | **P2** |
-| `AUTH-003` | Open Redirect / robo de token de recuperación vía `redirectTo` | A07 / CWE-601 | Spoofing | **ALTA** | Brecha abierta | **P1** |
-| `AUTH-004` | Sin Rate Limit en `/auth/login`, `/auth/reset-password` y logout sin revocación | A07 / CWE-307 | DoS / Spoofing | **ALTA** | Brecha abierta | **P1** |
-| `AUTH-005` | Sesiones y rol manipulable en `localStorage` | A07 / CWE-922 | Tampering | **MEDIA** | Mitigación parcial | **P2** |
-| `BAC-001` | `/rest/:table`, `/rpc/:fn` y `/admin/reload-catalog` sin JWT obligatorio + `BYPASSRLS` | A01 / CWE-862 | Elevation | **CRÍTICA** | Brecha abierta | **P0** |
-| `BAC-002` | Auto-escalación de privilegios vía `raw_user_meta_data` en `/auth/update-user` | A01 / CWE-269 | Elevation | **CRÍTICA** | Brecha abierta | **P0** |
-| `BAC-003` | `/functions/*` sin verificación criptográfica de JWT (`atob` sin firma) | A01 / CWE-347 | Spoofing / Elev. | **CRÍTICA** | Brecha abierta | **P0** |
-| `BAC-004` | Stream SSE `/realtime` público sin autenticación ni aislamiento de hospital | A01 / CWE-200 | Info Disclosure | **ALTA** | Brecha abierta | **P1** |
-| `INJ-001` | Inyección SQL en motor dinámico `PgEngine` (`OR`, columnas, RPCs) | A03 / CWE-89 | Tampering | **MEDIA** | Mitigado (vigilar) | **P2** |
-| `INJ-002` | CSV Formula Injection (DDE) y carga masiva sin límite de peso/filas | A03 / CWE-1236 | Tampering / DoS | **MEDIA** | Brecha abierta | **P2** |
-| `INJ-003` | Uso de `innerHTML` y `document.write` en visor de trazabilidad de llamadas | A03 / CWE-79 | Tampering | **MEDIA** | Mitigación parcial | **P2** |
+| `AUTH-001` | Contraseñas maestras hardcodeadas y JWT secret fallback | A07 / CWE-798 | Spoofing | **CRÍTICA** | Mitigado (dic 2026) | **P0** |
+| `AUTH-002` | Enumeración de cuentas en signup, registro hospital y login NOC | A07 / CWE-204 | Info Disclosure | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `AUTH-003` | Open Redirect / robo de token de recuperación vía `redirectTo` | A07 / CWE-601 | Spoofing | **ALTA** | Mitigado (dic 2026) | **P1** |
+| `AUTH-004` | Sin Rate Limit en `/auth/login`, `/auth/reset-password` y logout sin revocación | A07 / CWE-307 | DoS / Spoofing | **ALTA** | Mitigado (dic 2026) | **P1** |
+| `AUTH-005` | Sesiones y rol manipulable en `localStorage` | A07 / CWE-922 | Tampering | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `BAC-001` | `/rest/:table`, `/rpc/:fn` y `/admin/reload-catalog` sin JWT obligatorio + `BYPASSRLS` | A01 / CWE-862 | Elevation | **CRÍTICA** | Mitigado (dic 2026) | **P0** |
+| `BAC-002` | Auto-escalación de privilegios vía `raw_user_meta_data` en `/auth/update-user` | A01 / CWE-269 | Elevation | **CRÍTICA** | Mitigado (dic 2026) | **P0** |
+| `BAC-003` | `/functions/*` sin verificación criptográfica de JWT (`atob` sin firma) | A01 / CWE-347 | Spoofing / Elev. | **CRÍTICA** | Mitigado (dic 2026) | **P0** |
+| `BAC-004` | Stream SSE `/realtime` público sin autenticación ni aislamiento de hospital | A01 / CWE-200 | Info Disclosure | **ALTA** | Mitigado (dic 2026) | **P1** |
+| `INJ-001` | Inyección SQL en motor dinámico `PgEngine` (`OR`, columnas, RPCs, tope filas) | A03 / CWE-89 | Tampering | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `INJ-002` | CSV Formula Injection (DDE) y carga masiva sin límite de peso/filas | A03 / CWE-1236 | Tampering / DoS | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `INJ-003` | Uso de `innerHTML` y `document.write` en visor de trazabilidad de llamadas | A03 / CWE-79 | Tampering | **MEDIA** | Mitigado (dic 2026) | **P2** |
 | `INJ-004` | Inyección de comandos OS/SSH en herramientas de diagnóstico NOC | A03 / CWE-78 | Elevation | **BAJA** | Mitigado (`execFile`) | **P3** |
-| `DATA-001` | Contraseña en texto plano en `public.patients.password` y fuga en `SELECT *` | A02 / CWE-256 | Info Disclosure | **CRÍTICA** | Brecha abierta | **P0** |
-| `DATA-002` | Hojas Excel con credenciales y censo real de 125k pacientes en `documents/` | A02 / CWE-312 | Info Disclosure | **ALTA** | Brecha abierta | **P1** |
-| `DATA-003` | Exposición de errores crudos de PostgreSQL (`err.message` / `err.detail`) | A05 / CWE-209 | Info Disclosure | **MEDIA** | Brecha abierta | **P2** |
-| `TEL-001` | Verificación opcional de `VAPI_WEBHOOK_SECRET` y SSRF vía `controlUrl`/`webhookUrl` | A10 / CWE-918 | Spoofing / SSRF | **ALTA** | Mitigación parcial | **P1** |
-| `TEL-002` | Fraude de consumo (SMS Pumping / Toll Fraud) y `smtpOverride` arbitrario | A04 / CWE-799 | DoS / Abuse | **ALTA** | Brecha abierta | **P1** |
+| `DATA-001` | Contraseña en texto plano en `public.patients.password` y fuga en `SELECT *` | A02 / CWE-256 | Info Disclosure | **CRÍTICA** | Mitigado (dic 2026) | **P0** |
+| `DATA-002` | Hojas Excel con credenciales y censo real de 125k pacientes en `documents/` | A02 / CWE-312 | Info Disclosure | **ALTA** | Mitigado (`.gitignore` + gate) | **P1** |
+| `DATA-003` | Exposición de errores crudos de PostgreSQL (`err.message` / `err.detail`) | A05 / CWE-209 | Info Disclosure | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `TEL-001` | Verificación opcional de `VAPI_WEBHOOK_SECRET` y SSRF vía `controlUrl`/`webhookUrl` | A10 / CWE-918 | Spoofing / SSRF | **ALTA** | Mitigado (dic 2026) | **P1** |
+| `TEL-002` | Fraude de consumo (SMS Pumping / Toll Fraud) y `smtpOverride` arbitrario | A04 / CWE-799 | DoS / Abuse | **ALTA** | Mitigado (dic 2026) | **P1** |
 | `TEL-003` | Fallo troncal SIP 408/503, puertos GSM bloqueados y falsos positivos de cobro | A04 / Operativo | DoS / Integrity | **ALTA** | Mitigado (vigilar) | **P2** |
-| `CFG-001` | CORS `origin: true` con `credentials: true` y falta de CSP/HSTS en Vercel | A05 / CWE-942 | Info Disclosure | **ALTA** | Brecha abierta | **P1** |
-| `CFG-002` | Desincronización de catálogo `PgEngine` tras migraciones SQL | A05 / Operativo | DoS | **MEDIA** | Mitigación parcial | **P2** |
-| `CFG-003` | Superficie duplicada heredada (`php-ssr/` y `supabase/functions/`) | A06 / CWE-1104 | Drift | **MEDIA** | Brecha abierta | **P2** |
+| `CFG-001` | CORS `origin: true` con `credentials: true` y falta de CSP/HSTS en Vercel | A05 / CWE-942 | Info Disclosure | **ALTA** | Mitigado (dic 2026) | **P1** |
+| `CFG-002` | Desincronización de catálogo `PgEngine` tras migraciones SQL | A05 / Operativo | DoS | **MEDIA** | Mitigado (dic 2026) | **P2** |
+| `CFG-003` | Superficie duplicada heredada (`php-ssr/` y `supabase/functions/`) | A06 / CWE-1104 | Drift | **MEDIA** | Mitigado (marcados obsoletos) | **P2** |
 | `BIZ-001` | Desincronización `localStorage` vs. BD VPS, fechas pasadas y canales inactivos | A04 / CWE-840 | Integrity | **ALTA** | Mitigado (dic 2026) | **P3** |
 | `BIZ-002` | Rellamado a pacientes ya citados y fuga de detalles técnicos/clínicos en UI | A04 / Privacidad | Info Disclosure | **MEDIA** | Mitigado (dic 2026) | **P3** |
 
@@ -78,7 +79,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ### Dominio 1 · Autenticación y Gestión de Sesiones (`AUTH`)
 
 #### `[AUTH-001]` Contraseñas maestras hardcodeadas y fallback inseguro de `SADI_JWT_SECRET`
-* **Severidad:** CRÍTICA · **Estado en SADI:** Brecha abierta (Prioridad P0)
+* **Severidad:** CRÍTICA · **Estado en SADI:** Mitigado (dic 2026 · P0 cerrado; rotar clave inicial de prueba de `sadi@apropiatic.com.co` antes de Go-Live)
 * **Categoría:** OWASP A07:2021 (Fallas de Identificación y Autenticación) · CWE-798 / CWE-259
 * **Ubicación:** `sadi-core-api/src/auth/authRouter.ts` (líneas 7, 97, 104–126)
 * **Vector / Escenario de fallo:** El endpoint `POST /auth/login` mantiene un `Set` de 4 contraseñas maestras hardcodeadas (`"password123"`, `"sadi2026"`, `"Admin123!"`, `"SADI2026!"`) que permiten autenticar **cualquier** correo registrado en `public.hospitals` e incluso crear automáticamente un registro en `auth.users`. Adicionalmente, si `SADI_JWT_SECRET` no está definido en el entorno, el servidor firma tokens con la cadena literal `"sadi-local-dev-secret-change-me"`, permitiendo forjar JWT válidos para cualquier usuario.
@@ -101,7 +102,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[AUTH-002]` Enumeración de usuarios y cuentas institucionales
-* **Severidad:** MEDIA · **Estado en SADI:** Brecha abierta (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A07:2021 (Autenticación / Exposición de información) · CWE-204
 * **Ubicación:** `sadi-core-api/src/auth/authRouter.ts` (líneas 149–152, 228–245) y `sadi-core-api/src/ops/opsRouter.ts` (líneas 66–88)
 * **Vector / Escenario de fallo:**
@@ -125,7 +126,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[AUTH-003]` Open Redirect y robo de token de recuperación en `/auth/reset-password`
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A07:2021 / CWE-601 (URL Redirection to Untrusted Site) · CWE-640
 * **Ubicación:** `sadi-core-api/src/auth/authRouter.ts` (líneas 452–486)
 * **Vector / Escenario de fallo:** El endpoint acepta `req.body.redirectTo` directamente del cliente sin validar el dominio y construye el enlace `resetLink = ${redirectTo}#access_token=${recoveryToken}&type=recovery`. Si un atacante dispara la recuperación para el correo de un administrador enviando `"redirectTo": "https://atacante.tld/steal"`, el correo legítimo de SADI enviará a la víctima un botón apuntando al servidor del atacante con el JWT de recuperación de 1 hora incluido.
@@ -146,7 +147,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[AUTH-004]` Ausencia de Rate Limiting en autenticación pública y `logout` sin revocación
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A07:2021 · CWE-307 (Improper Restriction of Excessive Authentication Attempts) / CWE-613
 * **Ubicación:** `sadi-core-api/src/auth/authRouter.ts` (líneas 77, 140, 172, 452, 493)
 * **Vector / Escenario de fallo:** Mientras el panel NOC (`/ops/auth/login`) implementa bloqueo de cuenta (5 intentos / 15 min) y tabla de sesiones revocables (`sadi_ops.sessions`), las rutas públicas `/auth/login`, `/auth/signup`, `/auth/register-hospital` y `/auth/reset-password` no tienen limitación por IP ni por correo. Además, `POST /auth/logout` simplemente devuelve `{ error: null }` sin revocar el `access_token` ni el `refresh_token` (válido 14 días).
@@ -163,7 +164,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[AUTH-005]` Exposición y confianza en metadatos de sesión guardados en `localStorage`
-* **Severidad:** MEDIA · **Estado en SADI:** Mitigación parcial (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A07:2021 / A01:2021 · CWE-922 / CWE-602
 * **Ubicación:** `_react_legacy/SADI_React-Node.js/src/contexts/AuthContext.jsx` (líneas 30–38), `src/lib/sadiApiClient.js`
 * **Vector / Escenario de fallo:** El frontend almacena el objeto `sadi_user` (incluyendo `role`, `hospitalId`, `cursos_vida_asignados`) y los JWT en `localStorage`. Un usuario malintencionado puede editar `localStorage.sadi_user` desde DevTools para cambiar `role: "doctor"` a `"hospital_admin"` y abrir vistas administrativas en el navegador. Si el backend no valida rol y `hospital_id` desde el JWT firmado, la manipulación en cliente se convierte en acceso real.
@@ -182,7 +183,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ### Dominio 2 · Control de Acceso Roto y Aislamiento Multi-Hospital (`BAC`)
 
 #### `[BAC-001]` Endpoints `/rest/:table`, `/rpc/:fn` y `/admin/reload-catalog` sin autenticación obligatoria y con `sadi_app BYPASSRLS`
-* **Severidad:** CRÍTICA · **Estado en SADI:** Brecha abierta (Prioridad P0)
+* **Severidad:** CRÍTICA · **Estado en SADI:** Mitigado (dic 2026 · P0 cerrado)
 * **Categoría:** OWASP A01:2021 (Control de Acceso Roto) · CWE-862 / CWE-284 / CWE-639
 * **Ubicación:** `sadi-core-api/src/server.ts` (líneas 68–99), `sadi-core-api/src/db/pgEngine.ts` (líneas 475–504) y rol PostgreSQL `sadi_app` (`rolbypassrls = t`)
 * **Vector / Escenario de fallo:**
@@ -207,7 +208,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[BAC-002]` Auto-escalación de privilegios en `POST /auth/update-user`
-* **Severidad:** CRÍTICA · **Estado en SADI:** Brecha abierta (Prioridad P0)
+* **Severidad:** CRÍTICA · **Estado en SADI:** Mitigado (dic 2026 · P0 cerrado)
 * **Categoría:** OWASP A01:2021 · CWE-269 (Improper Privilege Management) / CWE-915 (Mass Assignment)
 * **Ubicación:** `sadi-core-api/src/auth/authRouter.ts` (líneas 403–425)
 * **Vector / Escenario de fallo:** Cualquier usuario autenticado puede enviar `POST /auth/update-user` con `{"data": {"role": "super_admin", "hospital_id": "<otro_hospital_uuid>"}}`. El servidor hace merge directo sobre `raw_user_meta_data` (`COALESCE(raw_user_meta_data, '{}'::jsonb) || $1::jsonb`), y el siguiente `/auth/refresh` emitirá un JWT firmado con el nuevo rol y hospital inyectados.
@@ -226,7 +227,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[BAC-003]` Funciones omnicanal `/functions/*` sin verificación de firma JWT
-* **Severidad:** CRÍTICA · **Estado en SADI:** Brecha abierta (Prioridad P0)
+* **Severidad:** CRÍTICA · **Estado en SADI:** Mitigado (dic 2026 · P0 cerrado)
 * **Categoría:** OWASP A01:2021 · CWE-347 (Improper Verification of Cryptographic Signature) / CWE-862
 * **Ubicación:** `sadi-core-api/src/functionsRouter.ts`, `create-patient.ts` (líneas 30–41, 219–222), `send-sms.ts` (líneas 40–61, 168), `send-campaign-email.ts` (línea 213), `vapi-outbound-call.ts`, `manual-caller.ts`
 * **Vector / Escenario de fallo:**
@@ -245,7 +246,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[BAC-004]` Stream SSE `/realtime` público sin autenticación ni filtro de hospital
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A01:2021 · CWE-200 (Exposure of Sensitive Information)
 * **Ubicación:** `sadi-core-api/src/server.ts` (líneas 108–125) y `pgEngine.ts` (líneas 796–806)
 * **Vector / Escenario de fallo:** `GET /realtime` abre un stream Server-Sent Events sin verificar autenticación y emite `new: row` completo de `vapi_agent_sessions` y `campaign_channel_traceability` (teléfonos, nombres, transcripciones y resultados clínicos) hacia todos los clientes conectados sin filtrar por `hospital_id`.
@@ -277,7 +278,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[INJ-002]` Inyección de fórmulas CSV (DDE / Excel) y carga masiva sin límite de tamaño
-* **Severidad:** MEDIA · **Estado en SADI:** Brecha abierta (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A03:2021 / A04:2021 · CWE-1236 (Improper Neutralization of Formula Elements in a CSV File) / CWE-400
 * **Ubicación:** `_react_legacy/SADI_React-Node.js/src/components/CSVUploadDialog.jsx` (líneas 84–140) y servicios de exportación Excel (`campaignExcelExportService.js`, `cronogramaExcelService.js`, `histogramService.js`)
 * **Vector / Escenario de fallo:**
@@ -296,7 +297,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[INJ-003]` Riesgo de XSS DOM en ventana de trazabilidad de llamadas (`innerHTML` / `document.write`)
-* **Severidad:** MEDIA · **Estado en SADI:** Mitigación parcial (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A03:2021 (Cross-Site Scripting) · CWE-79
 * **Ubicación:** `_react_legacy/SADI_React-Node.js/src/services/callTraceLoggerService.js` (líneas 817, 838, 868, 871, 957)
 * **Vector / Escenario de fallo:** La ventana emergente de trazabilidad en vivo construye HTML con template strings e inyecta en `innerHTML` y `win.document.write(...)`. Aunque muchos valores pasan por `escapeHtml()`, cualquier campo clínico o mensaje devuelto por un proveedor externo (ej. `endedMessage`, nombre de paciente o evento en `tr.events`) que se interpole sin `escapeHtml()` se ejecutará como JavaScript en el mismo origen que el JWT de `localStorage`.
@@ -326,7 +327,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ### Dominio 4 · Criptografía, Secretos y Privacidad de Datos Clínicos (`DATA`)
 
 #### `[DATA-001]` Contraseña en texto plano en `public.patients.password` y exposición de hashes en respuestas API
-* **Severidad:** CRÍTICA · **Estado en SADI:** Brecha abierta (Prioridad P0)
+* **Severidad:** CRÍTICA · **Estado en SADI:** Mitigado (dic 2026 · P0 cerrado)
 * **Categoría:** OWASP A02:2021 (Fallas Criptográficas) · CWE-256 / CWE-312 / CWE-200
 * **Ubicación:** Tabla `public.patients` (columna `password` y `password_hash`), `sadi-core-api/src/functions/create-patient.ts` (línea 316: `.select("*")`), `sadi-core-api/src/db/pgEngine.ts`
 * **Vector / Escenario de fallo:** Al registrar un paciente, `create_patient_secure` guarda la contraseña temporal en claro en la columna `password` (igual a la cédula) además de `password_hash`, y `create-patient.ts` devuelve `.select("*")` completo al navegador, exponiendo tanto `password` en claro como `password_hash` en el JSON de respuesta y en las consultas `SELECT * FROM patients`.
@@ -343,7 +344,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[DATA-002]` Archivos sensibles con credenciales y censo real de pacientes en `documents/` y `.env`
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A02:2021 / A05:2021 · CWE-312 / CWE-798
 * **Ubicación:** `documents/Credenciales_Acceso_SADI_3280.xlsx`, `documents/BD Usuarios.xlsx`, `.env` en raíz
 * **Vector / Escenario de fallo:** Almacenar hojas de cálculo con credenciales reales y censos nominales (125k+ pacientes con cédulas, teléfonos y direcciones) dentro del directorio de trabajo del proyecto expone datos sensibles protegidos por la Ley 1581 si alguien ejecuta un `git add .`, comparte un ZIP del repositorio o sube el proyecto a un entorno externo.
@@ -357,7 +358,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[DATA-003]` Exposición de errores crudos de PostgreSQL y rutas internas al cliente
-* **Severidad:** MEDIA · **Estado en SADI:** Brecha abierta (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A05:2021 (Configuración de Seguridad Incorrecta) · CWE-209
 * **Ubicación:** `sadi-core-api/src/db/pgEngine.ts` (líneas 232, 244, 705–713, 784–792), `authRouter.ts` (líneas 135, 167, 336, 447), `functionsRouter.ts` (líneas 68–71)
 * **Vector / Escenario de fallo:** Cuando ocurre una excepción en PostgreSQL o en Express, los bloques `catch` devuelven `err.message`, `err.code` y `err.detail` directamente en la respuesta HTTP (revelando nombres de tablas, columnas, tipos de datos, constraints y claves duplicadas).
@@ -372,7 +373,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ### Dominio 5 · Telefonía, Webhooks, SSRF y Fraude de Consumo (`TEL`)
 
 #### `[TEL-001]` Validación condicional de webhook y riesgo de SSRF vía `controlUrl` / `webhookUrl`
-* **Severidad:** ALTA · **Estado en SADI:** Mitigación parcial (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A10:2021 (SSRF) / A08:2021 · CWE-918 / CWE-345
 * **Ubicación:** `sadi-core-api/src/functions/vapi-webhook.ts` (líneas 29–40, 78–87), `asterisk-openvox-amd/early_media_detector.py` (línea 1499)
 * **Vector / Escenario de fallo:**
@@ -389,7 +390,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[TEL-002]` Fraude de consumo (SMS Pumping / Llamadas masivas) y `smtpOverride` arbitrario
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A04:2021 (Diseño Inseguro) / A10:2021 · CWE-799 / CWE-918
 * **Ubicación:** `sadi-core-api/src/functions/send-sms.ts` (líneas 182–218), `send-campaign-email.ts` (líneas 117–120, 195, 233), `vapi-outbound-call.ts`
 * **Vector / Escenario de fallo:**
@@ -422,7 +423,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ### Dominio 6 · Configuración de Seguridad, Red y Despliegue (`CFG`)
 
 #### `[CFG-001]` CORS permisivo (`origin: true` + `credentials: true`) y ausencia de cabeceras de seguridad HTTP
-* **Severidad:** ALTA · **Estado en SADI:** Brecha abierta (Prioridad P1)
+* **Severidad:** ALTA · **Estado en SADI:** Mitigado (dic 2026 · P1 cerrado)
 * **Categoría:** OWASP A05:2021 (Configuración de Seguridad Incorrecta) · CWE-942 / CWE-693
 * **Ubicación:** `sadi-core-api/src/server.ts` (líneas 22–38), `sadi-core-api/src/functions/send-sms.ts:14`, `send-campaign-email.ts:12` y `vercel.json` (líneas 13–23)
 * **Vector / Escenario de fallo:**
@@ -442,7 +443,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[CFG-002]` Desincronización del catálogo `PgEngine` tras migraciones SQL
-* **Severidad:** MEDIA · **Estado en SADI:** Mitigación parcial (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A05:2021 / Confiabilidad de Despliegue
 * **Ubicación:** `sadi-core-api/src/db/pgEngine.ts` (líneas 120–215), `server.ts` (líneas 68–75)
 * **Vector / Escenario de fallo:** `PgEngine` introspecciona tablas y funciones RPC (`pg_proc`) una sola vez al arrancar y los mantiene en memoria. Si se aplica una migración SQL que agrega columnas o cambia los parámetros de una RPC (como `get_cronograma_cohort_paginated`), las llamadas desde el frontend fallan silenciosamente o ignoran los nuevos parámetros hasta reiniciar `sadi-core-api.service` o invocar `/admin/reload-catalog`.
@@ -453,7 +454,7 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 ---
 
 #### `[CFG-003]` Código duplicado heredado (`php-ssr/` y `supabase/functions/`) con deriva de seguridad
-* **Severidad:** MEDIA · **Estado en SADI:** Brecha abierta (Prioridad P2)
+* **Severidad:** MEDIA · **Estado en SADI:** Mitigado (dic 2026 · P2 cerrado)
 * **Categoría:** OWASP A06:2021 (Componentes Vulnerables y Desactualizados) · CWE-1104
 * **Ubicación:** `php-ssr/` y `supabase/functions/` frente a `sadi-core-api/src/functions/`
 * **Vector / Escenario de fallo:** Mantener versiones espejo de funciones omnicanal en `supabase/functions/` y una aplicación completa `php-ssr/` aumenta la superficie de ataque y provoca que parches de seguridad o reglas clínicas aplicadas en `sadi-core-api` no se repliquen en el código heredado.
@@ -538,8 +539,8 @@ Toda nueva ruta o función en SADI **debe** separar estrictamente lo que se regi
 
 | Fase | Ventana objetivo | IDs a cerrar | Entregable y verificación automatizada |
 |---|---|---|---|
-| **Fase P0 (Inmediata)** | 24 – 72 horas | `AUTH-001`, `BAC-001`, `BAC-002`, `BAC-003`, `DATA-001` | Eliminar claves hardcodeadas y fallback JWT; exigir JWT verificado en `/rest`, `/rpc`, `/functions` y `/admin/reload-catalog`; bloquear `role`/`hospital_id` en `/auth/update-user`; eliminar `patients.password` y ocultar `password_hash`. Tests en `sadi-core-api/tests/security.p0.test.ts`. |
-| **Fase P1 (Corto plazo)** | 1 – 2 semanas | `AUTH-003`, `AUTH-004`, `BAC-004`, `DATA-002`, `TEL-001`, `TEL-002`, `CFG-001` | Allowlist de `redirectTo`; rate limiting + revocación en `/auth/*`; ticket autenticado en `/realtime`; retirar `smtpOverride` del body; `VAPI_WEBHOOK_SECRET` obligatorio + allowlist SSRF; CORS estricto + `helmet` + headers en `vercel.json`; sacar Excel sensibles del repo. |
-| **Fase P2 (Continuo)** | 2 – 4 semanas | `AUTH-002`, `AUTH-005`, `INJ-001`, `INJ-002`, `INJ-003`, `DATA-003`, `CFG-002`, `CFG-003` | Tiempo constante en login; límite de filas en `PgEngine`; neutralización CSV/DDE; eliminar `innerHTML` en trazabilidad; traductor genérico de errores DB; retirar `php-ssr/` y funciones duplicadas no usadas. |
+| **Fase P0 (Completada · 2026-12-17)** | Cerrada y desplegada en VPS | `AUTH-001`, `BAC-001`, `BAC-002`, `BAC-003`, `DATA-001` | Eliminadas claves maestras y fallback JWT (`authRouter.ts`, `authService.js`, `doctor_login`); JWT obligatorio + revocación en `/rest`, `/rpc`, `/functions` y `/admin/reload-catalog`; bloqueada auto-escalación en `/auth/update-user`; eliminada columna `patients.password`, hasheados 1.017 `staff.doctor_password` con `bcrypt` + trigger. Verificado con `sadi-core-api/tests/security.hardening.test.ts` y 15 pruebas en vivo en VPS. |
+| **Fase P1 (Completada · 2026-12-17)** | Cerrada y desplegada en VPS | `AUTH-003`, `AUTH-004`, `BAC-004`, `DATA-002`, `TEL-001`, `TEL-002`, `CFG-001` | Allowlist de `redirectTo` + `auth.recovery_tokens` (1 uso); rate limiting deslizante + `auth.sessions` con rotación/revocación; tickets SSE efímeros aislados por `hospital_id` en `/realtime`; retirado `smtpOverride` + cuota diaria servidor + restricción `+57`; `VAPI_WEBHOOK_SECRET` fail-closed + anti-SSRF en `controlUrl`/`webhookUrl`; CORS estricto + headers en `server.ts` y `vercel.json`; `.gitignore` + `scripts/security-precommit-check.mjs`. |
+| **Fase P2 (Completada · 2026-12-17)** | Cerrada y desplegada en VPS | `AUTH-002`, `AUTH-005`, `INJ-001`, `INJ-002`, `INJ-003`, `DATA-003`, `CFG-002`, `CFG-003` | `DUMMY_BCRYPT_HASH` tiempo constante y `401`/`409` unificados; rehidratación autoritativa `GET /auth/user`; tope `5000` filas en `PgEngine`; sanitización CSV/Excel (`spreadsheetSecurity.js`) en importación (15 MB / 25k filas) y 9 exportaciones; cero `innerHTML`/`document.write` en `callTraceLoggerService.js`; traductor `mapDbErrorToSafeClientError` con `traceId`; auto-recarga catálogo `PgEngine`; avisos `DEPRECATED_DO_NOT_DEPLOY.md` en legado. |
 
 > **Regla de oro del repositorio:** Cada vulnerabilidad mitigada o bug crítico resuelto debe agregar al menos **1 prueba automatizada de regresión** en Vitest (`_react_legacy/SADI_React-Node.js/src/**/*.test.js`), `sadi-core-api` o `pytest` (`asterisk-openvox-amd/test_*.py`) y actualizar la columna **Estado actual en SADI** de este documento.

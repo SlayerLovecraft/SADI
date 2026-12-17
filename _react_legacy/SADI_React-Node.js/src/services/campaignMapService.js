@@ -12,6 +12,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeExcelJsWorkbook } from '@/lib/spreadsheetSecurity';
 import { getColombiaTodayIso, sanitizeUuid } from '@/lib/sadiCore';
 import {
   EXCEL_PALETTE,
@@ -1263,6 +1264,7 @@ export async function exportCampaignMapBoardExcel(boardModel, municipalityName =
     });
   });
 
+  sanitizeExcelJsWorkbook(wb);
   const buffer = await wb.xlsx.writeBuffer();
   const fileName = `SADI_Mapa_de_Campanas_${getColombiaTodayIso()}.xlsx`;
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {

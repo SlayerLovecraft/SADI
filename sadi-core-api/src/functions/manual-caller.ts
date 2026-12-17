@@ -4,6 +4,11 @@ import {
   jsonResponse,
   normalizePhoneE164Co,
 } from "./_shared/voicemailClassifier.ts";
+import {
+  generateTraceId,
+  isValidColombianPhoneE164,
+  parseVerifiedClaimsHeader,
+} from "../security/securityMiddleware.ts";
 
 /**
  * manual-caller — Edge Function para llamadas manuales de enfermería por SIM 29, 30, 31 y 32.
@@ -234,10 +239,29 @@ export const handler = async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return jsonResponse(req, 405, { ok: false, error: "Method not allowed" });
 
   try {
+    // BAC-003: Requiere claims verificados criptográficamente
+    const claims = parseVerifiedClaimsHeader(req);
+    if (!claims?.sub) {
+      return jsonResponse(req, 401, { ok: false, error: "Sesión inválida o expirada." });
+    }
+
     const supabaseAdmin = createClient();
 
     const body = (await req.json().catch(() => ({}))) as Record<string, any>;
     const action = String(body.action || "ports").trim().toLowerCase();
+
+    if (claims.appRole !== "super_admin" && claims.hospital_id) {
+      body.hospitalId = String(claims.hospital_id);
+    }
+    if (claims.appRole === "doctor" && claims.doctor_id) {
+      body.doctorId = String(claims.doctor_id);
+    }
+    if ((action === "dial" || action === "start_call" || action === "call") && body.patientPhone) {
+      const normalizedCo = normalizePhoneE164Co(String(body.patientPhone));
+      if (!normalizedCo || !isValidColombianPhoneE164(normalizedCo)) {
+        return jsonResponse(req, 400, { ok: false, error: "Solo se permiten líneas telefónicas de Colombia (+57)." });
+      }
+    }
 
     // =========================================================================
     // 1. LISTAR ESTADO REAL DE LOS PUERTOS CALLER 29, 30, 31 Y 32
@@ -1033,9 +1057,11 @@ export const handler = async (req: Request): Promise<Response> => {
 
     return jsonResponse(req, 400, { ok: false, error: `Acción desconocida: ${action}` });
   } catch (err) {
+    const traceId = generateTraceId("SADI-MC");
+    console.error(`[${traceId}] manual-caller error:`, err);
     return jsonResponse(req, 500, {
       ok: false,
-      error: err instanceof Error ? err.message : "Error inesperado en manual-caller",
+      error: `Error interno en el módulo de llamadas manuales. Referencia: ${traceId}`,
     });
   }
 };

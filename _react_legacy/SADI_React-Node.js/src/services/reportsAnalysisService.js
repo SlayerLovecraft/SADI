@@ -6,6 +6,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeSpreadsheetMatrix } from '@/lib/spreadsheetSecurity';
 import { EMPTY_CHANNEL_COUNTS, OPENVOX_PORT_13 } from '@/lib/sadiCore';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import {
@@ -762,7 +763,7 @@ export const reportsAnalysisService = {
       ...chartData.slices.map((s) => [s.label, s.count, `${s.percentage}%`]),
     ];
 
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    const wsSummary = XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetMatrix(summaryData));
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Distribución de Canales');
 
     const fileName = `Reporte_Canales_SADI_${new Date().toISOString().split('T')[0]}.xlsx`;

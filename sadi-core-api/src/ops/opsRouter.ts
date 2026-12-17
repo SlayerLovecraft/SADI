@@ -32,6 +32,11 @@ import {
   type OpsRequest,
   type OpsRole,
 } from "./opsSecurity.ts";
+import {
+  DUMMY_BCRYPT_HASH,
+  createRateLimiter,
+  generateTraceId,
+} from "../security/securityMiddleware.ts";
 
 const DEFAULT_HOSPITAL_ID = "def18888-4d62-4ba8-ac78-19b9f5f2a6a8";
 const MAX_FAILED_LOGINS = 5;
@@ -43,10 +48,17 @@ export function createOpsRouter(engine: PgEngine): Router {
   const canOperate = requireOpsRole(engine, "noc_superadmin", "noc_engineer");
   const superOnly = requireOpsRole(engine, "noc_superadmin");
 
+  const opsLoginRateLimit = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    keyPrefix: "ops_login",
+    message: "Demasiados intentos de acceso NOC. Intenta nuevamente en unos minutos.",
+  });
+
   // ============================================================================
   // 1. AUTENTICACIÓN EXCLUSIVA NOC (100% AISLADA DE auth.users / HOSPITALES)
   // ============================================================================
-  router.post("/auth/login", async (req: Request, res: Response) => {
+  router.post("/auth/login", opsLoginRateLimit, async (req: Request, res: Response) => {
     try {
       const username = String(req.body?.username || "").trim().toLowerCase();
       const password = String(req.body?.password || "");
@@ -64,6 +76,8 @@ export function createOpsRouter(engine: PgEngine): Router {
       );
       const op = rows[0];
       if (!op) {
+        // AUTH-002: Comparación en tiempo constante para evitar enumeración por latencia
+        await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
         await recordOpsAudit(engine, req, {
           operatorId: null,
           operatorUsername: username,
@@ -76,6 +90,7 @@ export function createOpsRouter(engine: PgEngine): Router {
       }
 
       if (!op.is_active) {
+        await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
         await recordOpsAudit(engine, req, {
           operatorId: op.id,
           operatorUsername: op.username,
@@ -84,7 +99,8 @@ export function createOpsRouter(engine: PgEngine): Router {
           status: "denied",
           details: { reason: "inactive_operator" },
         });
-        return res.status(403).json({ ok: false, error: "Cuenta de operador desactivada" });
+        // AUTH-002: Devolver 401 genérico sin revelar estado de la cuenta
+        return res.status(401).json({ ok: false, error: "Credenciales NOC inválidas" });
       }
 
       if (op.locked_until && new Date(op.locked_until).getTime() > Date.now()) {
@@ -177,7 +193,9 @@ export function createOpsRouter(engine: PgEngine): Router {
         },
       });
     } catch (err: any) {
-      return res.status(500).json({ ok: false, error: err?.message || "Error en autenticación NOC" });
+      const traceId = generateTraceId("SADI-OPS");
+      console.error(`[${traceId}] /ops/auth/login error:`, err);
+      return res.status(500).json({ ok: false, error: `Error interno de autenticación NOC. Referencia: ${traceId}` });
     }
   });
 

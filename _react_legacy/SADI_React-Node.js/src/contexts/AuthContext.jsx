@@ -23,50 +23,22 @@ export const AuthProvider = ({ children }) => {
     initializeAuth();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-      let handledCustomSession = false;
       try {
-        console.log('🔔 Auth cambió:', event, session ? 'Con sesión' : 'Sin sesión');
-        
-        const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
-        if (storedUser) {
-          try {
-            const parsedUser = JSON.parse(storedUser);
-            if (parsedUser.role === 'patient' || parsedUser.role === 'doctor' || parsedUser.role === 'hospital_admin' || parsedUser.role === 'super_admin' || parsedUser.role === 'operator') {
-              console.log('ℹ️ Usuario es paciente, ignorando evento de auth');
-              handledCustomSession = true;
-              return;
-            }
-          } catch (e) {
-            // Continuar con el procesamiento normal
-          }
-        }
-        
         if (event === 'SIGNED_OUT') {
-          console.log('👋 Usuario cerró sesión');
           handleSignOut();
-        } else if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session) {
-          console.log('👤 Usuario inició sesión, cargando datos...');
-          await loadUser(session);
         } else if (event === 'PASSWORD_RECOVERY') {
-          console.log('🔑 Flujo de recuperación de contraseña detectado');
-          // No cargamos los datos para no redirigir automáticamente fuera de la página de reseteo
           setLoading(false);
         } else if (event === 'TOKEN_REFRESHED') {
-          console.log('🔄 Token renovado');
           if (!session) {
-            console.warn('⚠️ Token renovado pero sin sesión - sesión expiró');
             handleSignOut();
           }
-        } else if (event === 'USER_UPDATED' && session) {
-          console.log('👤 Usuario actualizado');
+        } else if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session) {
           await loadUser(session);
         }
-      } catch (e) {
+      } catch {
         handleSignOut();
       } finally {
-        if (!handledCustomSession) {
-          setLoading(false);
-        }
+        setLoading(false);
       }
     });
 
@@ -105,7 +77,6 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (loading || !user) return;
-    if (user.role === 'patient' || user.role === 'doctor' || user.role === 'hospital_admin' || user.role === 'super_admin' || user.role === 'operator') return;
 
     const refresh = async () => {
       if (sessionRefreshInFlightRef.current) return;
@@ -113,29 +84,21 @@ export const AuthProvider = ({ children }) => {
       try {
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
         if (sessionError || !session) {
-          try {
-            await supabase.auth.signOut();
-          } catch (e) {}
           handleSignOut();
           return;
         }
 
         const expiresAtMs = (session.expires_at || 0) * 1000;
         const msToExpire = expiresAtMs ? expiresAtMs - Date.now() : 0;
-        if (msToExpire > 2 * 60 * 1000) return;
+        if (msToExpire > 5 * 60 * 1000) return;
 
         const { data, error } = await supabase.auth.refreshSession();
         if (error || !data?.session) {
-          try {
-            await supabase.auth.signOut();
-          } catch (e) {}
+          await supabase.auth.signOut().catch(() => null);
           handleSignOut();
         }
-      } catch (e) {
-        try {
-          await supabase.auth.signOut();
-        } catch (err) {}
-        handleSignOut();
+      } catch {
+        // Ignorar fallos de red transitorios; el siguiente ciclo reintentará
       } finally {
         sessionRefreshInFlightRef.current = false;
       }
@@ -253,47 +216,13 @@ export const AuthProvider = ({ children }) => {
     };
   }, [user, loading]);
 
+  // AUTH-005: Rehidratación SIEMPRE validada contra el servidor (GET /auth/user),
+  // nunca confiando ciegamente en localStorage.sadi_user (evita manipulación de roles en DevTools)
   const initializeAuth = async () => {
     try {
-      console.log('🔐 Inicializando autenticación...');
-      
-      const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
-      if (storedUser) {
-        try {
-          const parsedUser = JSON.parse(storedUser);
-          console.log('📦 Usuario encontrado en localStorage:', parsedUser.email, 'Rol:', parsedUser.role);
-          
-          if (parsedUser.role === 'doctor') {
-            const syncedDoctor = await syncDoctorProfile(parsedUser);
-            setUser(syncedDoctor);
-            setLoading(false);
-            return;
-          }
-
-          if (parsedUser.role === 'patient' || parsedUser.role === 'hospital_admin' || parsedUser.role === 'super_admin' || parsedUser.role === 'operator') {
-            console.log('✅ Restaurando sesión desde localStorage');
-            setUser(parsedUser);
-            setLoading(false);
-            return;
-          }
-        } catch (e) {
-          console.log('⚠️ Error parseando usuario de localStorage');
-          localStorage.removeItem(STORAGE_KEYS.USER);
-        }
-      }
-
-      console.log('🔍 Verificando sesión de SADI para usuario de hospital...');
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      
-      if (sessionError) {
-        console.error('❌ Error obteniendo sesión:', sessionError);
-        setUser(null);
-        setLoading(false);
-        return;
-      }
 
-      if (!session) {
-        console.log('ℹ️ No hay sesión activa en SADI');
+      if (sessionError || !session?.access_token) {
         localStorage.removeItem(STORAGE_KEYS.USER);
         localStorage.removeItem('authToken');
         setUser(null);
@@ -301,11 +230,16 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      console.log('✅ Sesión de SADI válida:', session.user.email);
+      if (session.isRecovery) {
+        setLoading(false);
+        return;
+      }
+
       await loadUser(session);
-      
     } catch (error) {
-      console.error('❌ Error inicializando auth:', error);
+      console.error('Error inicializando auth:', error);
+      localStorage.removeItem(STORAGE_KEYS.USER);
+      localStorage.removeItem('authToken');
       setUser(null);
       setLoading(false);
     }
@@ -320,78 +254,125 @@ export const AuthProvider = ({ children }) => {
 
   const loadUser = async (sessionOverride = null) => {
     try {
-      console.log('📖 Cargando usuario de hospital...');
-      
       const sessionResult = sessionOverride
         ? { data: { session: sessionOverride }, error: null }
         : await supabase.auth.getSession();
-      
+
       const session = sessionResult?.data?.session || null;
       const sessionError = sessionResult?.error || null;
 
-      if (sessionError || !session) {
-        console.log('⚠️ No hay sesión válida en SADI');
-        setUser(null);
+      if (sessionError || !session?.access_token) {
+        handleSignOut();
+        return;
+      }
+
+      if (session.isRecovery) {
         setLoading(false);
         return;
       }
 
-      const sessionUser = session.user;
-      const metadata = sessionUser?.user_metadata || {};
-      let userRole = metadata?.role || 'hospital_admin';
-
-      if (userRole === 'hospital') {
-        userRole = 'hospital_admin';
-        console.log('🔧 Rol normalizado de "hospital" a "hospital_admin"');
+      // Consultar perfil autoritativo firmado en servidor (GET /auth/user)
+      const { data: serverPayload, error: serverErr } = await supabase.auth.getUser();
+      if (serverErr || !serverPayload?.user) {
+        // Intentar refresh una vez si el access_token venció
+        if (session.refresh_token) {
+          const refreshed = await supabase.auth.refreshSession();
+          if (!refreshed.error && refreshed.data?.session) {
+            const retryUser = await supabase.auth.getUser();
+            if (!retryUser.error && retryUser.data?.user) {
+              const u = retryUser.data.user;
+              const h = retryUser.data.hospital || null;
+              const hydrated = buildAuthoritativeUser(u, h);
+              setUser(hydrated);
+              localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(hydrated));
+              return;
+            }
+          }
+        }
+        await supabase.auth.signOut().catch(() => null);
+        handleSignOut();
+        return;
       }
 
-      const sessionEmail = sessionUser?.email || null;
-      const sessionUserId = sessionUser?.id || null;
-
-      const { data: hospitalById } = sessionUserId
-        ? await supabase
-          .from('hospitals')
-          .select('*')
-          .eq('hospital_id', sessionUserId)
-          .maybeSingle()
-        : { data: null };
-
-      const { data: hospitalByEmail } = !hospitalById && sessionEmail
-        ? await supabase
-          .from('hospitals')
-          .select('*')
-          .eq('email', sessionEmail)
-          .maybeSingle()
-        : { data: null };
-
-      const hospital = hospitalById || hospitalByEmail || null;
-
-      const resolvedHospitalId =
-        hospital?.hospital_id ||
-        metadata?.hospital_id ||
-        sessionUserId ||
-        null;
-
-      const userData = {
-        id: sessionUserId,
-        email: sessionEmail,
-        role: userRole,
-        nombre: hospital?.name || metadata?.nombre || sessionEmail,
-        hospitalId: resolvedHospitalId,
-        hospital_name: hospital?.name || metadata?.hospital_name,
-        ciudad: hospital?.city,
-        direccion: hospital?.address,
-        ...metadata
-      };
-
-      setUser(userData);
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userData));
+      const u = serverPayload.user;
+      const h = serverPayload.hospital || null;
+      const hydrated = buildAuthoritativeUser(u, h);
+      setUser(hydrated);
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(hydrated));
     } catch (error) {
-      console.error('❌ Error cargando usuario:', error);
-      setUser(null);
+      console.error('Error cargando usuario:', error);
+      handleSignOut();
     } finally {
       setLoading(false);
     }
+  };
+
+  const buildAuthoritativeUser = (serverUser, hospital) => {
+    if (serverUser.role === 'doctor') {
+      return {
+        id: serverUser.doctor_id || serverUser.id,
+        doctor_id: serverUser.doctor_id || serverUser.id,
+        email: serverUser.email,
+        role: 'doctor',
+        rol: serverUser.rol || 'Enfermera',
+        nombre: serverUser.nombre || serverUser.email,
+        doctor_specialty: serverUser.doctor_specialty || 'Atención Primaria y Demanda 3280',
+        cursos_vida_asignados: normalizeCursosArray(serverUser.cursos_vida_asignados),
+        grupos_riesgo_asignados: Array.isArray(serverUser.grupos_riesgo_asignados)
+          ? serverUser.grupos_riesgo_asignados
+          : [],
+        solo_lectura: serverUser.solo_lectura !== undefined ? Boolean(serverUser.solo_lectura) : true,
+        puede_lanzar_llamadas: Boolean(serverUser.puede_lanzar_llamadas),
+        puede_enviar_mensajes: Boolean(serverUser.puede_enviar_mensajes),
+        puede_crear_campanas: Boolean(serverUser.puede_crear_campanas),
+        puede_editar_pacientes: Boolean(serverUser.puede_editar_pacientes),
+        hospitalId: serverUser.hospitalId || null,
+        hospital_name: serverUser.hospital_name || 'EPS SADI Salud',
+      };
+    }
+
+    if (serverUser.role === 'patient') {
+      return {
+        id: serverUser.id,
+        email: serverUser.email,
+        role: 'patient',
+        nombre: serverUser.nombre || 'Paciente SADI',
+        documento: serverUser.documento || null,
+        telefono: serverUser.telefono || null,
+        hospitalId: serverUser.hospitalId || null,
+        hospital_name: null,
+      };
+    }
+
+    let userRole = serverUser.appRole || serverUser.role || 'hospital_admin';
+    if (userRole === 'hospital' || userRole === 'authenticated') {
+      userRole = 'hospital_admin';
+    }
+    const meta = serverUser.user_metadata || {};
+    const resolvedHospitalId = hospital?.hospital_id || serverUser.hospitalId || meta.hospital_id || serverUser.id || null;
+
+    return {
+      id: serverUser.id,
+      email: serverUser.email,
+      role: userRole,
+      nombre: hospital?.name || serverUser.hospital_name || meta.nombre || serverUser.email,
+      hospitalId: resolvedHospitalId,
+      hospital_name: hospital?.name || serverUser.hospital_name || meta.hospital_name || null,
+      nit: hospital?.nit || null,
+      reps_code: hospital?.reps_code || null,
+      institution_type: hospital?.institution_type || null,
+      complexity_level: hospital?.complexity_level || null,
+      pais: hospital?.country || 'Colombia',
+      departamento: hospital?.department || null,
+      ciudad: hospital?.city || null,
+      direccion: hospital?.address || null,
+      telefono: hospital?.phone || null,
+      contact_name: hospital?.contact_name || null,
+      offers_home_care: Boolean(hospital?.offers_home_care),
+      offers_whatsapp: Boolean(hospital?.offers_whatsapp),
+      wants_whatsapp_addon: hospital?.wants_whatsapp_addon ?? null,
+      whatsapp_number: hospital?.whatsapp_number || null,
+    };
   };
 
   // ============================================
@@ -604,15 +585,9 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async (options = {}) => {
     try {
-      console.log('🚪 Cerrando sesión...');
-      
-      if (user?.role !== 'patient' && user?.role !== 'doctor') {
-        await authService.logout();
-      }
-      
+      // AUTH-004: Revocar SIEMPRE la sesión en servidor para todos los roles (hospitales, enfermería y pacientes)
+      await authService.logout();
       handleSignOut();
-      
-      console.log('✅ Sesión cerrada');
 
       const isInactivity = options?.reason === 'inactivity';
       toast({
@@ -624,7 +599,7 @@ export const AuthProvider = ({ children }) => {
 
       return { success: true };
     } catch (error) {
-      console.error('❌ Error en logout:', error);
+      console.error('Error en logout:', error);
       handleSignOut();
       return { success: false, error: error.message };
     }

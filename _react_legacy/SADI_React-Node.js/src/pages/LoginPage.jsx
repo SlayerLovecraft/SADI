@@ -206,8 +206,8 @@ const LoginPage = ({ initialMode = 'hospital', initialRegister = false }) => {
       setErrorMessage('Por favor selecciona si deseas agregar atención por WhatsApp con SADI.');
       return;
     }
-    if (regForm.password.length < 6) {
-      setErrorMessage('La contraseña debe tener al menos 6 caracteres.');
+    if (regForm.password.length < 8) {
+      setErrorMessage('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
     if (regForm.password !== regForm.confirmPassword) {
@@ -738,7 +738,7 @@ const LoginPage = ({ initialMode = 'hospital', initialRegister = false }) => {
 
                   <div>
                     <Label htmlFor="reg-password" className="text-xs font-semibold text-slate-700">
-                      Contraseña (mín. 6 caracteres) *
+                      Contraseña (mín. 8 caracteres) *
                     </Label>
                     <div className="relative mt-1">
                       <input

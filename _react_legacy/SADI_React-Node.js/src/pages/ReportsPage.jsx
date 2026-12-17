@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet';
+import { sanitizeSpreadsheetRow } from '@/lib/spreadsheetSecurity';
 import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';
 import { 
@@ -267,7 +268,7 @@ const ReportsPage = () => {
       const filename = `${filenameBase}.${format}`;
 
       if (format === 'xlsx') {
-        const ws = XLSX.utils.json_to_sheet(rows, { header: columns });
+        const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow), { header: columns });
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Datos');
         XLSX.writeFile(wb, filename);

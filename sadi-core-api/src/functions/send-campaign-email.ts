@@ -1,4 +1,9 @@
 import { createClient } from "../lib/runtimeCompat.ts";
+import {
+  buildFunctionCorsHeaders,
+  generateTraceId,
+  parseVerifiedClaimsHeader,
+} from "../security/securityMiddleware.ts";
 
 type Json =
   | string
@@ -8,16 +13,7 @@ type Json =
   | { [key: string]: Json }
   | Json[];
 
-const corsHeaders = (req: Request) => {
-  const origin = req.headers.get("Origin") || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-  };
-};
+const corsHeaders = (req: Request) => buildFunctionCorsHeaders(req, "POST, OPTIONS");
 
 const jsonResponse = (req: Request, status: number, body: Json) =>
   new Response(JSON.stringify(body), {
@@ -114,16 +110,13 @@ async function sendSingleEmail(params: {
   html: string;
   fromEmail?: string;
   fromName?: string;
-  smtpOverride?: Record<string, unknown> | null;
 }): Promise<{ ok: boolean; provider: string | null; messageId?: string | null; missingConfig?: boolean; error?: string }> {
-  const resendKey = String(
-    (params.smtpOverride as any)?.resendApiKey || Deno.env.get("RESEND_API_KEY") || "",
-  ).trim();
+  // TEL-002: Prohibido aceptar smtpOverride desde el cliente (cero SSRF / open relay).
+  const resendKey = String(Deno.env.get("RESEND_API_KEY") || "").trim();
 
   if (resendKey) {
     const fromAddr = String(
       params.fromEmail ||
-        (params.smtpOverride as any)?.fromEmail ||
         Deno.env.get("EMAIL_FROM") ||
         "SADI Salud <onboarding@resend.dev>",
     ).trim();
@@ -192,7 +185,7 @@ async function sendSingleEmail(params: {
         html: params.html,
         fromEmail: params.fromEmail || undefined,
         fromName: params.fromName || "SADI · Demanda Inducida Res. 3280",
-        smtpOverride: params.smtpOverride || envSmtpOverride || undefined,
+        smtpOverride: envSmtpOverride || undefined,
       }),
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, any>;
@@ -215,6 +208,12 @@ export const handler = async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return jsonResponse(req, 405, { error: "Method not allowed" });
 
   try {
+    // BAC-003: Requiere claims verificados criptográficamente
+    const claims = parseVerifiedClaimsHeader(req);
+    if (!claims?.sub) {
+      return jsonResponse(req, 401, { success: false, error: "Sesión inválida o expirada." });
+    }
+
     const supabaseAdmin = createClient();
 
     const body = (await req.json().catch(() => ({}))) as Record<string, any>;
@@ -229,8 +228,11 @@ export const handler = async (req: Request): Promise<Response> => {
     ).trim();
     const sede = String(body.sede || body.lugar || "Hospital Central SADI · Santiago de Cali").trim();
     const fecha = String(body.fecha || new Date().toISOString().slice(0, 10)).trim();
-    const hospitalId = UUID_REGEX.test(String(body.hospitalId || "")) ? String(body.hospitalId) : null;
-    const smtpOverride = body.smtpOverride && typeof body.smtpOverride === "object" ? body.smtpOverride : null;
+    const reqHospId = UUID_REGEX.test(String(body.hospitalId || "")) ? String(body.hospitalId) : null;
+    const hospitalId =
+      claims.appRole === "super_admin"
+        ? (reqHospId || (claims.hospital_id ? String(claims.hospital_id) : null))
+        : (claims.hospital_id ? String(claims.hospital_id) : null);
 
     if (rawRecipients.length === 0) {
       return jsonResponse(req, 400, { success: false, error: "recipients es requerido" });
@@ -313,7 +315,6 @@ export const handler = async (req: Request): Promise<Response> => {
         subject: personalizedSubject,
         text: personalizedText,
         html: htmlBody,
-        smtpOverride,
       });
 
       if (sendRes.missingConfig) missingConfig = true;
@@ -401,9 +402,11 @@ export const handler = async (req: Request): Promise<Response> => {
       results,
     });
   } catch (e) {
+    const traceId = generateTraceId("SADI-MAIL");
+    console.error(`[${traceId}] send-campaign-email error:`, e);
     return jsonResponse(req, 500, {
       success: false,
-      error: e instanceof Error ? e.message : "Error inesperado en send-campaign-email",
+      error: `Error interno enviando correos. Referencia: ${traceId}`,
     });
   }
 };

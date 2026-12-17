@@ -814,81 +814,115 @@ function renderExternalWindow() {
     if (historyBar) {
       if (traces.length > 1) {
         historyBar.style.display = 'flex';
-        historyBar.innerHTML = traces
-          .map((item) => {
-            const isActive = item.id === tr.id;
-            const icon = item.outcome === 'success' ? '✓' : item.outcome === 'failed' ? '✗' : '●';
-            const shortName = String(item.patientName || 'Paciente').split(' ')[0];
-            return `<button class="hist-tab ${isActive ? 'active' : ''}" data-trace-id="${escapeHtml(item.id)}">${icon} ${escapeHtml(shortName)} (${escapeHtml(item.startedAtTime?.slice(0, 8) || '')})</button>`;
-          })
-          .join('');
-        historyBar.querySelectorAll('[data-trace-id]').forEach((btn) => {
+        const tabNodes = traces.map((item) => {
+          const isActive = item.id === tr.id;
+          const icon = item.outcome === 'success' ? '✓' : item.outcome === 'failed' ? '✗' : '●';
+          const shortName = String(item.patientName || 'Paciente').split(' ')[0];
+          const btn = doc.createElement('button');
+          btn.type = 'button';
+          btn.className = `hist-tab ${isActive ? 'active' : ''}`.trim();
+          btn.textContent = `${icon} ${shortName} (${String(item.startedAtTime || '').slice(0, 8)})`;
           btn.onclick = () => {
-            activeTraceId = btn.getAttribute('data-trace-id');
+            activeTraceId = item.id;
             renderExternalWindow();
             notifySubscribers();
           };
+          return btn;
         });
+        historyBar.replaceChildren(...tabNodes);
       } else {
         historyBar.style.display = 'none';
+        historyBar.replaceChildren();
       }
     }
 
     const q = tr.quotaSnapshot || {};
-    metaGrid.innerHTML = `
-      <div class="meta-card">
-        <div class="meta-label">Paciente &amp; Documento</div>
-        <div class="meta-val">${escapeHtml(tr.patientName || 'Paciente')} · ${escapeHtml(tr.patientDoc || 'Sin doc')}</div>
-      </div>
-      <div class="meta-card">
-        <div class="meta-label">Teléfono (BD → E.164)</div>
-        <div class="meta-val">${escapeHtml(tr.rawPhone || 'N/A')} → ${escapeHtml(tr.formattedPhone || 'Pendiente')}</div>
-      </div>
-      <div class="meta-card">
-        <div class="meta-label">Vapi Call ID</div>
-        <div class="meta-val">${escapeHtml(tr.vapiCallId || 'Aún no generado')}</div>
-      </div>
-      <div class="meta-card">
-        <div class="meta-label">HTTP / Vapi / endedReason</div>
-        <div class="meta-val">HTTP ${escapeHtml(tr.edgeHttpStatus ?? '-')} · ${escapeHtml(tr.vapiStatus || '-')} · ${escapeHtml(tr.endedReason || '-')}</div>
-      </div>
-      <div class="meta-card">
-        <div class="meta-label">Origen UI &amp; Trace ID</div>
-        <div class="meta-val">${escapeHtml(tr.uiOrigin || 'SADI')} · ${escapeHtml(tr.id)}</div>
-      </div>
-      <div class="meta-card">
-        <div class="meta-label">Ruta &amp; Cupo Hoy (500/día)</div>
-        <div class="meta-val">P.${escapeHtml(tr.gsmPort ?? 13)} (${escapeHtml(tr.callerNumber || '+573106783338')}) · Disp: ${escapeHtml(q.remainingToday ?? '?')}/${escapeHtml(q.dailyCap ?? 500)}</div>
-      </div>
-    `;
+    const makeMetaCard = (labelText, valueText) => {
+      const card = doc.createElement('div');
+      card.className = 'meta-card';
+      const lbl = doc.createElement('div');
+      lbl.className = 'meta-label';
+      lbl.textContent = labelText;
+      const val = doc.createElement('div');
+      val.className = 'meta-val';
+      val.textContent = valueText;
+      card.append(lbl, val);
+      return card;
+    };
+
+    metaGrid.replaceChildren(
+      makeMetaCard(
+        'Paciente & Documento',
+        `${tr.patientName || 'Paciente'} · ${tr.patientDoc || 'Sin doc'}`
+      ),
+      makeMetaCard(
+        'Teléfono (BD → E.164)',
+        `${tr.rawPhone || 'N/A'} → ${tr.formattedPhone || 'Pendiente'}`
+      ),
+      makeMetaCard('Call ID', tr.vapiCallId || 'Aún no generado'),
+      makeMetaCard(
+        'HTTP / Estado / Motivo',
+        `HTTP ${tr.edgeHttpStatus ?? '-'} · ${tr.vapiStatus || '-'} · ${tr.endedReason || '-'}`
+      ),
+      makeMetaCard('Origen UI & Trace ID', `${tr.uiOrigin || 'SADI'} · ${tr.id}`),
+      makeMetaCard(
+        'Cupo Hoy (500/día)',
+        `Disp: ${q.remainingToday ?? '?'}/${q.dailyCap ?? 500}`
+      )
+    );
 
     const diag = buildAutoDiagnosis(tr);
     if (diagBanner) {
       diagBanner.className = `diag-banner ${tr.outcome === 'failed' ? 'failed' : tr.outcome === 'success' ? 'success' : ''}`;
-      diagBanner.innerHTML = `<strong>Diagnóstico:</strong> ${escapeHtml(diag)}`;
+      const strong = doc.createElement('strong');
+      strong.textContent = 'Diagnóstico: ';
+      diagBanner.replaceChildren(strong, doc.createTextNode(String(diag || '')));
     }
 
-    logStream.innerHTML = tr.events
-      .map((ev) => {
-        const dtStr = `+${(ev.elapsedMs / 1000).toFixed(2)}s`;
-        const lvl = escapeHtml(ev.level || 'INFO');
-        const dataHtml = ev.data
-          ? `<div class="t-data">${escapeHtml(safeJsonCompact(ev.data, 600))}</div>`
-          : '';
-        return `
-          <div class="log-row lvl-${lvl}">
-            <div class="log-head">
-              <span class="t-time">[${escapeHtml(ev.timeCo)}]</span>
-              <span class="t-elapsed">${dtStr}</span>
-              <span class="t-lvl ${lvl}">${lvl}</span>
-              <span class="t-stage">${escapeHtml(ev.stage)}</span>
-              <span class="t-msg">${escapeHtml(ev.message)}</span>
-            </div>
-            ${dataHtml}
-          </div>
-        `;
-      })
-      .join('');
+    const ALLOWED_LEVELS = new Set(['INFO', 'STEP', 'OK', 'WARN', 'ERROR', 'POLL']);
+    const rowNodes = tr.events.map((ev) => {
+      const dtStr = `+${(ev.elapsedMs / 1000).toFixed(2)}s`;
+      const rawLvl = String(ev.level || 'INFO').toUpperCase();
+      const lvl = ALLOWED_LEVELS.has(rawLvl) ? rawLvl : 'INFO';
+
+      const row = doc.createElement('div');
+      row.className = `log-row lvl-${lvl}`;
+
+      const head = doc.createElement('div');
+      head.className = 'log-head';
+
+      const spanTime = doc.createElement('span');
+      spanTime.className = 't-time';
+      spanTime.textContent = `[${ev.timeCo || ''}]`;
+
+      const spanElapsed = doc.createElement('span');
+      spanElapsed.className = 't-elapsed';
+      spanElapsed.textContent = dtStr;
+
+      const spanLvl = doc.createElement('span');
+      spanLvl.className = `t-lvl ${lvl}`;
+      spanLvl.textContent = lvl;
+
+      const spanStage = doc.createElement('span');
+      spanStage.className = 't-stage';
+      spanStage.textContent = String(ev.stage || '');
+
+      const spanMsg = doc.createElement('span');
+      spanMsg.className = 't-msg';
+      spanMsg.textContent = String(ev.message || '');
+
+      head.append(spanTime, spanElapsed, spanLvl, spanStage, spanMsg);
+      row.appendChild(head);
+
+      if (ev.data) {
+        const dataDiv = doc.createElement('div');
+        dataDiv.className = 't-data';
+        dataDiv.textContent = safeJsonCompact(ev.data, 600);
+        row.appendChild(dataDiv);
+      }
+      return row;
+    });
+    logStream.replaceChildren(...rowNodes);
 
     if (eventCount) {
       eventCount.textContent = `${tr.events.length} eventos · Polls: ${tr.pollCount || 0}`;
@@ -950,12 +984,15 @@ export const callTraceLoggerService = {
       traceWin = win;
       windowBlocked = false;
 
-      // Inicializar el documento de la ventana independiente solo si está vacío
+      // INJ-003: Inicializar documento con DOMParser + nodos adoptados (cero document.write / innerHTML)
       const alreadyInitialized = Boolean(win.document && win.document.getElementById('log-stream'));
-      if (!alreadyInitialized) {
-        win.document.open();
-        win.document.write(buildExternalWindowShellHtml());
-        win.document.close();
+      if (!alreadyInitialized && win.document) {
+        const parsedDoc = new DOMParser().parseFromString(buildExternalWindowShellHtml(), 'text/html');
+        win.document.title = parsedDoc.title || 'SADI · Log de Trazabilidad de Llamadas';
+        const headNodes = Array.from(parsedDoc.head.childNodes).map((n) => win.document.importNode(n, true));
+        const bodyNodes = Array.from(parsedDoc.body.childNodes).map((n) => win.document.importNode(n, true));
+        win.document.head.replaceChildren(...headNodes);
+        win.document.body.replaceChildren(...bodyNodes);
       }
       attachExternalWindowHandlers(win);
       try {

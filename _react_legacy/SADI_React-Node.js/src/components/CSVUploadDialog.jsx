@@ -11,6 +11,11 @@ import {
 import { useToast } from '@/components/ui/use-toast';
 import { patientService } from '@/services/patientService';
 import { staffService } from '@/services/staffService';
+import {
+  MAX_CSV_ROWS,
+  sanitizeImportedCsvCell,
+  validateCsvFileLimits,
+} from '@/lib/spreadsheetSecurity';
 
 // --- Helpers CSV ---
 const splitCSVLine = (line) => {
@@ -49,7 +54,7 @@ const normalizeHeader = (h) =>
 const mapCSVRowWithHeaders = (headers, values) => {
   const obj = {};
   for (let i = 0; i < headers.length; i++) {
-    obj[headers[i]] = values[i] ?? '';
+    obj[headers[i]] = sanitizeImportedCsvCell(values[i] ?? '');
   }
   return obj;
 };
@@ -83,12 +88,13 @@ const CSVUploadDialog = ({ entity = 'patients', hospitalId, onUploadComplete }) 
   // --- File handling ---
   const handleFileSelected = async (f) => {
     if (!f) return;
-    
-    if (!f.type && !f.name?.toLowerCase().endsWith('.csv')) {
-      toast({ 
-        title: 'Archivo inválido', 
-        description: 'Seleccione un CSV (.csv)', 
-        variant: 'destructive' 
+
+    const validation = validateCsvFileLimits(f);
+    if (!validation.ok) {
+      toast({
+        title: 'Archivo rechazado por validación de seguridad',
+        description: validation.error,
+        variant: 'destructive',
       });
       return;
     }
@@ -108,6 +114,16 @@ const CSVUploadDialog = ({ entity = 'patients', hospitalId, onUploadComplete }) 
           description: 'El archivo no contiene filas', 
           variant: 'destructive' 
         });
+        return;
+      }
+
+      if (lines.length - 1 > MAX_CSV_ROWS) {
+        toast({
+          title: 'Límite de filas excedido',
+          description: `El CSV tiene ${lines.length - 1} filas. El máximo permitido por carga es ${MAX_CSV_ROWS.toLocaleString('es-CO')} filas.`,
+          variant: 'destructive',
+        });
+        setFile(null);
         return;
       }
 

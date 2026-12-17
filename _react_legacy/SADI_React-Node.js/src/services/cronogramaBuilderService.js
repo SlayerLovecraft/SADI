@@ -9,6 +9,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeExcelJsWorkbook } from '@/lib/spreadsheetSecurity';
 import {
   CHANNEL_AVAILABILITY,
   getColombiaTodayIso,
@@ -1286,6 +1287,7 @@ export async function exportThreeCronogramasExcel({
 
   const today = getColombiaTodayIso(new Date());
   const fileName = `SADI_Cronograma_3_Vistas_${year}_${today}.xlsx`;
+  sanitizeExcelJsWorkbook(wb);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

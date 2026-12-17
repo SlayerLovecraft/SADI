@@ -24,10 +24,21 @@ credentials*
 *.xls
 *.csv
 
-# Excel and credential generation scripts
+# Excel and credential generation scripts (DATA-002)
 generate_credentials_excel.*
 Credenciales_Acceso_SADI_3280.xlsx
 documents/Credenciales_Acceso_SADI_3280.xlsx
+documents/BD Usuarios.xlsx
+documents/*.xlsx
+documents/*.xls
+documents/*.csv
+*BD Usuarios*
+*Credenciales*
+*.p12
+*.pfx
+*.jks
+id_rsa*
+*.secret
 
 # Logs and databases
 *.log

@@ -14,6 +14,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeSpreadsheetRow } from '@/lib/spreadsheetSecurity';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import {
   CHANNEL_AVAILABILITY,
@@ -1036,7 +1037,7 @@ export function exportHistogramToExcel({ model, weeks }) {
     'Prom. Intervenciones / Paciente': ch.avgPerPatient,
     'Cursos de Vida Activos': ch.activeCursosCount,
   }));
-  const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+  const wsSummary = XLSX.utils.json_to_sheet(summaryRows.map(sanitizeSpreadsheetRow));
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen Canales');
 
   for (const ch of model?.channels || []) {
@@ -1082,7 +1083,7 @@ export function exportHistogramToExcel({ model, weeks }) {
       }
     }
 
-    const ws = XLSX.utils.json_to_sheet(sheetRows);
+    const ws = XLSX.utils.json_to_sheet(sheetRows.map(sanitizeSpreadsheetRow));
     const safeName = ch.shortName.slice(0, 31);
     XLSX.utils.book_append_sheet(wb, ws, safeName);
   }

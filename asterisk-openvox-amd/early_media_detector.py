@@ -694,9 +694,12 @@ def run_bridge_http_server():
     ari_ws = AsteriskAriWsBridgeClient(ari_cfg=ari_cfg, sessions=sessions)
     ari_ws.start()
 
-    # Inicializar router SMS OpenVox multi-puerto (Puertos 1..32, sin Twilio)
+    # Inicializar router SMS OpenVox multi-puerto (Puertos 1..28; 29..32 reservados como Callers manuales)
+    manual_caller_ports = [29, 30, 31, 32]
+    manual_caller_sessions: dict[str, dict] = {}
     ports_env = os.environ.get("OPENVOX_SMS_PORTS", "")
-    configured_ports = [int(p.strip()) for p in ports_env.split(",") if p.strip().isdigit()] or [13] + [p for p in range(1, 33) if p != 13]
+    parsed_sms_ports = [int(p.strip()) for p in ports_env.split(",") if p.strip().isdigit() and int(p.strip()) not in manual_caller_ports]
+    configured_ports = parsed_sms_ports or [13] + [p for p in range(1, 29) if p != 13]
     use_ssh_cli = os.environ.get("OPENVOX_USE_SSH_CLI", "false").lower() == "true"
     if use_ssh_cli:
         sms_transport = OpenVoxSshTransport(
@@ -715,6 +718,32 @@ def run_bridge_http_server():
         )
     sms_router = OpenVoxSmsRouter(transport=sms_transport, ports=configured_ports, attempt_timeout_sec=18.0)
 
+    def _is_allowed_sadi_webhook_url(raw_url: str) -> bool:
+        """TEL-001: Evita SSRF restringiendo webhookUrl exclusivamente a endpoints oficiales SADI."""
+        if not raw_url:
+            return False
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(raw_url.strip())
+            if parsed.scheme not in ("https", "http"):
+                return False
+            if parsed.username or parsed.password:
+                return False
+            host = (parsed.hostname or "").lower()
+            allowed_hosts = {"openvox.apropiatic.com.co", "sadi.apropiatic.com.co", "127.0.0.1", "localhost"}
+            env_url = os.environ.get("SADI_WEBHOOK_URL", "").strip()
+            if env_url:
+                env_host = (urlparse(env_url).hostname or "").lower()
+                if env_host:
+                    allowed_hosts.add(env_host)
+            if host not in allowed_hosts:
+                return False
+            if host in ("127.0.0.1", "localhost") and parsed.port not in (8095,):
+                return False
+            return "/vapi-webhook" in (parsed.path or "")
+        except Exception:
+            return False
+
     def _dispatch_email_smtp_or_resend(payload: dict) -> tuple[int, dict]:
         to_email = str(payload.get("to") or "").strip()
         subject = str(payload.get("subject") or "Notificación SADI Res. 3280").strip()
@@ -723,10 +752,10 @@ def run_bridge_http_server():
         if not to_email or "@" not in to_email:
             return 400, {"ok": False, "error": "Correo destino inválido"}
 
-        override = payload.get("smtpOverride") if isinstance(payload.get("smtpOverride"), dict) else {}
-        resend_key = str(override.get("resendApiKey") or os.environ.get("RESEND_API_KEY") or "").strip()
+        # TEL-002: Ignorar smtpOverride arbitrario del payload HTTP; usar exclusivamente variables del servidor
+        resend_key = str(os.environ.get("RESEND_API_KEY") or "").strip()
         if resend_key:
-            from_addr = str(payload.get("fromEmail") or override.get("fromEmail") or os.environ.get("EMAIL_FROM") or "SADI Salud <onboarding@resend.dev>").strip()
+            from_addr = str(payload.get("fromEmail") or os.environ.get("EMAIL_FROM") or "SADI Salud <onboarding@resend.dev>").strip()
             body_json = json.dumps({
                 "from": from_addr,
                 "to": [to_email],
@@ -750,11 +779,11 @@ def run_bridge_http_server():
             except Exception as exc:
                 return 502, {"ok": False, "provider": "resend", "error": str(exc)}
 
-        smtp_host = str(override.get("host") or os.environ.get("SMTP_HOST") or "").strip()
-        smtp_port = int(override.get("port") or os.environ.get("SMTP_PORT") or "587")
-        smtp_user = str(override.get("user") or os.environ.get("SMTP_USER") or "").strip()
-        smtp_pass = str(override.get("pass") or os.environ.get("SMTP_PASS") or "").strip()
-        from_email = str(payload.get("fromEmail") or override.get("fromEmail") or os.environ.get("SMTP_FROM") or smtp_user or "notificaciones@sadi.apropiatic.com.co").strip()
+        smtp_host = str(os.environ.get("SMTP_HOST") or "").strip()
+        smtp_port = int(os.environ.get("SMTP_PORT") or "587")
+        smtp_user = str(os.environ.get("SMTP_USER") or "").strip()
+        smtp_pass = str(os.environ.get("SMTP_PASS") or "").strip()
+        from_email = str(payload.get("fromEmail") or os.environ.get("SMTP_FROM") or smtp_user or "notificaciones@sadi.apropiatic.com.co").strip()
         from_name = str(payload.get("fromName") or os.environ.get("SMTP_FROM_NAME") or "SADI · Demanda Inducida Res. 3280").strip()
 
         if not smtp_host or not smtp_user or not smtp_pass:
@@ -1245,8 +1274,35 @@ def run_bridge_http_server():
                 statuses = sms_transport.get_ports_status()
                 self._send(200, {
                     "ok": True,
-                    "ports": {str(k): {"registered": v.registered, "rssi": v.signal_rssi, "operator": v.operator} for k, v in statuses.items()},
+                    "manualCallerPorts": manual_caller_ports,
+                    "ports": {
+                        str(k): {
+                            "registered": v.registered,
+                            "rssi": v.signal_rssi,
+                            "operator": v.operator,
+                            "role": "manual_caller" if int(k) in manual_caller_ports else "automated",
+                        }
+                        for k, v in statuses.items()
+                    },
                 })
+                return
+            if self.path == "/sadi/manual-caller/ports":
+                statuses = sms_transport.get_ports_status()
+                busy_ports = {s.get("port"): s for s in manual_caller_sessions.values() if s.get("status") not in ("ended", "failed")}
+                out_ports = []
+                for p in manual_caller_ports:
+                    st = statuses.get(p)
+                    active = busy_ports.get(p)
+                    out_ports.append({
+                        "port": p,
+                        "role": "manual_caller",
+                        "registered": bool(st.registered) if st else True,
+                        "rssi": int(st.signal_rssi) if st else 0,
+                        "operator": str(st.operator) if st else "GSM",
+                        "busy": bool(active),
+                        "activeCallId": active.get("callId") if active else None,
+                    })
+                self._send(200, {"ok": True, "ports": out_ports})
                 return
             if self.path == "/sadi/email-status":
                 has_resend = bool(os.environ.get("RESEND_API_KEY", "").strip())
@@ -1350,6 +1406,110 @@ def run_bridge_http_server():
                 })
                 return
 
+            if self.path == "/sadi/manual-caller/dial":
+                req_port = int(data.get("port") or 0)
+                patient_phone = re.sub(r"[^\d+]", "", str(data.get("patientPhone") or "")).strip()
+                nurse_phone = re.sub(r"[^\d+]", "", str(data.get("nursePhone") or "")).strip()
+                if req_port not in manual_caller_ports:
+                    self._send(400, {"ok": False, "error": "Puerto inválido: los Callers manuales usan exclusivamente SIM 29, 30, 31 o 32."})
+                    return
+                if not patient_phone:
+                    self._send(400, {"ok": False, "error": "patientPhone es obligatorio"})
+                    return
+                if not nurse_phone:
+                    self._send(400, {"ok": False, "error": "nursePhone es obligatorio para enlace de voz directo OpenVox/Asterisk"})
+                    return
+
+                patient_local = patient_phone[-10:] if len(re.sub(r"\D", "", patient_phone)) >= 10 else re.sub(r"\D", "", patient_phone)
+                nurse_local = nurse_phone[-10:] if len(re.sub(r"\D", "", nurse_phone)) >= 10 else re.sub(r"\D", "", nurse_phone)
+                call_id = f"manual-p{req_port}-{int(time.time() * 1000)}"
+                # 2-leg click-to-call: Asterisk timbra a la enfermera y al contestar enlaza al paciente por el puerto SIM exacto (29..32)
+                try:
+                    ari_request(
+                        ari_cfg["url"],
+                        ari_cfg["user"],
+                        ari_cfg["password"],
+                        "POST",
+                        "/channels",
+                        {
+                            "endpoint": f"PJSIP/{nurse_local}@openvox-gsm-32p",
+                            "extension": f"{req_port}{patient_local}",
+                            "context": "sadi-manual-caller",
+                            "priority": 1,
+                            "callerId": f"SADI Enfermeria P{req_port} <{patient_local}>",
+                            "timeout": 35,
+                            "channelId": call_id,
+                            "variables": {
+                                "SADI_MANUAL_PORT": str(req_port),
+                                "SADI_PATIENT_PHONE": patient_phone,
+                                "SADI_NURSE_PHONE": nurse_phone,
+                            },
+                        },
+                    )
+                    manual_caller_sessions[call_id] = {
+                        "callId": call_id,
+                        "port": req_port,
+                        "patientPhone": patient_phone,
+                        "nursePhone": nurse_phone,
+                        "status": "ringing_nurse",
+                        "startedAt": time.time(),
+                    }
+                    self._send(200, {
+                        "ok": True,
+                        "callId": call_id,
+                        "port": req_port,
+                        "status": "ringing_nurse",
+                        "route": "asterisk_ari_manual_bridge",
+                    })
+                except Exception as exc:
+                    self._send(502, {"ok": False, "error": f"Asterisk ARI manual-caller puerto {req_port} falló: {exc}"})
+                return
+
+            if self.path == "/sadi/manual-caller/status":
+                cid = str(data.get("callId") or "").strip()
+                sess_info = manual_caller_sessions.get(cid)
+                if not cid:
+                    self._send(400, {"ok": False, "error": "callId requerido"})
+                    return
+                try:
+                    code, ch_data = ari_request(
+                        ari_cfg["url"],
+                        ari_cfg["user"],
+                        ari_cfg["password"],
+                        "GET",
+                        f"/channels/{cid}",
+                    )
+                    state = str((ch_data or {}).get("state") or "").lower()
+                    mapped = "in_call" if state == "up" else "ringing_patient" if state in ("ringing", "ring") else "ringing_nurse"
+                    if sess_info:
+                        sess_info["status"] = mapped
+                    dur = int(max(0, time.time() - sess_info["startedAt"])) if sess_info else 0
+                    self._send(200, {"ok": True, "callId": cid, "status": mapped, "asteriskState": state, "durationSeconds": dur})
+                except Exception:
+                    if sess_info:
+                        sess_info["status"] = "ended"
+                    dur = int(max(0, time.time() - sess_info["startedAt"])) if sess_info else 0
+                    self._send(200, {"ok": True, "callId": cid, "status": "ended", "durationSeconds": dur})
+                return
+
+            if self.path == "/sadi/manual-caller/hangup":
+                cid = str(data.get("callId") or "").strip()
+                if cid:
+                    try:
+                        ari_request(
+                            ari_cfg["url"],
+                            ari_cfg["user"],
+                            ari_cfg["password"],
+                            "DELETE",
+                            f"/channels/{cid}",
+                        )
+                    except Exception:
+                        pass
+                    if cid in manual_caller_sessions:
+                        manual_caller_sessions[cid]["status"] = "ended"
+                self._send(200, {"ok": True, "callId": cid, "status": "ended"})
+                return
+
             if self.path == "/sadi/send-email":
                 code, resp = _dispatch_email_smtp_or_resend(data)
                 self._send(code, resp)
@@ -1362,8 +1522,13 @@ def run_bridge_http_server():
                     return
 
                 ring_timeout = float(data.get("ringTimeoutSeconds", 19.0))
-                webhook_url = str(data.get("webhookUrl") or os.environ.get("SADI_WEBHOOK_URL") or "")
-                webhook_secret = str(data.get("webhookSecret") or os.environ.get("VAPI_WEBHOOK_SECRET") or "")
+                requested_webhook = str(data.get("webhookUrl") or "").strip()
+                default_webhook = str(os.environ.get("SADI_WEBHOOK_URL") or "http://127.0.0.1:8095/functions/vapi-webhook").strip()
+                if requested_webhook and not _is_allowed_sadi_webhook_url(requested_webhook):
+                    self._send(400, {"ok": False, "error": "webhookUrl no permitido por política anti-SSRF"})
+                    return
+                webhook_url = requested_webhook or default_webhook
+                webhook_secret = str(os.environ.get("VAPI_WEBHOOK_SECRET") or "")
                 channel_id = f"sadi-{int(time.time() * 1000)}"
 
                 monitor = EarlyMediaMonitorSession(

@@ -112,15 +112,10 @@ export function normalizePhoneE164Co(raw: string): string | null {
   return null;
 }
 
+import { buildFunctionCorsHeaders } from "../../security/securityMiddleware.ts";
+
 export function corsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get("Origin") || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-sadi-webhook-secret",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-  };
+  return buildFunctionCorsHeaders(req, "POST, OPTIONS");
 }
 
 export function jsonResponse(req: Request, status: number, body: unknown): Response {

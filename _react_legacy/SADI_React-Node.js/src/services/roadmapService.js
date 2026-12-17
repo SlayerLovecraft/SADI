@@ -10,6 +10,7 @@
 // ==============================================================================
 
 import * as XLSX from 'xlsx';
+import { sanitizeSpreadsheetRow } from '@/lib/spreadsheetSecurity';
 import { supabase } from '@/lib/supabase';
 import { DEFAULT_HOSPITAL_ID } from '@/lib/sadiCore';
 import { IVR_TIME_SLOTS } from './ivrScheduleService';
@@ -790,7 +791,7 @@ export const roadmapService = {
       'Canal': item.canal
     }));
 
-    const wsResolution = XLSX.utils.json_to_sheet(resRows.length > 0 ? resRows : [{ 'Estado': 'No hay datos en este mes' }]);
+    const wsResolution = XLSX.utils.json_to_sheet((resRows.length > 0 ? resRows : [{ 'Estado': 'No hay datos en este mes' }]).map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsResolution, 'Resolución 3280');
 
     // -------------------------------------------------------------
@@ -811,7 +812,7 @@ export const roadmapService = {
       'Estado Actual': c.estado
     }));
 
-    const wsCampaigns = XLSX.utils.json_to_sheet(campRows.length > 0 ? campRows : [{ 'Estado': 'No hay campañas activas en este mes' }]);
+    const wsCampaigns = XLSX.utils.json_to_sheet((campRows.length > 0 ? campRows : [{ 'Estado': 'No hay campañas activas en este mes' }]).map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsCampaigns, 'Campañas');
 
     // -------------------------------------------------------------
@@ -830,7 +831,7 @@ export const roadmapService = {
       'Transcripción Completa': ind.transcripcion
     }));
 
-    const wsIndividual = XLSX.utils.json_to_sheet(indivRows.length > 0 ? indivRows : [{ 'Estado': 'No hay llamadas individuales registradas en este mes' }]);
+    const wsIndividual = XLSX.utils.json_to_sheet((indivRows.length > 0 ? indivRows : [{ 'Estado': 'No hay llamadas individuales registradas en este mes' }]).map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsIndividual, 'Individual o Particular');
 
     // Generar archivo y forzar descarga

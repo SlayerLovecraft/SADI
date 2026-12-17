@@ -8,6 +8,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeExcelJsWorkbook } from '@/lib/spreadsheetSecurity';
 import {
   getColombiaTodayIso,
   readLocalCampaigns,
@@ -909,6 +910,7 @@ export async function exportCronogramasToExcel({
     isConsolidated: true,
   });
 
+  sanitizeExcelJsWorkbook(wb);
   const buf = await wb.xlsx.writeBuffer();
   const todayIso = getColombiaTodayIso();
   const fileName = `SADI_Cronogramas_Histograma_${year}_${todayIso}.xlsx`;

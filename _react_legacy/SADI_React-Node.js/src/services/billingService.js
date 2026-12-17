@@ -5,6 +5,7 @@
 // ==============================================================================
 
 import { supabase } from '@/lib/supabase';
+import { sanitizeSpreadsheetMatrix, sanitizeSpreadsheetRow } from '@/lib/spreadsheetSecurity';
 import { PROGRAMAS_3280 } from './census400kService';
 import { isSessionBillable } from './antiVoicemailConfig';
 import * as XLSX from 'xlsx';
@@ -855,7 +856,7 @@ export const billingService = {
       ['Total SMS Entregados', monthData.totales.totalSmsExitosos],
       ['Total Correos Entregados', monthData.totales.totalEmailExitosos]
     ];
-    const wsResumen = XLSX.utils.aoa_to_sheet(resumenRows);
+    const wsResumen = XLSX.utils.aoa_to_sheet(sanitizeSpreadsheetMatrix(resumenRows));
     XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen Facturacion');
 
     // 2. Hoja Pacientes Detalle
@@ -881,7 +882,7 @@ export const billingService = {
       'Cobro E-mail (COP)': p.cobroDesglose.email,
       'Total Facturado Hospital (COP)': p.cobroDesglose.total
     }));
-    const wsPacientes = XLSX.utils.json_to_sheet(pacientesRows);
+    const wsPacientes = XLSX.utils.json_to_sheet(pacientesRows.map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsPacientes, 'Detalle Pacientes');
 
     // 3. Hoja LOGs de Entregabilidad
@@ -896,7 +897,7 @@ export const billingService = {
       'Estado Cobro': l.facturable ? 'Facturable' : 'Exento ($0 COP)',
       'Valor Cobrado (COP)': l.valorCobrado
     }));
-    const wsLogs = XLSX.utils.json_to_sheet(logsRows);
+    const wsLogs = XLSX.utils.json_to_sheet(logsRows.map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsLogs, 'LOGs Entregabilidad');
 
     XLSX.writeFile(wb, `SADI_Facturacion_Hospital_${monthData.year}_M${String(monthData.month).padStart(2, '0')}_${monthData.mesNombre}.xlsx`);

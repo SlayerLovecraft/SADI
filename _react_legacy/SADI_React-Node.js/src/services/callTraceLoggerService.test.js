@@ -26,6 +26,10 @@ describe('callTraceLoggerService', () => {
   it('opens an independent window, tracks stages, and auto-copies full SIP 503 diagnostic report', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     const fakeDoc = {
+      title: '',
+      head: { replaceChildren: vi.fn() },
+      body: { replaceChildren: vi.fn() },
+      importNode: vi.fn((node) => node),
       open: vi.fn(),
       write: vi.fn(),
       close: vi.fn(),
@@ -39,6 +43,18 @@ describe('callTraceLoggerService', () => {
       addEventListener: vi.fn(),
       navigator: { clipboard: { writeText: writeTextMock } },
     };
+
+    if (typeof globalThis.DOMParser === 'undefined') {
+      globalThis.DOMParser = class {
+        parseFromString() {
+          return {
+            title: 'SADI · Log de Trazabilidad de Llamadas',
+            head: { childNodes: [] },
+            body: { childNodes: [] },
+          };
+        }
+      };
+    }
 
     globalThis.window = createMockWindow(writeTextMock, fakeExternalWin);
     Object.defineProperty(globalThis, 'navigator', {
@@ -57,7 +73,8 @@ describe('callTraceLoggerService', () => {
       'SADI_CALL_TRACE_WINDOW',
       expect.stringContaining('resizable=yes')
     );
-    expect(fakeDoc.write).toHaveBeenCalled();
+    expect(fakeDoc.write).not.toHaveBeenCalled();
+    expect(fakeDoc.body.replaceChildren).toHaveBeenCalled();
 
     const traceId = callTraceLoggerService.startTrace({
       patientData: {

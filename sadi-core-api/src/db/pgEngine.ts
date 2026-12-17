@@ -1,7 +1,37 @@
 import { EventEmitter } from "node:events";
 import pg from "pg";
+import { mapDbErrorToSafeClientError } from "../security/securityMiddleware.ts";
 
 const { Pool } = pg;
+
+const SENSITIVE_COLUMNS = new Set([
+  "password",
+  "password_hash",
+  "encrypted_password",
+  "doctor_password",
+]);
+
+const MAX_CLIENT_SELECT_LIMIT = 5000;
+
+const BLOCKED_CLIENT_RPCS = new Set([
+  "doctor_login",
+  "patient_login",
+  "reset_patient_password",
+  "create_patient_with_auth",
+]);
+
+const STAFF_ADMIN_ONLY_FIELDS = new Set([
+  "rol",
+  "cursos_vida_asignados",
+  "grupos_riesgo_asignados",
+  "solo_lectura",
+  "puede_lanzar_llamadas",
+  "puede_enviar_mensajes",
+  "puede_crear_campanas",
+  "puede_editar_pacientes",
+  "is_active",
+  "hospital_id",
+]);
 
 export interface ColumnMeta {
   name: string;
@@ -86,8 +116,33 @@ export interface JwtClaims {
   sub?: string;
   email?: string;
   role?: string;
+  appRole?: "super_admin" | "hospital_admin" | "operator" | "doctor" | "patient";
   hospital_id?: string | null;
+  doctor_id?: string | null;
+  patient_id?: string | null;
+  sid?: string;
+  jti?: string;
+  kind?: string;
   [k: string]: unknown;
+}
+
+export interface ExecutionOptions {
+  enforceClientPolicy?: boolean;
+}
+
+function stripSensitiveRow(row: any): any {
+  if (!row || typeof row !== "object") return row;
+  if (Array.isArray(row)) return row.map(stripSensitiveRow);
+  let mutated = false;
+  const copy: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (SENSITIVE_COLUMNS.has(k)) {
+      mutated = true;
+      continue;
+    }
+    copy[k] = v;
+  }
+  return mutated ? copy : row;
 }
 
 function quoteIdent(ident: string): string {
@@ -100,6 +155,7 @@ export class PgEngine {
   private tables = new Map<string, TableMeta>();
   private rpcs = new Map<string, RpcMeta[]>();
   private catalogLoaded = false;
+  private lastCatalogReloadAt = 0;
 
   constructor(poolConfig?: pg.PoolConfig) {
     this.pool = new Pool(
@@ -171,8 +227,8 @@ export class PgEngine {
         p.proretset AS returns_set,
         rt.typtype AS return_typtype,
         pg_catalog.format_type(p.prorettype, NULL) AS return_type,
-        p.proargnames AS arg_names,
-        p.proargmodes AS arg_modes,
+        p.proargnames::text[] AS arg_names,
+        p.proargmodes::text[] AS arg_modes,
         COALESCE(
           (SELECT array_agg(pg_catalog.format_type(t, NULL) ORDER BY ord)
            FROM unnest(COALESCE(p.proallargtypes, p.proargtypes::oid[])) WITH ORDINALITY AS u(t, ord)),
@@ -212,6 +268,7 @@ export class PgEngine {
     this.tables = tables;
     this.rpcs = rpcs;
     this.catalogLoaded = true;
+    this.lastCatalogReloadAt = Date.now();
   }
 
   public getCatalogSummary() {
@@ -267,20 +324,36 @@ export class PgEngine {
     return val;
   }
 
-  private parseSelectColumns(meta: TableMeta, rawSelect?: string): string {
+  private getSafeStarColumns(meta: TableMeta): string {
+    if (meta.columns.size === 0) return "*";
+    const cols: string[] = [];
+    for (const colName of meta.columns.keys()) {
+      if (SENSITIVE_COLUMNS.has(colName)) continue;
+      cols.push(quoteIdent(colName));
+    }
+    return cols.length > 0 ? cols.join(", ") : "*";
+  }
+
+  private parseSelectColumns(meta: TableMeta, rawSelect?: string, excludeSensitive = false): string {
     const s = String(rawSelect || "*").trim();
-    if (!s || s === "*") return "*";
+    if (!s || s === "*") return excludeSensitive ? this.getSafeStarColumns(meta) : "*";
     if (s.toLowerCase() === "count") return "count(*)::bigint AS count";
     const cols = s
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean);
-    if (cols.length === 0) return "*";
+    if (cols.length === 0) return excludeSensitive ? this.getSafeStarColumns(meta) : "*";
     const safeCols: string[] = [];
     for (const c of cols) {
       if (c === "*") {
-        safeCols.push("*");
+        safeCols.push(excludeSensitive ? this.getSafeStarColumns(meta) : "*");
         continue;
+      }
+      if (excludeSensitive && SENSITIVE_COLUMNS.has(c)) {
+        throw Object.assign(new Error("Acceso denegado a columna protegida"), {
+          status: 403,
+          code: "42501",
+        });
       }
       this.assertColumn(meta, c);
       safeCols.push(quoteIdent(c));
@@ -503,16 +576,124 @@ export class PgEngine {
     }
   }
 
-  public async executeTableQuery(spec: TableQuerySpec, claims: JwtClaims | null = null): Promise<QueryResult> {
+  private assertNoSensitiveFilters(filters: QueryFilter[] = []): void {
+    for (const f of filters) {
+      if (!f) continue;
+      if (f.column && SENSITIVE_COLUMNS.has(String(f.column).trim())) {
+        throw Object.assign(new Error("Filtro no permitido sobre columna protegida"), {
+          status: 403,
+          code: "42501",
+        });
+      }
+      if (f.op === "or" && typeof (f.raw || f.value) === "string") {
+        const raw = String(f.raw || f.value);
+        for (const sensitive of SENSITIVE_COLUMNS) {
+          if (new RegExp(`(^|,)${sensitive}\\.`, "i").test(raw)) {
+            throw Object.assign(new Error("Filtro no permitido sobre columna protegida"), {
+              status: 403,
+              code: "42501",
+            });
+          }
+        }
+      }
+    }
+  }
+
+  public async executeTableQuery(
+    spec: TableQuerySpec,
+    claims: JwtClaims | null = null,
+    options: ExecutionOptions = {},
+  ): Promise<QueryResult> {
+    const enforce = Boolean(options.enforceClientPolicy);
+    return this._executeTableQueryInternal(spec, claims, enforce, false);
+  }
+
+  private async _executeTableQueryInternal(
+    spec: TableQuerySpec,
+    claims: JwtClaims | null,
+    enforce: boolean,
+    retriedAfterReload: boolean,
+  ): Promise<QueryResult> {
     await this.ensureCatalog();
     try {
+      if (enforce && !claims?.sub) {
+        return {
+          data: null,
+          error: { message: "Autenticación requerida.", code: "401", status: 401 },
+        };
+      }
+
       const meta = this.getTableMeta(spec.table);
       const qTable = `public.${quoteIdent(meta.name)}`;
+      const appRole = claims?.appRole || "hospital_admin";
+      const isSuperAdmin = appRole === "super_admin";
+      const tenantHospitalId = claims?.hospital_id ? String(claims.hospital_id) : null;
+
+      // Políticas de aislamiento y autorización para tráfico HTTP cliente (BAC-001 / DATA-001)
+      let effectiveFilters: QueryFilter[] = Array.isArray(spec.filters) ? [...spec.filters] : [];
+      if (enforce) {
+        this.assertNoSensitiveFilters(effectiveFilters);
+
+        // Proteger tabla hospitals
+        if (meta.name === "hospitals") {
+          if (!isSuperAdmin && (spec.action === "insert" || spec.action === "upsert" || spec.action === "delete")) {
+            return { data: null, error: { message: "No tienes permisos para realizar esta acción.", code: "42501", status: 403 } };
+          }
+          if (!isSuperAdmin && appRole === "doctor" && spec.action !== "select") {
+            return { data: null, error: { message: "No tienes permisos para realizar esta acción.", code: "42501", status: 403 } };
+          }
+        }
+
+        // Proteger tabla staff: solo hospital_admin / super_admin administran personal
+        if (meta.name === "staff" && appRole === "doctor") {
+          if (spec.action === "insert" || spec.action === "upsert" || spec.action === "delete") {
+            return { data: null, error: { message: "No tienes permisos para administrar personal.", code: "42501", status: 403 } };
+          }
+          if (spec.action === "update") {
+            const patchObj = (Array.isArray(spec.values) ? spec.values[0] : spec.values) || {};
+            for (const key of Object.keys(patchObj)) {
+              if (STAFF_ADMIN_ONLY_FIELDS.has(key)) {
+                return { data: null, error: { message: "No tienes permisos para modificar privilegios de personal.", code: "42501", status: 403 } };
+              }
+            }
+            if (claims?.doctor_id) {
+              effectiveFilters.push({ op: "eq", column: "doctor_id", value: claims.doctor_id });
+            }
+          }
+        }
+
+        // Proteger rol patient (solo acceso a su propio registro)
+        if (appRole === "patient") {
+          if (meta.name === "patients") {
+            if (spec.action !== "select" || !claims?.patient_id) {
+              return { data: null, error: { message: "No tienes permisos para realizar esta acción.", code: "42501", status: 403 } };
+            }
+            effectiveFilters.push({ op: "eq", column: "patient_id", value: claims.patient_id });
+          } else if (meta.columns.has("patient_id") && claims?.patient_id) {
+            if (spec.action !== "select") {
+              return { data: null, error: { message: "No tienes permisos para realizar esta acción.", code: "42501", status: 403 } };
+            }
+            effectiveFilters.push({ op: "eq", column: "patient_id", value: claims.patient_id });
+          } else {
+            return { data: null, error: { message: "No tienes permisos para acceder a este recurso.", code: "42501", status: 403 } };
+          }
+        }
+
+        // Aislamiento estricto multi-hospital (tenant pinning) en toda tabla con hospital_id
+        if (!isSuperAdmin && meta.columns.has("hospital_id")) {
+          if (!tenantHospitalId) {
+            return { data: null, error: { message: "Contexto institucional requerido.", code: "42501", status: 403 } };
+          }
+          if (spec.action === "select" || spec.action === "update" || spec.action === "delete") {
+            effectiveFilters.push({ op: "eq", column: "hospital_id", value: tenantHospitalId });
+          }
+        }
+      }
 
       if (spec.action === "select") {
-        const selectExpr = this.parseSelectColumns(meta, spec.columns);
+        const selectExpr = this.parseSelectColumns(meta, spec.columns, enforce);
         const params: unknown[] = [];
-        const whereSql = this.buildWhere(meta, spec.filters, params);
+        const whereSql = this.buildWhere(meta, effectiveFilters, params);
 
         let orderSql = "";
         if (Array.isArray(spec.orders) && spec.orders.length > 0) {
@@ -532,6 +713,15 @@ export class PgEngine {
         if (typeof spec.rangeFrom === "number" && typeof spec.rangeTo === "number") {
           offsetVal = Math.max(0, Math.floor(spec.rangeFrom));
           limitVal = Math.max(0, Math.floor(spec.rangeTo) - offsetVal + 1);
+        }
+
+        // INJ-001: Tope estricto de filas en consultas HTTP cliente para prevenir agotamiento de memoria (DoS)
+        if (enforce && !spec.head) {
+          if (limitVal === null) {
+            limitVal = MAX_CLIENT_SELECT_LIMIT;
+          } else {
+            limitVal = Math.min(limitVal, MAX_CLIENT_SELECT_LIMIT);
+          }
         }
 
         return await this.runWithOptionalClaims(claims, async (db) => {
@@ -560,31 +750,41 @@ export class PgEngine {
             `SELECT ${selectExpr} FROM ${qTable} ${whereSql} ${orderSql}${pageSql}`,
             dataParams,
           );
+          const rowsOut = enforce ? res.rows.map(stripSensitiveRow) : res.rows;
 
           if (spec.single) {
-            if (res.rows.length !== 1) {
+            if (rowsOut.length !== 1) {
               return {
                 data: null,
                 error: {
-                  message: res.rows.length === 0 ? "No se encontró el registro solicitado" : "Se encontraron múltiples filas",
+                  message: rowsOut.length === 0 ? "No se encontró el registro solicitado" : "Se encontraron múltiples filas",
                   code: "PGRST116",
                   status: 406,
                 },
                 count: totalCount,
               };
             }
-            return { data: res.rows[0], error: null, count: totalCount };
+            return { data: rowsOut[0], error: null, count: totalCount };
           }
           if (spec.maybeSingle) {
-            return { data: res.rows[0] ?? null, error: null, count: totalCount };
+            return { data: rowsOut[0] ?? null, error: null, count: totalCount };
           }
-          return { data: res.rows, error: null, count: totalCount };
+          return { data: rowsOut, error: null, count: totalCount };
         });
       }
 
       if (spec.action === "insert" || spec.action === "upsert") {
-        const rowsIn = Array.isArray(spec.values) ? spec.values : spec.values ? [spec.values] : [];
-        if (rowsIn.length === 0) return { data: [], error: null };
+        const rawRowsIn = Array.isArray(spec.values) ? spec.values : spec.values ? [spec.values] : [];
+        if (rawRowsIn.length === 0) return { data: [], error: null };
+
+        // Pin hospital_id en escrituras cliente multi-hospital
+        const rowsIn = rawRowsIn.map((r) => {
+          const copy = { ...(r || {}) };
+          if (enforce && !isSuperAdmin && meta.columns.has("hospital_id") && tenantHospitalId) {
+            copy.hospital_id = tenantHospitalId;
+          }
+          return copy;
+        });
 
         // Collect union of valid columns present across rows
         const colNamesSet = new Set<string>();
@@ -639,24 +839,30 @@ export class PgEngine {
         }
 
         const returningSql = spec.returning || spec.columns || spec.single || spec.maybeSingle
-          ? ` RETURNING ${this.parseSelectColumns(meta, spec.columns)}`
-          : " RETURNING *";
+          ? ` RETURNING ${this.parseSelectColumns(meta, spec.columns, enforce)}`
+          : ` RETURNING ${enforce ? this.getSafeStarColumns(meta) : "*"}`;
 
         const sqlText = `INSERT INTO ${qTable} (${colNames.map(quoteIdent).join(", ")}) VALUES ${valueTuples.join(", ")}${conflictSql}${returningSql}`;
 
         return await this.runWithOptionalClaims(claims, async (db) => {
           const res = await db.query(sqlText, params);
-          for (const row of res.rows) {
+          const rowsOut = enforce ? res.rows.map(stripSensitiveRow) : res.rows;
+          for (const row of rowsOut) {
             this.emitRealtimeChange(meta.name, spec.action === "upsert" ? "UPSERT" : "INSERT", row);
           }
-          if (spec.single) return { data: res.rows[0] ?? null, error: null };
-          if (spec.maybeSingle) return { data: res.rows[0] ?? null, error: null };
-          return { data: res.rows, error: null };
+          if (spec.single) return { data: rowsOut[0] ?? null, error: null };
+          if (spec.maybeSingle) return { data: rowsOut[0] ?? null, error: null };
+          return { data: rowsOut, error: null };
         });
       }
 
       if (spec.action === "update") {
-        const patch = (Array.isArray(spec.values) ? spec.values[0] : spec.values) || {};
+        const rawPatch = (Array.isArray(spec.values) ? spec.values[0] : spec.values) || {};
+        const patch: Record<string, unknown> = { ...rawPatch };
+        if (enforce && !isSuperAdmin && meta.columns.has("hospital_id")) {
+          // Impide reasignar registros a otro hospital
+          delete patch.hospital_id;
+        }
         const params: unknown[] = [];
         const sets: string[] = [];
         for (const [k, v] of Object.entries(patch)) {
@@ -668,40 +874,62 @@ export class PgEngine {
         if (sets.length === 0) {
           return { data: null, error: { message: "No hay columnas válidas para actualizar", status: 400 } };
         }
-        const whereSql = this.buildWhere(meta, spec.filters, params);
+        const whereSql = this.buildWhere(meta, effectiveFilters, params);
         if (!whereSql) {
           return { data: null, error: { message: "UPDATE requiere al menos un filtro WHERE", status: 400 } };
         }
-        const returningSql = ` RETURNING ${this.parseSelectColumns(meta, spec.columns)}`;
+        const returningSql = ` RETURNING ${this.parseSelectColumns(meta, spec.columns, enforce)}`;
         const sqlText = `UPDATE ${qTable} SET ${sets.join(", ")} ${whereSql}${returningSql}`;
 
         return await this.runWithOptionalClaims(claims, async (db) => {
           const res = await db.query(sqlText, params);
-          for (const row of res.rows) {
+          const rowsOut = enforce ? res.rows.map(stripSensitiveRow) : res.rows;
+          for (const row of rowsOut) {
             this.emitRealtimeChange(meta.name, "UPDATE", row);
           }
-          if (spec.single) return { data: res.rows[0] ?? null, error: null };
-          if (spec.maybeSingle) return { data: res.rows[0] ?? null, error: null };
-          return { data: res.rows, error: null };
+          if (spec.single) return { data: rowsOut[0] ?? null, error: null };
+          if (spec.maybeSingle) return { data: rowsOut[0] ?? null, error: null };
+          return { data: rowsOut, error: null };
         });
       }
 
       if (spec.action === "delete") {
         const params: unknown[] = [];
-        const whereSql = this.buildWhere(meta, spec.filters, params);
+        const whereSql = this.buildWhere(meta, effectiveFilters, params);
         if (!whereSql) {
           return { data: null, error: { message: "DELETE requiere al menos un filtro WHERE", status: 400 } };
         }
-        const returningSql = spec.returning || spec.columns ? ` RETURNING ${this.parseSelectColumns(meta, spec.columns)}` : "";
+        const returningSql = spec.returning || spec.columns ? ` RETURNING ${this.parseSelectColumns(meta, spec.columns, enforce)}` : "";
         const sqlText = `DELETE FROM ${qTable} ${whereSql}${returningSql}`;
         return await this.runWithOptionalClaims(claims, async (db) => {
           const res = await db.query(sqlText, params);
-          return { data: res.rows, error: null };
+          const rowsOut = enforce ? res.rows.map(stripSensitiveRow) : res.rows;
+          return { data: rowsOut, error: null };
         });
       }
 
-      return { data: null, error: { message: `Acción no soportada: ${spec.action}`, status: 400 } };
+      return { data: null, error: { message: "Acción no soportada.", status: 400 } };
     } catch (err: any) {
+      // CFG-002: Auto-recarga del catálogo con debounce (30s) ante cambios de esquema SQL
+      const pgCode = String(err?.code || "");
+      if (
+        !retriedAfterReload &&
+        (pgCode === "42703" || pgCode === "42P01") &&
+        Date.now() - this.lastCatalogReloadAt > 30000
+      ) {
+        try {
+          await this.loadCatalog();
+          return this._executeTableQueryInternal(spec, claims, enforce, true);
+        } catch {
+          // continuar al manejo de error seguro
+        }
+      }
+
+      if (enforce) {
+        const safe = mapDbErrorToSafeClientError(err, `rest:${spec.table}:${spec.action}`);
+        return { data: null, error: safe };
+      }
+
       return {
         data: null,
         error: {
@@ -718,28 +946,63 @@ export class PgEngine {
     fnName: string,
     rawArgs: Record<string, unknown> = {},
     claims: JwtClaims | null = null,
+    options: ExecutionOptions = {},
+  ): Promise<QueryResult> {
+    const enforce = Boolean(options.enforceClientPolicy);
+    return this._executeRpcInternal(fnName, rawArgs, claims, enforce, false);
+  }
+
+  private async _executeRpcInternal(
+    fnName: string,
+    rawArgs: Record<string, unknown>,
+    claims: JwtClaims | null,
+    enforce: boolean,
+    retriedAfterReload: boolean,
   ): Promise<QueryResult> {
     await this.ensureCatalog();
     try {
       const cleanName = String(fnName || "").trim();
+
+      if (enforce) {
+        if (!claims?.sub) {
+          return { data: null, error: { message: "Autenticación requerida.", code: "401", status: 401 } };
+        }
+        if (BLOCKED_CLIENT_RPCS.has(cleanName)) {
+          return { data: null, error: { message: "Operación no permitida por este canal.", code: "42501", status: 403 } };
+        }
+        const appRole = claims.appRole || "hospital_admin";
+        if (appRole === "patient" && cleanName !== "change_patient_password") {
+          return { data: null, error: { message: "No tienes permisos para ejecutar esta operación.", code: "42501", status: 403 } };
+        }
+      }
+
       const overloads = this.rpcs.get(cleanName);
       if (!overloads || overloads.length === 0) {
+        if (!retriedAfterReload && Date.now() - this.lastCatalogReloadAt > 30000) {
+          await this.loadCatalog();
+          return this._executeRpcInternal(fnName, rawArgs, claims, enforce, true);
+        }
         return {
           data: null,
-          error: { message: `Function public.${cleanName} does not exist`, code: "42883", status: 404 },
+          error: {
+            message: enforce ? "Recurso solicitado no disponible." : `Function public.${cleanName} does not exist`,
+            code: "42883",
+            status: 404,
+          },
         };
       }
 
-      const providedKeys = Object.keys(rawArgs || {}).filter((k) => rawArgs[k] !== undefined);
+      const effectiveArgs: Record<string, unknown> = { ...(rawArgs || {}) };
+      const providedKeysInitial = Object.keys(effectiveArgs).filter((k) => effectiveArgs[k] !== undefined);
 
       // Select best overload matching provided parameter names
       let chosen = overloads[0];
       let bestScore = -1;
       for (const ov of overloads) {
         const paramNameSet = new Set(ov.params.map((p) => p.name));
-        const matched = providedKeys.filter((k) => paramNameSet.has(k)).length;
-        const unmatched = providedKeys.length - matched;
-        const score = unmatched === 0 ? matched * 10 - Math.abs(ov.params.length - providedKeys.length) : -100 + matched;
+        const matched = providedKeysInitial.filter((k) => paramNameSet.has(k)).length;
+        const unmatched = providedKeysInitial.length - matched;
+        const score = unmatched === 0 ? matched * 10 - Math.abs(ov.params.length - providedKeysInitial.length) : -100 + matched;
         if (score > bestScore) {
           bestScore = score;
           chosen = ov;
@@ -747,13 +1010,30 @@ export class PgEngine {
       }
 
       const paramMetaByName = new Map(chosen.params.map((p) => [p.name, p]));
+
+      // Pin tenant hospital_id / patient_id en RPCs ejecutados por cliente HTTP
+      if (enforce && claims) {
+        const appRole = claims.appRole || "hospital_admin";
+        if (appRole !== "super_admin" && claims.hospital_id) {
+          if (paramMetaByName.has("p_hospital_id")) {
+            effectiveArgs.p_hospital_id = claims.hospital_id;
+          } else if (paramMetaByName.has("hospital_id")) {
+            effectiveArgs.hospital_id = claims.hospital_id;
+          }
+        }
+        if (appRole === "patient" && claims.patient_id && paramMetaByName.has("p_patient_id")) {
+          effectiveArgs.p_patient_id = claims.patient_id;
+        }
+      }
+
+      const providedKeys = Object.keys(effectiveArgs).filter((k) => effectiveArgs[k] !== undefined);
       const values: unknown[] = [];
       const namedArgs: string[] = [];
 
       for (const key of providedKeys) {
         const meta = paramMetaByName.get(key);
         if (!meta) continue;
-        let val = rawArgs[key];
+        let val = effectiveArgs[key];
         const t = meta.typeName.toLowerCase();
         if (val !== null && (t === "jsonb" || t === "json")) {
           val = typeof val === "string" ? val : JSON.stringify(val);
@@ -767,20 +1047,40 @@ export class PgEngine {
       return await this.runWithOptionalClaims(claims, async (db) => {
         if (chosen.returnsSet) {
           const res = await db.query(`SELECT * FROM ${callExpr}`, values);
-          return { data: res.rows, error: null };
+          return { data: enforce ? res.rows.map(stripSensitiveRow) : res.rows, error: null };
         }
         if (chosen.returnsComposite) {
           const res = await db.query(`SELECT * FROM ${callExpr}`, values);
-          return { data: res.rows[0] ?? null, error: null };
+          return { data: enforce ? stripSensitiveRow(res.rows[0] ?? null) : (res.rows[0] ?? null), error: null };
         }
         if (chosen.returnType === "void") {
           await db.query(`SELECT ${callExpr}`, values);
           return { data: null, error: null };
         }
         const res = await db.query(`SELECT ${callExpr} AS result`, values);
-        return { data: res.rows[0]?.result ?? null, error: null };
+        const out = res.rows[0]?.result ?? null;
+        return { data: enforce ? stripSensitiveRow(out) : out, error: null };
       });
     } catch (err: any) {
+      const pgCode = String(err?.code || "");
+      if (
+        !retriedAfterReload &&
+        (pgCode === "42883" || pgCode === "42703") &&
+        Date.now() - this.lastCatalogReloadAt > 30000
+      ) {
+        try {
+          await this.loadCatalog();
+          return this._executeRpcInternal(fnName, rawArgs, claims, enforce, true);
+        } catch {
+          // continuar al manejo de error seguro
+        }
+      }
+
+      if (enforce) {
+        const safe = mapDbErrorToSafeClientError(err, `rpc:${fnName}`);
+        return { data: null, error: safe };
+      }
+
       return {
         data: null,
         error: {
