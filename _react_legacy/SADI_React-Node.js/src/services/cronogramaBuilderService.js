@@ -32,6 +32,7 @@ import {
   resolveExcelChannel,
 } from '@/services/sadiExcelTemplateConfig';
 import { safeSupabaseQuery } from '@/services/histogramService';
+import { hydrateCampaignRow } from '@/services/campaignService';
 
 const COURSE_ITEMS_ORDER = Object.freeze([
   { key: 'primera_infancia', code: 'CV-A', letra: 'A', label: 'Primera infancia (0-5 años)', rango: '0–5 años', colorHex: '#EC4899' },
@@ -177,12 +178,12 @@ export async function fetchCronogramaPlanSources({ hospitalId = null, year = nul
   // Fusionar campañas BD + campañas locales sin duplicar por id
   const byId = new Map();
   for (const c of dbCampRes.data || []) {
-    if (c?.id) byId.set(String(c.id), { ...c, _origin: 'sadi_db' });
+    if (c?.id) byId.set(String(c.id), hydrateCampaignRow(c));
   }
   for (const lc of localCampaigns || []) {
     if (!lc) continue;
     const key = String(lc.id || lc.nombre || Math.random());
-    if (!byId.has(key)) {
+    if (key.startsWith('camp_') && !byId.has(key)) {
       byId.set(key, { ...lc, _origin: 'local' });
     }
   }

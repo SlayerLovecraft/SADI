@@ -46,6 +46,7 @@ import { NOSHOW_POLICY } from '@/services/noShowFollowupService';
 import { demanda3280Service } from '@/services/demanda3280Service';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { campaignDispatchService } from '@/services/campaignDispatchService';
+import { campaignService } from '@/services/campaignService';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { supabase } from '@/lib/supabase';
 import {
@@ -53,6 +54,10 @@ import {
   sanitizeUuid,
   readLocalCampaigns,
   writeLocalCampaigns,
+  getColombiaDateParts,
+  isCronogramaMonthPast,
+  isCronogramaDayPast,
+  isCronogramaDayToday,
 } from '@/lib/sadiCore';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -140,11 +145,27 @@ function ResolutionAnnualMatrix({
   // Permisos efectivos del usuario por Cursos de Vida (7 Cursos: A - G)
   const doctorAccess = useMemo(() => getAllowedCursoKeysForUser(user), [user]);
 
-  // Constantes de Fecha Real
-  const CURRENT_REAL_YEAR = 2026;
-  const CURRENT_REAL_MONTH = 10; // Noviembre (0 = Ene ... 10 = Nov, 11 = Dic)
+  // Fecha Real Dinámica de Colombia (America/Bogota) — actualiza automáticamente meses y días pasados 1 a 1
+  const [realDateParts, setRealDateParts] = useState(() => getColombiaDateParts(new Date()));
+  useEffect(() => {
+    const refreshDate = () => {
+      const next = getColombiaDateParts(new Date());
+      setRealDateParts((prev) => (prev.todayIso === next.todayIso ? prev : next));
+    };
+    const timer = setInterval(refreshDate, 60000);
+    window.addEventListener('focus', refreshDate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshDate);
+    };
+  }, []);
 
-  // Año activo (2025, 2026, 2027)
+  const todayIso = realDateParts.todayIso;
+  const CURRENT_REAL_YEAR = realDateParts.year;
+  const CURRENT_REAL_MONTH = realDateParts.monthIndex; // 0 = Ene ... 11 = Dic
+  const CURRENT_REAL_DAY = realDateParts.dayOfMonth;
+
+  // Año activo (dinámico: año anterior, actual, siguiente)
   const [internalYear, setInternalYear] = useState(selectedYear || CURRENT_REAL_YEAR);
   const activeYear = internalYear;
 
@@ -192,9 +213,12 @@ function ResolutionAnnualMatrix({
   const [cohortPage, setCohortPage] = useState(1);
   const [cohortSearch, setCohortSearch] = useState('');
   const [debouncedCohortSearch, setDebouncedCohortSearch] = useState('');
+  const [cohortScope, setCohortScope] = useState('all_segment'); // 'all_segment' | 'res3280_month'
+  const [selectedCohortPatients, setSelectedCohortPatients] = useState({});
   const [loadingCohort, setLoadingCohort] = useState(false);
+  const [launchingCampaign, setLaunchingCampaign] = useState(false);
 
-  // Campañas existentes en localStorage para validar aforo acumulado
+  // Campañas existentes (BD PostgreSQL VPS + espejo local) para validar aforo acumulado
   const [existingCampaigns, setExistingCampaigns] = useState([]);
 
   // Vista del calendario unificado: 'ambos' (unificado por defecto) | 'cursos_vida' | 'grupos_riesgo'
@@ -268,13 +292,14 @@ function ResolutionAnnualMatrix({
       setLoadingPatients(true);
       try {
         const hospId = safeHospitalUuid(user);
-        const [sumRes, geoOpts] = await Promise.all([
+        const [sumRes, geoOpts, dbCampsRes] = await Promise.all([
           supabase.rpc('get_cronograma_res3280_summary', {
             p_hospital_id: hospId,
             p_doctor_cursos: doctorCursosParam,
             p_year: activeYear,
           }),
           demanda3280Service.getFilterOptions(hospId, doctorCursosParam),
+          campaignService.getAll(hospId).catch(() => ({ success: false, data: [] })),
         ]);
 
         if (!active) return;
@@ -306,7 +331,19 @@ function ResolutionAnnualMatrix({
           });
         }
 
-        setExistingCampaigns(readLocalCampaigns());
+        // Fusionar campañas reales de PostgreSQL VPS (prioritarias) + espejo local
+        const dbList = Array.isArray(dbCampsRes?.data) ? dbCampsRes.data : [];
+        const localList = readLocalCampaigns();
+        const mergedMap = new Map();
+        for (const c of dbList) {
+          if (c?.id) mergedMap.set(String(c.id), c);
+        }
+        for (const lc of localList) {
+          if (lc?.id && !mergedMap.has(String(lc.id)) && String(lc.id).startsWith('camp_')) {
+            mergedMap.set(String(lc.id), lc);
+          }
+        }
+        setExistingCampaigns(Array.from(mergedMap.values()));
       } catch (err) {
         console.error('Error cargando datos para cronograma:', err);
       } finally {
@@ -354,7 +391,7 @@ function ResolutionAnnualMatrix({
           p_hospital_id: hospId,
           p_type: selectedContext.type,
           p_item_key: String(selectedContext.item.id),
-          p_month: selectedContext.monthIndex + 1,
+          p_month: cohortScope === 'res3280_month' ? selectedContext.monthIndex + 1 : null,
           p_cross_items: crossSegmentSelection.length > 0 ? crossSegmentSelection : null,
           p_doctor_cursos: doctorCursosParam,
           p_search: debouncedCohortSearch?.trim() || null,
@@ -367,6 +404,7 @@ function ResolutionAnnualMatrix({
           p_vereda: ubicacionZona === 'Rural' && ubicacionVereda !== 'todas' ? ubicacionVereda : null,
           p_centro_poblado: ubicacionZona === 'Rural' && ubicacionCentroPoblado !== 'todos' ? ubicacionCentroPoblado : null,
           p_year: activeYear,
+          p_only_res3280_month: cohortScope === 'res3280_month',
         });
         if (!active) return;
         if (!error && data) {
@@ -404,6 +442,7 @@ function ResolutionAnnualMatrix({
     crossSegmentSelection,
     cohortPage,
     debouncedCohortSearch,
+    cohortScope,
     ubicacionZona,
     ubicacionComuna,
     ubicacionBarrio,
@@ -486,11 +525,9 @@ function ResolutionAnnualMatrix({
     return () => { active = false; };
   }, [isRoadmapDayOpen, selectedRoadmapDay, dayModalPage, debouncedDaySearch, user, doctorCursosParam]);
 
-  const isMonthPast = (year, mIdx) => {
-    if (year < CURRENT_REAL_YEAR) return true;
-    if (year === CURRENT_REAL_YEAR && mIdx < CURRENT_REAL_MONTH) return true;
-    return false;
-  };
+  const isMonthPast = (year, mIdx) => isCronogramaMonthPast(year, mIdx, todayIso);
+  const isDayPast = (isoDate) => isCronogramaDayPast(isoDate, todayIso);
+  const isDayToday = (isoDate) => isCronogramaDayToday(isoDate, todayIso);
 
   // 7 Cursos de Vida visibles según permisos
   const visibleProgramas = useMemo(() => {
@@ -790,6 +827,8 @@ function ResolutionAnnualMatrix({
     setCohortPage(1);
     setCohortSearch('');
     setDebouncedCohortSearch('');
+    setCohortScope('all_segment');
+    setSelectedCohortPatients({});
     setCohortRows([]);
     setUbicacionZona('todas');
     setUbicacionCorregimiento('todos');
@@ -842,12 +881,24 @@ function ResolutionAnnualMatrix({
     return Number(matrixRiesgosCounts[selectedContext.item.id]?.[selectedContext.monthIndex] || 0);
   }, [selectedContext, matrixCursosCounts, matrixRiesgosCounts]);
 
+  const manuallySelectedList = useMemo(
+    () => Object.values(selectedCohortPatients || {}),
+    [selectedCohortPatients]
+  );
+
   const hasCustomFilter =
+    cohortScope === 'all_segment' ||
     crossSegmentSelection.length > 0 ||
     ubicacionZona !== 'todas' ||
-    Boolean(debouncedCohortSearch?.trim());
+    Boolean(debouncedCohortSearch?.trim()) ||
+    manuallySelectedList.length > 0;
 
-  const effectiveTargetCount = hasCustomFilter ? cohortTotalCount : cohortTotalCount || activeCellCount;
+  const effectiveTargetCount =
+    manuallySelectedList.length > 0
+      ? manuallySelectedList.length
+      : hasCustomFilter
+      ? cohortTotalCount
+      : cohortTotalCount || activeCellCount;
 
   // Configuración inicial para CampaignSchedulingCalendar
   const initialCalendarConfig = useMemo(() => {
@@ -855,18 +906,22 @@ function ResolutionAnnualMatrix({
     const targetYear = activeYear || CURRENT_REAL_YEAR;
     let targetDate = selectedContext?.targetDateISO;
 
+    if (targetDate && isCronogramaDayPast(targetDate, todayIso)) {
+      targetDate = null;
+    }
+
     if (!targetDate) {
       const isCurrentM = targetYear === CURRENT_REAL_YEAR && targetMonth === CURRENT_REAL_MONTH;
-      const startD = isCurrentM ? new Date().getDate() : 1;
+      const startD = isCurrentM ? CURRENT_REAL_DAY : 1;
       const daysInM = new Date(targetYear, targetMonth + 1, 0).getDate();
       for (let d = startD; d <= daysInM; d++) {
         const iso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        if (isOperationalWorkday(iso)) {
+        if (isOperationalWorkday(iso) && !isCronogramaDayPast(iso, todayIso)) {
           targetDate = iso;
           break;
         }
       }
-      if (!targetDate) targetDate = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-01`;
+      if (!targetDate) targetDate = isCurrentM ? todayIso : `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-01`;
     }
 
     return {
@@ -874,7 +929,7 @@ function ResolutionAnnualMatrix({
       year: targetYear,
       fechaInicio: targetDate,
     };
-  }, [selectedContext?.monthIndex, selectedContext?.targetDateISO, activeYear]);
+  }, [selectedContext?.monthIndex, selectedContext?.targetDateISO, activeYear, CURRENT_REAL_YEAR, CURRENT_REAL_MONTH, CURRENT_REAL_DAY, todayIso]);
 
   // Fechas efectivas (si el usuario salta directo al Paso 5 sin tocar Paso 1, toma la fecha hábil por defecto)
   const effectiveScheduleDates = useMemo(() => {
@@ -973,12 +1028,13 @@ function ResolutionAnnualMatrix({
 
     const firstDate = effectiveScheduleDates[0];
     const detectedYear = firstDate ? new Date(`${firstDate}T12:00:00`).getFullYear() : activeYear;
+    const sourcePatients = manuallySelectedList.length > 0 ? manuallySelectedList : cohortRows;
 
-    const assignedPatientsList = cohortRows.map((p) => {
+    const assignedPatientsList = sourcePatients.map((p) => {
       const cv = getPatientCursoVida(p);
       const riesgos = getPatientGruposRiesgo(p);
       return {
-        id: p.id,
+        id: p.patient_id || p.id,
         patient_id: p.patient_id || p.id,
         nombre: p.nombre,
         documento: p.documento || p.cc,
@@ -993,8 +1049,8 @@ function ResolutionAnnualMatrix({
       };
     });
 
-    const newCampaign = {
-      id: `camp_${Date.now()}`,
+    const hospId = safeHospitalUuid(user);
+    const campaignDraft = {
       tipo_origen: selectedContext.type,
       origen_id: selectedContext.item.id,
       origen_nombre: selectedContext.item.nombre,
@@ -1024,7 +1080,7 @@ function ResolutionAnnualMatrix({
       mensaje_sms: campaignSmsMessage.trim(),
       asunto_email: campaignEmailSubject.trim(),
       mensaje_email: campaignEmailBody.trim(),
-      estado: 'programada',
+      estado: 'Programada',
       fecha_creacion: new Date().toISOString(),
       config_frecuencia: { ...campaignSchedule, selectedDates: effectiveScheduleDates },
       fechas_ejecucion: effectiveScheduleDates,
@@ -1041,17 +1097,38 @@ function ResolutionAnnualMatrix({
       creado_por_id: user?.id || null,
       creado_por_email: user?.email || null,
       creado_por_nombre: user?.name || user?.nombre || null,
+      cohort_scope: manuallySelectedList.length > 0 ? 'manual_selection' : cohortScope,
       pacientes_asignados: effectiveTargetCount,
+      destinatarios: effectiveTargetCount,
       llamadas_ia_asignadas: selectedChannels.call ? liveCapacityCheck.voiceAssignedTotal : 0,
       sms_respaldo_asignados: selectedChannels.call ? liveCapacityCheck.smsOverflowTotal : 0,
-      pacientes_ids: assignedPatientsList.map((p) => p.id),
+      pacientes_ids: assignedPatientsList.map((p) => p.patient_id || p.id).filter(Boolean),
       pacientes_detalle: assignedPatientsList,
       enviados: 0,
       entregados: 0,
+      fallidos: 0,
       fecha_programada: firstDate || null,
     };
 
-    const updated = [newCampaign, ...existingCampaigns];
+    setLaunchingCampaign(true);
+    let persistedCampaign = null;
+    try {
+      const dbRes = await campaignService.createRichCampaign(campaignDraft, hospId);
+      if (!dbRes?.success || !dbRes?.data) {
+        toast({
+          title: 'Error al guardar campaña en BD',
+          description: dbRes?.error || 'No se pudo registrar la campaña en la base de datos del servidor.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      persistedCampaign = dbRes.data;
+    } finally {
+      setLaunchingCampaign(false);
+    }
+
+    const newCampaign = persistedCampaign;
+    const updated = [newCampaign, ...existingCampaigns.filter((c) => c.id !== newCampaign.id)];
     setExistingCampaigns(updated);
     writeLocalCampaigns(updated);
 
@@ -1061,30 +1138,34 @@ function ResolutionAnnualMatrix({
     const hasDispatchChannel = selectedChannels.call || selectedChannels.sms || selectedChannels.email;
     if (startsToday && hasDispatchChannel && campaignDispatchService.isLocalCampaignAutoLaunchAllowed()) {
       toast({
-        title: '🚀 Campaña Arranca HOY (Local) · Lanzando Llamada IA, SMS y Correo...',
-        description: `Despachando "${newCampaign.nombre}" en modo Pruebas en Local (${assignedPatientsList.length || effectiveTargetCount} paciente).`,
+        title: 'Campaña guardada en BD · Lanzando hoy (Local)...',
+        description: `Despachando "${newCampaign.nombre}" (${assignedPatientsList.length || effectiveTargetCount} paciente(s)).`,
       });
       try {
         const dispatchReport = await campaignDispatchService.dispatchCampaignChannelsNow(newCampaign, {
-          hospitalId: safeHospitalUuid(user),
+          hospitalId: hospId,
           force: false,
         });
 
-        // Refrescar campañas en memoria tras actualizar contadores en almacenamiento unificado
-        setExistingCampaigns(readLocalCampaigns());
+        // Refrescar campañas desde BD tras actualizar contadores
+        const refreshed = await campaignService.getAll(hospId).catch(() => null);
+        if (refreshed?.success && Array.isArray(refreshed.data)) {
+          setExistingCampaigns(refreshed.data);
+          writeLocalCampaigns(refreshed.data);
+        }
 
         toast({
           title: dispatchReport?.allChannelsSucceeded
-            ? '✅ Campaña de HOY Despachada (3 Canales)'
+            ? 'Campaña de HOY despachada (3 canales)'
             : dispatchReport?.success
-            ? '⚡ Campaña de HOY Despachada Parcialmente'
-            : '⚠️ Campaña Guardada con Alertas de Envío',
+            ? 'Campaña de HOY despachada parcialmente'
+            : 'Campaña guardada en BD con alertas de envío',
           description: `"${newCampaign.nombre}" · ${campaignDispatchService.formatDispatchSummary(dispatchReport)}.`,
           variant: dispatchReport?.success ? 'default' : 'destructive',
         });
       } catch (err) {
         toast({
-          title: '⚠️ Campaña guardada, error en envío automático',
+          title: 'Campaña guardada en BD, error en envío automático',
           description: err?.message || 'No se pudo completar el despacho automático de Llamada/SMS/Correo.',
           variant: 'destructive',
         });
@@ -1093,10 +1174,10 @@ function ResolutionAnnualMatrix({
     }
 
     toast({
-      title: 'Campaña Programada con Control de Aforo (500/día)',
+      title: 'Campaña guardada en BD SADI',
       description: liveCapacityCheck.hasOverflow
-        ? `"${newCampaign.nombre}" agendada en ${locationFilterSummary}: ${liveCapacityCheck.voiceAssignedTotal.toLocaleString('es-CO')} llamadas IA + ${liveCapacityCheck.smsOverflowTotal.toLocaleString('es-CO')} respaldos SMS (R1-04).`
-        : `"${newCampaign.nombre}" agendada en ${locationFilterSummary} dentro del límite real de ${DAILY_CALL_CAPACITY} llamadas IA/día.`,
+        ? `"${newCampaign.nombre}" registrada en PostgreSQL (${effectiveTargetCount.toLocaleString('es-CO')} pacientes · ${locationFilterSummary}): ${liveCapacityCheck.voiceAssignedTotal.toLocaleString('es-CO')} llamadas IA + ${liveCapacityCheck.smsOverflowTotal.toLocaleString('es-CO')} respaldos SMS.`
+        : `"${newCampaign.nombre}" registrada en PostgreSQL (${effectiveTargetCount.toLocaleString('es-CO')} pacientes · ${locationFilterSummary}) dentro del límite diario de ${DAILY_CALL_CAPACITY} llamadas IA/día.`,
     });
   };
 
@@ -1243,9 +1324,11 @@ function ResolutionAnnualMatrix({
                       const hasFollowupSlot = dayFollowups.length > 0;
                       const hasCalls = hasResCalls || hasCampCalls || hasFollowupSlot;
                       const isNonOp = d.isSunday || d.isHoliday;
+                      const dayPast = isPast || isDayPast(d.isoDate);
+                      const dayToday = isDayToday(d.isoDate);
 
                       let bgStyle = {};
-                      if (hasCalls && !isNonOp) {
+                      if (hasCalls && !isNonOp && !dayPast) {
                         if (hasFollowupSlot && !hasResCalls && !hasCampCalls) {
                           bgStyle = { backgroundColor: '#7c3aed' };
                         } else if (hasCampCalls && hasResCalls) {
@@ -1267,7 +1350,7 @@ function ResolutionAnnualMatrix({
                             e.stopPropagation();
                             if (hasCalls && !isNonOp) {
                               handleOpenDayDetail(d, item, rowType);
-                            } else if (!isNonOp && !isPast) {
+                            } else if (!isNonOp && !dayPast) {
                               handleCellClick(rowType, item, mIdx, 'wizard', d.isoDate);
                             }
                           }}
@@ -1276,23 +1359,35 @@ function ResolutionAnnualMatrix({
                               ? `${d.isoDate}: Festivo Colombia (No operativo)`
                               : d.isSunday
                               ? `${d.isoDate}: Domingo (No operativo)`
+                              : dayPast
+                              ? hasCalls
+                                ? `${d.isoDate}: Día transcurrido · ${resCallsCount.toLocaleString('es-CO')} citas históricas (${item.nombre}). Clic para consultar.`
+                                : `${d.isoDate}: Día transcurrido (cerrado)`
                               : hasFollowupSlot
-                              ? `${d.isoDate}: ${dayFollowups.length} puesto(s) futuro(s) Res. 3280 (${dayFollowups.map((f) => f.procedure_name).join(', ')}) · Tanda ${dayFollowups[0]?.slot_hora || '10:00 AM'}`
+                              ? `${dayToday ? 'HOY · ' : ''}${d.isoDate}: ${dayFollowups.length} puesto(s) futuro(s) Res. 3280 (${dayFollowups.map((f) => f.procedure_name).join(', ')}) · Tanda ${dayFollowups[0]?.slot_hora || '10:00 AM'}`
                               : hasCalls
-                              ? `${d.isoDate}: ${resCallsCount.toLocaleString('es-CO')} citas Res. 3280 (${item.nombre}) • ${dayCamps.length} campañas. Clic para ver pacientes reales.`
-                              : isPast
-                              ? 'Periodo cerrado (Vencido)'
-                              : `${d.isoDate}: Sin citas en este corte · Clic para programar campaña.`
+                              ? `${dayToday ? 'HOY · ' : ''}${d.isoDate}: ${resCallsCount.toLocaleString('es-CO')} citas Res. 3280 (${item.nombre}) • ${dayCamps.length} campañas. Clic para ver pacientes reales.`
+                              : `${dayToday ? 'HOY · ' : ''}${d.isoDate}: Sin citas en este corte · Clic para programar campaña.`
                           }
                           style={bgStyle}
                           className={`w-full aspect-square rounded-[1.5px] text-[6.5px] leading-none flex items-center justify-center ${
                             d.isHoliday
-                              ? 'bg-amber-100/70 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 opacity-70 cursor-default'
+                              ? dayPast
+                                ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-default'
+                                : 'bg-amber-100/70 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 opacity-70 cursor-default'
                               : d.isSunday
                               ? 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-default'
+                              : dayPast
+                              ? hasCalls
+                                ? 'bg-slate-300/90 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-400/80 cursor-pointer'
+                                : 'bg-slate-200/75 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40 cursor-default'
                               : hasCalls
-                              ? 'text-white font-black hover:scale-125 shadow-sm ring-1 ring-white/60 cursor-pointer transition-transform'
-                              : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-slate-100 dark:border-slate-800 cursor-pointer'
+                              ? `text-white font-black hover:scale-125 shadow-sm cursor-pointer transition-transform ${
+                                  dayToday ? 'ring-[1.5px] ring-slate-950 dark:ring-white z-10' : 'ring-1 ring-white/60'
+                                }`
+                              : `bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-slate-100 dark:border-slate-800 cursor-pointer ${
+                                  dayToday ? 'ring-[1.5px] ring-slate-900 dark:ring-white font-black' : ''
+                                }`
                           }`}
                         >
                           {d.dayOfMonth}
@@ -1386,7 +1481,7 @@ function ResolutionAnnualMatrix({
                 }`}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
-                <span>2025</span>
+                <span>{CURRENT_REAL_YEAR - 1}</span>
               </button>
               <button
                 type="button"
@@ -1397,7 +1492,7 @@ function ResolutionAnnualMatrix({
                     : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                2026
+                {CURRENT_REAL_YEAR}
               </button>
               <button
                 type="button"
@@ -1408,7 +1503,7 @@ function ResolutionAnnualMatrix({
                     : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <span>2027</span>
+                <span>{CURRENT_REAL_YEAR + 1}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1533,9 +1628,17 @@ function ResolutionAnnualMatrix({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-xl shrink-0">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-xl shrink-0">
             <span className="inline-flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" /> Hábil con citas
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 ring-[1.5px] ring-slate-900 dark:ring-white inline-block" /> Hoy ({todayIso.slice(8, 10)}/{todayIso.slice(5, 7)})
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-slate-300 dark:bg-slate-700 inline-block" /> Transcurrido
             </span>
             <span>·</span>
             <span className="inline-flex items-center gap-1">
@@ -1543,7 +1646,7 @@ function ResolutionAnnualMatrix({
             </span>
             <span>·</span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 dark:bg-slate-700 inline-block" /> Domingo
+              <span className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-slate-300 dark:bg-slate-800 inline-block" /> Domingo
             </span>
           </div>
         </div>
@@ -1633,9 +1736,11 @@ function ResolutionAnnualMatrix({
                               const colors = cvIds.map((id) => CURSOS_VIDA_PALETTE[id]?.colorHex || '#3b82f6');
                               const isNonOp = d.isSunday || d.isHoliday;
                               const hasCalls = !isNonOp && Number(d.totalLlamadasResolucion || 0) > 0;
+                              const dayPast = isPast || isDayPast(d.isoDate);
+                              const dayToday = isDayToday(d.isoDate);
 
                               let bgStyle = {};
-                              if (hasCalls) {
+                              if (hasCalls && !dayPast) {
                                 if (colors.length === 1) {
                                   bgStyle = { backgroundColor: colors[0] };
                                 } else if (colors.length > 1) {
@@ -1659,17 +1764,29 @@ function ResolutionAnnualMatrix({
                                       ? `${d.isoDate}: Festivo Colombia (0 llamadas)`
                                       : d.isSunday
                                       ? `${d.isoDate}: Domingo (0 llamadas)`
-                                      : `${d.isoDate}: ${d.llamadasAsignadas}/${DAILY_CALL_CAPACITY} llamadas IA${d.smsRespaldo > 0 ? ` + ${d.smsRespaldo} SMS respaldo` : ''} (${d.totalLlamadasResolucion} pacientes). Clic para ver detalle.`
+                                      : dayPast
+                                      ? `${d.isoDate}: Día transcurrido · ${d.llamadasAsignadas}/${DAILY_CALL_CAPACITY} llamadas IA (${d.totalLlamadasResolucion} pacientes). Clic para ver histórico.`
+                                      : `${dayToday ? 'HOY · ' : ''}${d.isoDate}: ${d.llamadasAsignadas}/${DAILY_CALL_CAPACITY} llamadas IA${d.smsRespaldo > 0 ? ` + ${d.smsRespaldo} SMS respaldo` : ''} (${d.totalLlamadasResolucion} pacientes). Clic para ver detalle.`
                                   }
                                   style={bgStyle}
                                   className={`w-full aspect-square rounded-[1.5px] text-[7px] leading-none flex items-center justify-center ${
                                     d.isHoliday
-                                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 cursor-default'
+                                      ? dayPast
+                                        ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-default'
+                                        : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 cursor-default'
                                       : d.isSunday
                                       ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-default'
+                                      : dayPast
+                                      ? hasCalls
+                                        ? 'bg-slate-300/90 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-400/80 cursor-pointer'
+                                        : 'bg-slate-200/75 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40 cursor-pointer'
                                       : hasCalls
-                                      ? 'text-white font-black hover:scale-125 shadow-sm ring-1 ring-white/60 cursor-pointer transition-transform'
-                                      : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-800 cursor-pointer'
+                                      ? `text-white font-black hover:scale-125 shadow-sm cursor-pointer transition-transform ${
+                                          dayToday ? 'ring-[1.5px] ring-slate-950 dark:ring-white z-10' : 'ring-1 ring-white/60'
+                                        }`
+                                      : `bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-800 cursor-pointer ${
+                                          dayToday ? 'ring-[1.5px] ring-slate-900 dark:ring-white font-black' : ''
+                                        }`
                                   }`}
                                 >
                                   {d.dayOfMonth}
@@ -1847,16 +1964,64 @@ function ResolutionAnnualMatrix({
                     </h4>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       Filtro territorial activo: {locationFilterSummary}
+                      {manuallySelectedList.length > 0 && (
+                        <span className="ml-2 font-bold text-blue-600 dark:text-blue-400">
+                          · {manuallySelectedList.length} seleccionado(s) manualmente para la campaña
+                        </span>
+                      )}
                     </p>
                   </div>
-                  <input
-                    type="text"
-                    value={cohortSearch}
-                    onChange={(e) => setCohortSearch(e.target.value)}
-                    placeholder="Buscar paciente o cédula en toda la cohorte..."
-                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => { setCohortScope('all_segment'); setCohortPage(1); }}
+                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                          cohortScope === 'all_segment'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        Todo el segmento BD
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setCohortScope('res3280_month'); setCohortPage(1); }}
+                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                          cohortScope === 'res3280_month'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        Solo Res. 3280 ({selectedContext?.monthName})
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={cohortSearch}
+                      onChange={(e) => setCohortSearch(e.target.value)}
+                      placeholder="Buscar nombre, cédula o teléfono..."
+                      className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-60"
+                    />
+                  </div>
                 </div>
+
+                {manuallySelectedList.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs">
+                    <span className="font-semibold text-blue-900 dark:text-blue-200">
+                      Destinatarios seleccionados específicamente ({manuallySelectedList.length}):{' '}
+                      {manuallySelectedList.slice(0, 4).map((p) => p.nombre).join(', ')}
+                      {manuallySelectedList.length > 4 ? ` y ${manuallySelectedList.length - 4} más` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCohortPatients({})}
+                      className="text-[11px] font-bold text-blue-700 dark:text-blue-300 underline hover:no-underline"
+                    >
+                      Limpiar selección (usar toda la cohorte)
+                    </button>
+                  </div>
+                )}
 
                 {loadingCohort ? (
                   <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -1873,25 +2038,52 @@ function ResolutionAnnualMatrix({
                     <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[380px] overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-2xl">
                       {cohortRows.map((pat) => {
                         const prio = getPriorityMeta(pat.prioridad_llamada || 5);
+                        const patKey = String(pat.patient_id || pat.id);
+                        const isChecked = Boolean(selectedCohortPatients[patKey]);
                         return (
                           <div
-                            key={pat.id}
-                            className="p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs"
+                            key={patKey}
+                            onClick={() => {
+                              setSelectedCohortPatients((prev) => {
+                                const next = { ...prev };
+                                if (next[patKey]) delete next[patKey];
+                                else next[patKey] = pat;
+                                return next;
+                              });
+                            }}
+                            className={`p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                              isChecked
+                                ? 'bg-blue-50/80 dark:bg-blue-950/40'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
                           >
-                            <div>
-                              <div className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2 flex-wrap">
-                                <span>{pat.nombre}</span>
-                                <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-black border ${prio.badgeClass}`}>
-                                  {prio.shortLabel}
-                                </span>
-                              </div>
-                              <div className="text-slate-500 dark:text-slate-400 text-[11px] font-mono">
-                                {pat.tipo_documento || 'CC'}: {pat.documento} • Tel: {pat.telefono} • {pat.edad} años
-                              </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                {pat.zona === 'Rural'
-                                  ? `Rural · ${pat.corregimiento || 'Cali'}${pat.vereda ? ` · ${pat.vereda}` : ''}${pat.centro_poblado ? ` · ${pat.centro_poblado}` : ''}`
-                                  : `Urbano · ${pat.comuna || 'Cali'}${pat.barrio ? ` · ${pat.barrio}` : ''}`}
+                            <div className="flex items-start gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {}}
+                                className="mt-1 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                              />
+                              <div>
+                                <div className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2 flex-wrap">
+                                  <span>{pat.nombre}</span>
+                                  <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-black border ${prio.badgeClass}`}>
+                                    {prio.shortLabel}
+                                  </span>
+                                  {pat.is_eligible_res3280 === false && (
+                                    <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
+                                      Censo BD
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-slate-500 dark:text-slate-400 text-[11px] font-mono">
+                                  {pat.tipo_documento || 'CC'}: {pat.documento} • Tel: {pat.telefono} • {pat.edad} años
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  {pat.zona === 'Rural'
+                                    ? `Rural · ${pat.corregimiento || 'Cali'}${pat.vereda ? ` · ${pat.vereda}` : ''}${pat.centro_poblado ? ` · ${pat.centro_poblado}` : ''}`
+                                    : `Urbano · ${pat.comuna || 'Cali'}${pat.barrio ? ` · ${pat.barrio}` : ''}`}
+                                </div>
                               </div>
                             </div>
                             <div className="flex flex-col items-start sm:items-end gap-1 shrink-0">
@@ -2614,10 +2806,11 @@ function ResolutionAnnualMatrix({
                       <Button
                         type="button"
                         onClick={handleLaunchCampaign}
+                        disabled={launchingCampaign}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-2 rounded-xl px-6 shadow-md"
                       >
                         <Send className="w-4 h-4" />
-                        Confirmar y Lanzar Campaña
+                        {launchingCampaign ? 'Guardando en BD...' : 'Confirmar y Lanzar Campaña'}
                       </Button>
                     )}
                   </div>
@@ -2916,10 +3109,7 @@ function ResolutionAnnualMatrix({
 
                 {/* Acciones inferiores del modal */}
                 <div className="flex justify-between items-center pt-4 border-t border-slate-200 dark:border-slate-800">
-                  {!isMonthPast(
-                    Number(selectedRoadmapDay.isoDate.split('-')[0]),
-                    Number(selectedRoadmapDay.isoDate.split('-')[1]) - 1
-                  ) && (
+                  {!isDayPast(selectedRoadmapDay.isoDate) && (
                     <Button
                       variant="outline"
                       onClick={() => {

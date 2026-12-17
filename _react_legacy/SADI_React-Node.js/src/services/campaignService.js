@@ -1,9 +1,240 @@
 // src/services/campaignService.js
 import { supabase } from '@/lib/supabase.js';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
-import { DEFAULT_HOSPITAL_ID } from '@/lib/sadiCore';
+import {
+  DEFAULT_HOSPITAL_ID,
+  UUID_REGEX,
+  getColombiaTodayIso,
+  sanitizeUuid,
+} from '@/lib/sadiCore';
 import { segmentService } from './segmentService.js';
 import { isSupabaseAuthError, withTimeout } from '@/lib/utils';
+
+const VALID_DB_ESTADOS = ['Programada', 'Activa', 'Completada', 'Cancelada'];
+
+export function normalizeCampaignStatusForDb(rawStatus) {
+  const s = String(rawStatus || '').trim().toLowerCase();
+  if (s === 'activa' || s === 'active' || s === 'enviando' || s === 'en progreso') return 'Activa';
+  if (s === 'completada' || s === 'completed' || s === 'finalizada') return 'Completada';
+  if (s === 'cancelada' || s === 'cancelled' || s === 'canceled') return 'Cancelada';
+  return 'Programada';
+}
+
+export function normalizeCampaignTimeForDb(rawTime) {
+  const str = String(rawTime || '').trim();
+  if (!str) return '08:30:00';
+  if (/^\d{2}:\d{2}:\d{2}$/.test(str)) return str;
+  if (/^\d{2}:\d{2}$/.test(str)) return `${str}:00`;
+  const m = str.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (m) {
+    let hh = Number(m[1]);
+    const mm = m[2];
+    const ampm = m[3].toUpperCase();
+    if (ampm === 'PM' && hh < 12) hh += 12;
+    if (ampm === 'AM' && hh === 12) hh = 0;
+    return `${String(hh).padStart(2, '0')}:${mm}:00`;
+  }
+  return '08:30:00';
+}
+
+function sanitizePatientDetailForStorage(p) {
+  if (!p || typeof p !== 'object') return null;
+  const pid = p.patient_id || p.patientId || p.id || null;
+  return {
+    id: pid,
+    patient_id: pid,
+    nombre: p.nombre || p.name || 'Paciente',
+    documento: p.documento || p.document || p.cc || '',
+    telefono: p.telefono || p.phone || '',
+    email: p.email || null,
+    edad: p.edad ?? null,
+    curso_vida: p.curso_vida || p.grupo_vida || '',
+    grupo_riesgo: p.grupo_riesgo || null,
+    grupos_riesgo: Array.isArray(p.grupos_riesgo) ? p.grupos_riesgo.slice(0, 6) : [],
+  };
+}
+
+export function buildRichCampaignDbPayload(campaign = {}, hospitalId = null) {
+  const resolvedHospId =
+    sanitizeUuid(hospitalId) ||
+    sanitizeUuid(campaign.hospital_id) ||
+    sanitizeUuid(campaign.hospitalId) ||
+    DEFAULT_HOSPITAL_ID;
+
+  const rawDates = Array.isArray(campaign.fechas_ejecucion) && campaign.fechas_ejecucion.length > 0
+    ? campaign.fechas_ejecucion
+    : Array.isArray(campaign.config_frecuencia?.selectedDates) && campaign.config_frecuencia.selectedDates.length > 0
+    ? campaign.config_frecuencia.selectedDates
+    : campaign.fecha_programada
+    ? [String(campaign.fecha_programada).slice(0, 10)]
+    : [getColombiaTodayIso()];
+
+  const fechasEjecucion = [...new Set(
+    rawDates.map((d) => String(d || '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+  )].sort();
+
+  const firstDate = fechasEjecucion[0] || getColombiaTodayIso();
+  const [yStr, mStr, dStr] = firstDate.split('-');
+  const anio = Number(campaign.ano ?? campaign.anio ?? yStr) || Number(yStr);
+  const mes = Number(campaign.mes ?? (Number.isFinite(Number(campaign.mes_index)) ? Number(campaign.mes_index) + 1 : Number(mStr))) || Number(mStr);
+  const diaInicio = Number(campaign.dia_inicio ?? campaign.diaInicio ?? dStr) || Number(dStr);
+
+  const rawHora =
+    campaign.hora_programada ||
+    campaign.hora_lanzamiento ||
+    (Array.isArray(campaign.horarios) && campaign.horarios[0]) ||
+    '08:30:00';
+
+  const destinatarios = Math.max(
+    0,
+    Number(campaign.destinatarios ?? campaign.pacientes_asignados ?? campaign.pacientes_detalle?.length ?? 0) || 0
+  );
+  const enviados = Math.max(0, Number(campaign.enviados || 0) || 0);
+  const entregados = Math.max(0, Number(campaign.entregados || 0) || 0);
+  const fallidos = Math.max(0, Number(campaign.fallidos || 0) || 0);
+  const pendientes = Math.max(0, destinatarios - entregados - fallidos);
+
+  const detailList = Array.isArray(campaign.pacientes_detalle)
+    ? campaign.pacientes_detalle.slice(0, 500).map(sanitizePatientDetailForStorage).filter(Boolean)
+    : [];
+  const idList = Array.isArray(campaign.pacientes_ids) && campaign.pacientes_ids.length > 0
+    ? campaign.pacientes_ids.slice(0, 500).filter(Boolean)
+    : detailList.map((p) => p.patient_id || p.id).filter(Boolean);
+
+  const existingParticipantes =
+    campaign.participantes && typeof campaign.participantes === 'object'
+      ? campaign.participantes
+      : {};
+
+  const sadiMeta = {
+    tipo_origen: campaign.tipo_origen || existingParticipantes._sadi_meta?.tipo_origen || 'curso_vida',
+    origen_id: campaign.origen_id ?? existingParticipantes._sadi_meta?.origen_id ?? null,
+    origen_nombre: campaign.origen_nombre || existingParticipantes._sadi_meta?.origen_nombre || 'Cursos de Vida Res. 3280',
+    mes_objetivo: campaign.mes_objetivo || existingParticipantes._sadi_meta?.mes_objetivo || null,
+    mes_index: Number.isFinite(Number(campaign.mes_index)) ? Number(campaign.mes_index) : Math.max(0, mes - 1),
+    ano: anio,
+    canal: campaign.canal || existingParticipantes._sadi_meta?.canal || 'call, sms, email',
+    canales_detalle: campaign.canales_detalle || existingParticipantes._sadi_meta?.canales_detalle || {
+      call: true,
+      sms: true,
+      email: true,
+      whatsapp: false,
+    },
+    horarios: Array.isArray(campaign.horarios) && campaign.horarios.length > 0
+      ? campaign.horarios
+      : [campaign.hora_lanzamiento || '08:30 AM'],
+    hora_lanzamiento: campaign.hora_lanzamiento || '08:30 AM',
+    reintentos: Number.isFinite(Number(campaign.reintentos)) ? Number(campaign.reintentos) : 3,
+    politica_inasistencia: campaign.politica_inasistencia || existingParticipantes._sadi_meta?.politica_inasistencia || null,
+    lugar: campaign.lugar || existingParticipantes._sadi_meta?.lugar || 'Hospital Central SADI',
+    filtro_ubicacion: campaign.filtro_ubicacion || existingParticipantes._sadi_meta?.filtro_ubicacion || null,
+    directriz_ia: campaign.directriz_ia || campaign.contexto_agente || existingParticipantes._sadi_meta?.directriz_ia || '',
+    mensaje_sms: campaign.mensaje_sms ?? existingParticipantes._sadi_meta?.mensaje_sms ?? '',
+    asunto_email: campaign.asunto_email ?? existingParticipantes._sadi_meta?.asunto_email ?? '',
+    mensaje_email: campaign.mensaje_email ?? existingParticipantes._sadi_meta?.mensaje_email ?? '',
+    config_frecuencia: campaign.config_frecuencia || {
+      frecuencia: 'diaria',
+      selectedDates: fechasEjecucion,
+      summary: `${fechasEjecucion.length} fecha(s) programada(s)`,
+    },
+    fechas_ejecucion: fechasEjecucion,
+    segmento_cursos: Array.isArray(campaign.segmento_cursos) ? campaign.segmento_cursos : (existingParticipantes._sadi_meta?.segmento_cursos || []),
+    segmento_riesgos: Array.isArray(campaign.segmento_riesgos) ? campaign.segmento_riesgos : (existingParticipantes._sadi_meta?.segmento_riesgos || []),
+    creado_por_id: campaign.creado_por_id ?? existingParticipantes._sadi_meta?.creado_por_id ?? null,
+    creado_por_email: campaign.creado_por_email ?? existingParticipantes._sadi_meta?.creado_por_email ?? null,
+    creado_por_nombre: campaign.creado_por_nombre ?? existingParticipantes._sadi_meta?.creado_por_nombre ?? null,
+    pacientes_asignados: destinatarios,
+    llamadas_ia_asignadas: Number(campaign.llamadas_ia_asignadas || 0) || 0,
+    sms_respaldo_asignados: Number(campaign.sms_respaldo_asignados || 0) || 0,
+    pacientes_ids: idList,
+    pacientes_detalle: detailList,
+    cohort_scope: campaign.cohort_scope || existingParticipantes._sadi_meta?.cohort_scope || 'all_segment',
+    fecha_relanzamiento: campaign.fecha_relanzamiento || existingParticipantes._sadi_meta?.fecha_relanzamiento || null,
+    auto_dispatched_dates: campaign.auto_dispatched_dates || existingParticipantes._sadi_meta?.auto_dispatched_dates || {},
+    last_dispatch_report: campaign.last_dispatch_report || existingParticipantes._sadi_meta?.last_dispatch_report || null,
+  };
+
+  const participantes = {
+    hombres: Number(existingParticipantes.hombres || 0),
+    mujeres: Number(existingParticipantes.mujeres || 0),
+    ninos: Number(existingParticipantes.ninos || 0),
+    ninas: Number(existingParticipantes.ninas || 0),
+    ...existingParticipantes,
+    _sadi_meta: sadiMeta,
+  };
+
+  const estado = normalizeCampaignStatusForDb(campaign.estado);
+
+  return {
+    nombre: String(campaign.nombre || 'Campaña Preventiva SADI').trim(),
+    hospital_id: resolvedHospId,
+    template_id: sanitizeUuid(campaign.template_id || campaign.templateId) || null,
+    segment_id: sanitizeUuid(campaign.segment_id || campaign.segmentId) || null,
+    estado: VALID_DB_ESTADOS.includes(estado) ? estado : 'Programada',
+    fecha_programada: firstDate,
+    hora_programada: normalizeCampaignTimeForDb(rawHora),
+    destinatarios,
+    enviados,
+    entregados,
+    fallidos,
+    pendientes,
+    participantes,
+    anio,
+    mes,
+    dia_inicio: diaInicio,
+    edad_tipo: campaign.edad_tipo || campaign.edadTipo || (sadiMeta.tipo_origen === 'curso_vida' ? 'curso_vida' : 'cualquiera'),
+    edad_curso_vida: campaign.edad_curso_vida || campaign.edadCursoVida || sadiMeta.origen_nombre || null,
+    modo_reintento: campaign.modo_reintento || campaign.modoReintento || (sadiMeta.reintentos > 0 ? 'hasta_responder' : 'sin_reintento'),
+    contexto_agente: sadiMeta.directriz_ia || '',
+  };
+}
+
+export function hydrateCampaignRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const part = row.participantes && typeof row.participantes === 'object' ? row.participantes : {};
+  const meta = part._sadi_meta && typeof part._sadi_meta === 'object' ? part._sadi_meta : {};
+  const fechaProg = row.fecha_programada ? String(row.fecha_programada).slice(0, 10) : null;
+  const fechasEjecucion = Array.isArray(meta.fechas_ejecucion) && meta.fechas_ejecucion.length > 0
+    ? meta.fechas_ejecucion
+    : (fechaProg ? [fechaProg] : []);
+
+  return {
+    ...meta,
+    ...row,
+    id: row.id,
+    hospital_id: row.hospital_id,
+    nombre: row.nombre,
+    estado: row.estado || meta.estado || 'Programada',
+    destinatarios: Number(row.destinatarios ?? meta.pacientes_asignados ?? 0) || 0,
+    pacientes_asignados: Number(row.destinatarios ?? meta.pacientes_asignados ?? 0) || 0,
+    enviados: Number(row.enviados ?? 0) || 0,
+    entregados: Number(row.entregados ?? 0) || 0,
+    fallidos: Number(row.fallidos ?? 0) || 0,
+    pendientes: Number(row.pendientes ?? 0) || 0,
+    fecha_programada: fechaProg,
+    fechas_ejecucion: fechasEjecucion,
+    fecha_creacion: row.created_at || meta.fecha_creacion || new Date().toISOString(),
+    ano: Number(row.anio ?? meta.ano ?? (fechaProg ? Number(fechaProg.slice(0, 4)) : new Date().getFullYear())),
+    mes_index: Number.isFinite(Number(meta.mes_index))
+      ? Number(meta.mes_index)
+      : (row.mes ? Math.max(0, Number(row.mes) - 1) : (fechaProg ? Math.max(0, Number(fechaProg.slice(5, 7)) - 1) : 0)),
+    directriz_ia: meta.directriz_ia || row.contexto_agente || '',
+    mensaje_sms: meta.mensaje_sms || '',
+    asunto_email: meta.asunto_email || '',
+    mensaje_email: meta.mensaje_email || '',
+    canales_detalle: meta.canales_detalle || row.canales_detalle || { call: true, sms: true, email: true, whatsapp: false },
+    canal: meta.canal || row.canal || 'call, sms, email',
+    tipo_origen: meta.tipo_origen || row.tipo_origen || 'curso_vida',
+    origen_id: meta.origen_id ?? row.origen_id ?? null,
+    origen_nombre: meta.origen_nombre || row.origen_nombre || row.edad_curso_vida || 'Cursos de Vida Res. 3280',
+    lugar: meta.lugar || row.lugar || 'Hospital Central SADI',
+    segmento_cursos: Array.isArray(meta.segmento_cursos) ? meta.segmento_cursos : [],
+    segmento_riesgos: Array.isArray(meta.segmento_riesgos) ? meta.segmento_riesgos : [],
+    pacientes_ids: Array.isArray(meta.pacientes_ids) ? meta.pacientes_ids : [],
+    pacientes_detalle: Array.isArray(meta.pacientes_detalle) ? meta.pacientes_detalle : [],
+    _origin: 'sadi_db',
+  };
+}
 
 export const campaignService = {
   /**
@@ -46,8 +277,9 @@ export const campaignService = {
         throw error;
       }
 
-      console.log('✅ Campañas obtenidas:', data?.length || 0);
-      return { success: true, data: data || [] };
+      const hydrated = (data || []).map(hydrateCampaignRow);
+      console.log('✅ Campañas obtenidas:', hydrated.length);
+      return { success: true, data: hydrated };
     } catch (error) {
       console.error('💥 Error en getAll:', error);
       return { success: false, error: error.message, data: [] };
@@ -72,8 +304,9 @@ export const campaignService = {
         throw error;
       }
 
-      console.log('✅ Campaña encontrada:', data.nombre);
-      return { success: true, data };
+      const hydrated = hydrateCampaignRow(data);
+      console.log('✅ Campaña encontrada:', hydrated?.nombre);
+      return { success: true, data: hydrated };
     } catch (error) {
       console.error('💥 Error en getById:', error);
       return { success: false, error: error.message };
@@ -544,10 +777,109 @@ export const campaignService = {
 
       if (error) throw error;
 
-      return { success: true, data: data || [] };
+      return { success: true, data: (data || []).map(hydrateCampaignRow) };
     } catch (error) {
       console.error('💥 Error en getScheduledForToday:', error);
       return { success: false, error: error.message, data: [] };
+    }
+  },
+
+  /**
+   * Persistir una campaña completa (Cronograma Res. 3280, Campaña Rápida o Relanzamiento)
+   * directamente en PostgreSQL `public.campaigns` en el VPS.
+   */
+  async createRichCampaign(campaignPayload, hospitalId = null) {
+    try {
+      const dbRow = buildRichCampaignDbPayload(campaignPayload, hospitalId);
+      const runInsert = () =>
+        supabase
+          .from('campaigns')
+          .insert([dbRow])
+          .select('*')
+          .single();
+
+      let { data, error } = await withTimeout(
+        runInsert(),
+        15000,
+        'Tiempo de espera agotado al guardar campaña en PostgreSQL SADI'
+      );
+      if (error && isSupabaseAuthError(error)) {
+        await supabase.auth.refreshSession().catch(() => null);
+        ({ data, error } = await withTimeout(
+          runInsert(),
+          15000,
+          'Tiempo de espera agotado al guardar campaña en PostgreSQL SADI'
+        ));
+      }
+      if (error) {
+        console.error('❌ Error persistiendo campaña en BD SADI:', error);
+        return { success: false, error: error.message || 'No se pudo guardar la campaña en BD SADI' };
+      }
+      return { success: true, data: hydrateCampaignRow(data) };
+    } catch (error) {
+      console.error('💥 Error en createRichCampaign:', error);
+      return { success: false, error: error?.message || 'Error inesperado al guardar campaña' };
+    }
+  },
+
+  /**
+   * Actualizar campaña completa (mensajes, canales, estado, métricas de despacho) en PostgreSQL VPS.
+   */
+  async updateRichCampaign(id, updates = {}, existingCampaign = null) {
+    if (!UUID_REGEX.test(String(id || ''))) {
+      return { success: false, skipped: true, error: 'Campaña local sin UUID de BD' };
+    }
+    try {
+      let base = existingCampaign;
+      if (!base) {
+        const fetched = await this.getById(id);
+        base = fetched.success ? fetched.data : { id };
+      }
+
+      const merged = { ...base, ...updates, id };
+      const dbPayload = buildRichCampaignDbPayload(merged, merged.hospital_id || merged.hospitalId || null);
+      const patch = {
+        nombre: dbPayload.nombre,
+        estado: dbPayload.estado,
+        fecha_programada: dbPayload.fecha_programada,
+        hora_programada: dbPayload.hora_programada,
+        destinatarios: dbPayload.destinatarios,
+        enviados: dbPayload.enviados,
+        entregados: dbPayload.entregados,
+        fallidos: dbPayload.fallidos,
+        pendientes: dbPayload.pendientes,
+        participantes: dbPayload.participantes,
+        contexto_agente: dbPayload.contexto_agente,
+        updated_at: new Date().toISOString(),
+      };
+      if (patch.estado === 'Activa' && !base?.fecha_envio) {
+        patch.fecha_envio = new Date().toISOString();
+      }
+      if (patch.estado === 'Completada' && !base?.fecha_completado) {
+        patch.fecha_completado = new Date().toISOString();
+      }
+
+      const runUpdate = () =>
+        supabase
+          .from('campaigns')
+          .update(patch)
+          .eq('id', id)
+          .select('*')
+          .single();
+
+      let { data, error } = await withTimeout(runUpdate(), 15000, 'Tiempo de espera agotado al actualizar campaña');
+      if (error && isSupabaseAuthError(error)) {
+        await supabase.auth.refreshSession().catch(() => null);
+        ({ data, error } = await withTimeout(runUpdate(), 15000, 'Tiempo de espera agotado al actualizar campaña'));
+      }
+      if (error) {
+        console.error('❌ Error actualizando campaña en BD SADI:', error);
+        return { success: false, error: error.message };
+      }
+      return { success: true, data: hydrateCampaignRow(data) };
+    } catch (error) {
+      console.error('💥 Error en updateRichCampaign:', error);
+      return { success: false, error: error?.message || 'Error actualizando campaña' };
     }
   }
 };

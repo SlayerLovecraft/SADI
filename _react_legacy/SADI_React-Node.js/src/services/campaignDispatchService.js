@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { getLocalSinglePatientDoc } from '@/lib/localSinglePatientSandbox';
 import { vapiIntegrationService } from '@/services/vapiIntegrationService';
 import { campaignTraceabilityService } from '@/services/campaignTraceabilityService';
+import { campaignService } from '@/services/campaignService';
 import {
   DEFAULT_HOSPITAL_ID,
   UUID_REGEX,
@@ -320,12 +321,11 @@ function buildCampaignCallContext(campaign, todayIso, channels) {
   };
 }
 
-function persistLocalCampaignDispatchUpdate(campaignId, todayIso, report) {
+function persistLocalCampaignDispatchUpdate(campaignId, todayIso, report, campaignSnapshot = null) {
+  let mergedUpdateForDb = null;
   try {
     const list = readLocalCampaigns();
-    if (!Array.isArray(list) || list.length === 0) return;
-    let changed = false;
-    const prevCamp = list.find((c) => c.id === campaignId);
+    const prevCamp = (Array.isArray(list) ? list.find((c) => c.id === campaignId) : null) || campaignSnapshot || {};
     const prevDateEntry = prevCamp?.auto_dispatched_dates?.[todayIso] || {};
 
     const mergedCall = report.call || prevDateEntry.call || null;
@@ -341,37 +341,50 @@ function persistLocalCampaignDispatchUpdate(campaignId, todayIso, report) {
       Number(mergedSms?.fallidos || 0) +
       Number(mergedEmail?.fallidos || 0);
 
-    const updated = list.map((c) => {
-      if (c.id !== campaignId) return c;
-      changed = true;
-      return {
-        ...c,
-        estado: totalSent > 0 ? 'activa' : (c.estado || 'programada'),
-        enviados: Math.max(Number(c.enviados || 0), totalSent),
-        entregados: Math.max(Number(c.entregados || 0), totalSent),
-        fallidos: totalFailed,
-        auto_dispatched_dates: {
-          ...(c.auto_dispatched_dates || {}),
-          [todayIso]: {
-            dispatchedAt: new Date().toISOString(),
-            call: mergedCall,
-            sms: mergedSms,
-            email: mergedEmail,
-          },
-        },
-        last_dispatch_report: {
-          ...report,
+    mergedUpdateForDb = {
+      estado: totalSent > 0 ? 'Activa' : (prevCamp.estado || 'Programada'),
+      enviados: Math.max(Number(prevCamp.enviados || 0), totalSent),
+      entregados: Math.max(Number(prevCamp.entregados || 0), totalSent),
+      fallidos: totalFailed,
+      auto_dispatched_dates: {
+        ...(prevCamp.auto_dispatched_dates || {}),
+        [todayIso]: {
+          dispatchedAt: new Date().toISOString(),
           call: mergedCall,
           sms: mergedSms,
           email: mergedEmail,
         },
-      };
-    });
+      },
+      last_dispatch_report: {
+        ...report,
+        call: mergedCall,
+        sms: mergedSms,
+        email: mergedEmail,
+      },
+    };
 
-    if (changed) {
-      writeLocalCampaigns(updated);
+    if (Array.isArray(list) && list.length > 0) {
+      let changed = false;
+      const updated = list.map((c) => {
+        if (c.id !== campaignId) return c;
+        changed = true;
+        return {
+          ...c,
+          ...mergedUpdateForDb,
+        };
+      });
+      if (changed) {
+        writeLocalCampaigns(updated);
+      }
     }
   } catch { /* ignore */ }
+
+  // Sincronizar también el estado real de despacho en PostgreSQL VPS (`public.campaigns`)
+  if (mergedUpdateForDb && UUID_REGEX.test(String(campaignId || ''))) {
+    campaignService
+      .updateRichCampaign(campaignId, mergedUpdateForDb, campaignSnapshot)
+      .catch(() => {});
+  }
 }
 
 /**
@@ -843,7 +856,7 @@ export const campaignDispatchService = {
 
       // Persistir siempre el resultado por canal (solo marca como "ya enviado" los canales que tuvieron enviados > 0)
       mergeCampaignAutoDispatchLedger(campaign.id, todayIso, report);
-      persistLocalCampaignDispatchUpdate(campaign.id, todayIso, report);
+      persistLocalCampaignDispatchUpdate(campaign.id, todayIso, report, campaign);
 
       return report;
     })();
@@ -870,8 +883,9 @@ export const campaignDispatchService = {
     const dispatched = [];
     for (const camp of campaignsList || []) {
       if (!camp) continue;
-      // Seguridad extra: en pruebas en local solo auto-disparamos campañas locales (`camp_*`)
-      if (!String(camp.id || '').startsWith('camp_')) continue;
+      // Seguridad extra: solo auto-disparamos en pruebas locales (ya validado por isLocalCampaignAutoLaunchAllowed)
+      const campIdStr = String(camp.id || '');
+      if (!campIdStr.startsWith('camp_') && !UUID_REGEX.test(campIdStr)) continue;
       const st = String(camp.estado || '').toLowerCase();
       if (st === 'completada' || st === 'cancelada' || st === 'eliminada') continue;
       if (!isCampaignStartingToday(camp, todayIso)) continue;

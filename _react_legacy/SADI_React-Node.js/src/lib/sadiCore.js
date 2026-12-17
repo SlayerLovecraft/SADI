@@ -255,6 +255,46 @@ export function getColombiaTodayIso(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
 
+export function getColombiaDateParts(now = new Date()) {
+  const todayIso = getColombiaTodayIso(now);
+  const [yStr, mStr, dStr] = todayIso.split('-');
+  const year = Number(yStr) || now.getFullYear();
+  const month = Number(mStr) || (now.getMonth() + 1);
+  const dayOfMonth = Number(dStr) || now.getDate();
+  return {
+    todayIso,
+    year,
+    month,
+    monthIndex: Math.max(0, Math.min(11, month - 1)),
+    dayOfMonth,
+  };
+}
+
+export function isCronogramaMonthPast(year, monthIndex, todayIso = getColombiaTodayIso()) {
+  const curYear = Number(String(todayIso || '').slice(0, 4));
+  const curMonthIndex = Number(String(todayIso || '').slice(5, 7)) - 1;
+  if (!Number.isFinite(curYear) || !Number.isFinite(curMonthIndex)) return false;
+  const targetYear = Number(year);
+  const targetMonth = Number(monthIndex);
+  if (targetYear < curYear) return true;
+  if (targetYear === curYear && targetMonth < curMonthIndex) return true;
+  return false;
+}
+
+export function isCronogramaDayPast(isoDate, todayIso = getColombiaTodayIso()) {
+  const day = String(isoDate || '').slice(0, 10);
+  const ref = String(todayIso || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return false;
+  return day < ref;
+}
+
+export function isCronogramaDayToday(isoDate, todayIso = getColombiaTodayIso()) {
+  const day = String(isoDate || '').slice(0, 10);
+  const ref = String(todayIso || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return false;
+  return day === ref;
+}
+
 export function formatColombiaDateTime(isoString) {
   if (!isoString) return 'Sin registro';
   try {

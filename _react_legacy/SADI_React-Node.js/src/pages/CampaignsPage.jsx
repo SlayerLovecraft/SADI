@@ -131,6 +131,12 @@ const CampaignsPage = () => {
   // Estados para Crear Nueva Campaña con Mensaje directamente desde Campañas
   const [newCampName, setNewCampName] = useState('');
   const [newCampPackage, setNewCampPackage] = useState('curso_vida');
+  const [newCampCursoVida, setNewCampCursoVida] = useState('todos');
+  const [newCampPatientSearch, setNewCampPatientSearch] = useState('');
+  const [newCampCandidates, setNewCampCandidates] = useState([]);
+  const [newCampCandidatesTotal, setNewCampCandidatesTotal] = useState(0);
+  const [loadingNewCampCandidates, setLoadingNewCampCandidates] = useState(false);
+  const [newCampSelectedPatients, setNewCampSelectedPatients] = useState({});
   const [newCampDate, setNewCampDate] = useState(() => campaignDispatchService.getColombiaTodayIso());
   const [newCampLugar, setNewCampLugar] = useState(CALI_IPS_SEDES[0]);
   const [newCampChannels, setNewCampChannels] = useState({ call: true, sms: true, email: true });
@@ -165,6 +171,38 @@ const CampaignsPage = () => {
   useEffect(() => {
     initializePage();
   }, []);
+
+  // Cargar vista previa real de pacientes en PostgreSQL VPS al abrir el modal "Nueva Campaña"
+  useEffect(() => {
+    if (!showCreateCampaignModal) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      setLoadingNewCampCandidates(true);
+      try {
+        const res = await patientService.getPaginated({
+          hospitalId: hospitalId || null,
+          cursoVida: newCampCursoVida || 'todos',
+          search: newCampPatientSearch.trim(),
+          page: 1,
+          pageSize: 20,
+        });
+        if (!active) return;
+        setNewCampCandidates(Array.isArray(res?.data) ? res.data : []);
+        setNewCampCandidatesTotal(Number(res?.totalCount || 0));
+      } catch {
+        if (active) {
+          setNewCampCandidates([]);
+          setNewCampCandidatesTotal(0);
+        }
+      } finally {
+        if (active) setLoadingNewCampCandidates(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [showCreateCampaignModal, hospitalId, newCampCursoVida, newCampPatientSearch]);
 
   // Sincronizar tarjetas en vivo cuando el auto-lanzador local actualiza estados o despachos
   useEffect(() => {
@@ -239,11 +277,11 @@ const CampaignsPage = () => {
         combined = [...result.data];
       }
 
-      // 2. Campañas locales unificadas (SSOT sadiCore)
+      // 2. Campañas locales heredadas (solo `camp_*` pendientes de migrar; la fuente de verdad es PostgreSQL VPS)
       const localData = readLocalCampaigns();
       const existingIds = new Set(combined.map(c => c.id));
       localData.forEach(item => {
-        if (!existingIds.has(item.id)) {
+        if (item?.id && String(item.id).startsWith('camp_') && !existingIds.has(item.id)) {
           combined.push(item);
         }
       });
@@ -450,16 +488,26 @@ const CampaignsPage = () => {
         asunto_email: msgEditEmailSubject.trim(),
         mensaje_email: msgEditEmailBody.trim(),
       };
-      const updatedCampaign = { ...selectedCampaign, ...updatedFields };
+      let updatedCampaign = { ...selectedCampaign, ...updatedFields };
+
+      // Persistir en PostgreSQL VPS si es campaña de BD
+      if (!String(selectedCampaign.id || '').startsWith('camp_')) {
+        const dbRes = await campaignService.updateRichCampaign(
+          selectedCampaign.id,
+          updatedFields,
+          selectedCampaign
+        );
+        if (dbRes?.success && dbRes?.data) {
+          updatedCampaign = dbRes.data;
+        }
+      }
 
       const localData = readLocalCampaigns();
       const idx = localData.findIndex((c) => c.id === selectedCampaign.id);
       if (idx >= 0) {
         localData[idx] = updatedCampaign;
-      } else {
-        localData.unshift(updatedCampaign);
+        writeLocalCampaigns(localData);
       }
-      writeLocalCampaigns(localData);
 
       setCampaigns((prev) => prev.map((c) => (c.id === selectedCampaign.id ? updatedCampaign : c)));
       setShowMessageModal(false);
@@ -468,8 +516,8 @@ const CampaignsPage = () => {
         await handleSendNow(updatedCampaign);
       } else {
         toast({
-          title: "✅ Mensaje de Campaña Guardado",
-          description: `El contenido de SMS y Correo para "${updatedCampaign.nombre}" fue actualizado.`,
+          title: "Mensaje de campaña guardado en BD",
+          description: `El contenido de SMS, Correo y Directriz IA para "${updatedCampaign.nombre}" fue actualizado.`,
         });
       }
     } finally {
@@ -499,28 +547,64 @@ const CampaignsPage = () => {
     try {
       setSubmitting(true);
       const targetDate = newCampDate || campaignDispatchService.getColombiaTodayIso();
+      const manualSelected = Object.values(newCampSelectedPatients || {});
 
-      // Resolver destinatarios actuales (en modo prueba local devuelve el único paciente CC 1006010518)
-      const patRes = await patientService.getPaginated({
-        hospitalId: hospitalId || null,
-        page: 1,
-        pageSize: 100,
-      }).catch(() => ({ data: [], totalCount: 0 }));
-      const patRows = Array.isArray(patRes?.data) ? patRes.data : [];
-      const assignedList = patRows.map((p) => ({
-        id: p.patient_id || p.id,
-        patient_id: p.patient_id || p.id,
-        nombre: p.nombre || p.name,
-        documento: p.cc || p.documento || p.document || '',
-        telefono: p.telefono || p.phone || '',
-        email: p.email || null,
-        curso_vida: p.curso_vida || p.grupo_vida || '',
-      }));
+      let assignedList = [];
+      let totalRecipientsCount = 0;
 
-      const newCampaign = {
-        id: `camp_${Date.now()}`,
+      if (manualSelected.length > 0) {
+        assignedList = manualSelected.map((p) => ({
+          id: p.patient_id || p.id,
+          patient_id: p.patient_id || p.id,
+          nombre: p.nombre || p.name,
+          documento: p.cc || p.documento || p.document || '',
+          telefono: p.telefono || p.phone || '',
+          email: p.email || null,
+          edad: p.edad ?? null,
+          curso_vida: p.curso_vida || p.grupo_vida || '',
+        }));
+        totalRecipientsCount = assignedList.length;
+      } else {
+        // Resolver destinatarios reales desde PostgreSQL VPS (ordenados por created_at DESC -> incluye pacientes recién creados)
+        const patRes = await patientService.getPaginated({
+          hospitalId: hospitalId || null,
+          cursoVida: newCampCursoVida || 'todos',
+          search: newCampPatientSearch.trim(),
+          page: 1,
+          pageSize: 100,
+        }).catch(() => ({ data: [], totalCount: 0 }));
+        const patRows = Array.isArray(patRes?.data) ? patRes.data : [];
+        assignedList = patRows.map((p) => ({
+          id: p.patient_id || p.id,
+          patient_id: p.patient_id || p.id,
+          nombre: p.nombre || p.name,
+          documento: p.cc || p.documento || p.document || '',
+          telefono: p.telefono || p.phone || '',
+          email: p.email || null,
+          edad: p.edad ?? null,
+          curso_vida: p.curso_vida || p.grupo_vida || '',
+        }));
+        totalRecipientsCount = Number(patRes?.totalCount || assignedList.length || 0);
+      }
+
+      const cursoLabelMap = {
+        todos: 'Todos los Cursos de Vida',
+        primera_infancia: 'Primera Infancia',
+        infancia: 'Infancia',
+        adolescencia: 'Adolescencia',
+        juventud: 'Juventud',
+        adultez: 'Adultez',
+        vejez: 'Vejez',
+        preventivo_mujer: 'Preventivo de la Mujer / Materno-Perinatal',
+      };
+      const selectedCursoLabel = cursoLabelMap[newCampCursoVida] || 'Cursos de Vida Res. 3280';
+
+      const campaignDraft = {
         tipo_origen: newCampPackage,
-        origen_nombre: newCampPackage === 'grupo_riesgo' ? 'Grupos de Riesgo Priorizados' : 'Cursos de Vida Res. 3280',
+        origen_nombre:
+          newCampPackage === 'grupo_riesgo'
+            ? 'Grupos de Riesgo Priorizados'
+            : selectedCursoLabel,
         nombre: cleanName,
         lugar: newCampLugar,
         canal: Object.keys(newCampChannels).filter((k) => newCampChannels[k]).join(', '),
@@ -534,22 +618,42 @@ const CampaignsPage = () => {
         config_frecuencia: { frequency: 'unica', selectedDates: [targetDate], summary: `Fecha única (${targetDate})` },
         horarios: ['08:00 AM'],
         reintentos: 3,
-        estado: 'programada',
+        estado: 'Programada',
         fecha_creacion: new Date().toISOString(),
-        pacientes_asignados: Number(patRes?.totalCount || assignedList.length || 1),
-        pacientes_ids: assignedList.map((p) => p.id),
+        segmento_cursos: newCampCursoVida !== 'todos' ? [selectedCursoLabel] : ['Todos los Cursos de Vida (A - G)'],
+        creado_por_id: user?.id || null,
+        creado_por_email: user?.email || null,
+        creado_por_nombre: user?.name || user?.nombre || null,
+        cohort_scope: manualSelected.length > 0 ? 'manual_selection' : 'all_segment',
+        destinatarios: totalRecipientsCount,
+        pacientes_asignados: totalRecipientsCount,
+        pacientes_ids: assignedList.map((p) => p.patient_id || p.id).filter(Boolean),
         pacientes_detalle: assignedList,
         enviados: 0,
         entregados: 0,
         fallidos: 0,
       };
 
-      const localData = readLocalCampaigns();
+      const dbRes = await campaignService.createRichCampaign(campaignDraft, hospitalId);
+      if (!dbRes?.success || !dbRes?.data) {
+        toast({
+          title: "Error al guardar campaña en BD",
+          description: dbRes?.error || "No se pudo registrar la campaña en la base de datos del servidor.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const newCampaign = dbRes.data;
+      const localData = readLocalCampaigns().filter((c) => c.id !== newCampaign.id);
       localData.unshift(newCampaign);
       writeLocalCampaigns(localData);
 
       setShowCreateCampaignModal(false);
       setNewCampName('');
+      setNewCampPatientSearch('');
+      setNewCampSelectedPatients({});
+      setNewCampCursoVida('todos');
 
       const hasAnyChannel = newCampChannels.call || newCampChannels.sms || newCampChannels.email;
       if (
@@ -558,7 +662,7 @@ const CampaignsPage = () => {
         campaignDispatchService.isLocalCampaignAutoLaunchAllowed()
       ) {
         toast({
-          title: "🚀 Campaña Creada para HOY (Local) · Lanzando Llamada IA, SMS y Correo...",
+          title: "Campaña guardada en BD · Lanzando hoy (Local)...",
           description: `Despachando "${newCampaign.nombre}" a ${assignedList.length || 1} paciente(s).`,
         });
         const disp = await campaignDispatchService.dispatchCampaignChannelsNow(newCampaign, {
@@ -567,17 +671,17 @@ const CampaignsPage = () => {
         });
         toast({
           title: disp?.allChannelsSucceeded
-            ? "✅ Campaña de HOY Despachada (3 Canales)"
+            ? "Campaña de HOY despachada (3 canales)"
             : disp?.success
-            ? "⚡ Campaña de HOY Despachada Parcialmente"
-            : "⚠️ Campaña Guardada con Alertas de Envío",
+            ? "Campaña de HOY despachada parcialmente"
+            : "Campaña guardada en BD con alertas de envío",
           description: campaignDispatchService.formatDispatchSummary(disp),
           variant: disp?.success ? "default" : "destructive",
         });
       } else {
         toast({
-          title: "✅ Campaña Programada con Mensaje",
-          description: `"${newCampaign.nombre}" agendada para el ${targetDate}.`,
+          title: "Campaña guardada en BD SADI",
+          description: `"${newCampaign.nombre}" registrada en PostgreSQL para el ${targetDate} (${totalRecipientsCount.toLocaleString('es-CO')} destinatario(s)).`,
         });
       }
 
@@ -611,9 +715,9 @@ const CampaignsPage = () => {
     try {
       setSubmitting(true);
 
-      const relanchedCampaign = {
+      const relaunchDraft = {
         ...selectedCampaign,
-        id: `camp_relanz_${Date.now()}`,
+        id: undefined,
         nombre: `${selectedCampaign.nombre.replace(/ \(Relanzada.*?\)/g, '')} (Relanzada ${relaunchSchedule.selectedDates[0] || ''})`,
         lugar: relaunchLugar,
         config_frecuencia: relaunchSchedule,
@@ -627,15 +731,26 @@ const CampaignsPage = () => {
         mensaje_sms: relaunchSmsMessage.trim(),
         asunto_email: relaunchEmailSubject.trim(),
         mensaje_email: relaunchEmailBody.trim(),
-        estado: 'programada',
+        estado: 'Programada',
         enviados: 0,
         entregados: 0,
         fallidos: 0,
         fecha_relanzamiento: new Date().toISOString()
       };
 
-      // Guardar en almacenamiento unificado de campañas (SSOT sadiCore)
-      const localData = readLocalCampaigns();
+      // Persistir relanzamiento directamente en PostgreSQL VPS (`public.campaigns`)
+      const dbRes = await campaignService.createRichCampaign(relaunchDraft, hospitalId);
+      if (!dbRes?.success || !dbRes?.data) {
+        toast({
+          title: "Error al relanzar campaña en BD",
+          description: dbRes?.error || "No se pudo guardar el relanzamiento en PostgreSQL.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const relanchedCampaign = dbRes.data;
+      const localData = readLocalCampaigns().filter((c) => c.id !== relanchedCampaign.id);
       localData.unshift(relanchedCampaign);
       writeLocalCampaigns(localData);
 
@@ -697,12 +812,14 @@ const CampaignsPage = () => {
     }
     try {
       setSubmitting(true);
-      if (selectedCampaign.id.startsWith('camp_')) {
-        const filtered = readLocalCampaigns().filter(c => c.id !== selectedCampaign.id);
-        writeLocalCampaigns(filtered);
-      } else {
-        await campaignService.delete(selectedCampaign.id);
+      if (!String(selectedCampaign.id || '').startsWith('camp_')) {
+        const delRes = await campaignService.delete(selectedCampaign.id);
+        if (!delRes?.success) {
+          throw new Error(delRes?.error || 'No se pudo eliminar la campaña en la base de datos');
+        }
       }
+      const filtered = readLocalCampaigns().filter(c => c.id !== selectedCampaign.id);
+      writeLocalCampaigns(filtered);
 
       toast({
         title: "✅ Campaña eliminada",
@@ -2033,6 +2150,102 @@ const CampaignsPage = () => {
                       onChange={(e) => setNewCampDate(e.target.value)}
                       className="w-full text-xs px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                     />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-xs font-bold">Curso de Vida Objetivo (Censo real BD)</Label>
+                    <select
+                      value={newCampCursoVida}
+                      onChange={(e) => setNewCampCursoVida(e.target.value)}
+                      className="w-full text-xs px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="todos">Todos los Cursos de Vida</option>
+                      <option value="primera_infancia">Primera Infancia (0–5 años)</option>
+                      <option value="infancia">Infancia (6–11 años)</option>
+                      <option value="adolescencia">Adolescencia (12–17 años)</option>
+                      <option value="juventud">Juventud (18–28 años)</option>
+                      <option value="adultez">Adultez (29–59 años)</option>
+                      <option value="vejez">Vejez (60+ años)</option>
+                      <option value="preventivo_mujer">Materno-Perinatal / Preventivo de la Mujer</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 space-y-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        Destinatarios en BD VPS ({Object.keys(newCampSelectedPatients).length > 0
+                          ? `${Object.keys(newCampSelectedPatients).length} seleccionados manualmente`
+                          : `${newCampCandidatesTotal.toLocaleString('es-CO')} en la cohorte`})
+                      </Label>
+                      {Object.keys(newCampSelectedPatients).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setNewCampSelectedPatients({})}
+                          className="text-[11px] font-bold text-blue-600 dark:text-blue-400 underline"
+                        >
+                          Limpiar selección
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={newCampPatientSearch}
+                      onChange={(e) => setNewCampPatientSearch(e.target.value)}
+                      placeholder="Buscar paciente por nombre, cédula o teléfono (ej. Jimmy Romero)..."
+                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+                      {loadingNewCampCandidates ? (
+                        <div className="p-3 text-center text-[11px] text-slate-500">
+                          Consultando pacientes en PostgreSQL SADI...
+                        </div>
+                      ) : newCampCandidates.length === 0 ? (
+                        <div className="p-3 text-center text-[11px] text-slate-500">
+                          No se encontraron pacientes con ese criterio.
+                        </div>
+                      ) : (
+                        newCampCandidates.map((p) => {
+                          const pid = String(p.patient_id || p.id);
+                          const checked = Boolean(newCampSelectedPatients[pid]);
+                          return (
+                            <label
+                              key={pid}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-[11px] ${
+                                checked ? 'bg-emerald-50/80 dark:bg-emerald-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setNewCampSelectedPatients((prev) => {
+                                      const next = { ...prev };
+                                      if (next[pid]) delete next[pid];
+                                      else next[pid] = p;
+                                      return next;
+                                    });
+                                  }}
+                                  className="w-3.5 h-3.5 rounded text-emerald-600 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900 dark:text-white truncate">
+                                    {p.nombre || p.name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 font-mono truncate">
+                                    {p.tipo_documento || 'CC'} {p.cc || p.document} · {p.telefono || p.phone || 'Sin tel.'} · {p.curso_vida || p.grupo_vida || 'Sin curso'}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="text-[10px] text-slate-500 shrink-0">
+                                {p.barrio || p.comuna || p.ciudad || ''}
+                              </span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      Si marcas pacientes específicos, la campaña se dirigirá únicamente a ellos; si no marcas ninguno, aplicará a toda la cohorte filtrada.
+                    </p>
                   </div>
                   <div className="sm:col-span-2 space-y-1">
                     <Label className="text-xs font-bold">Sede / Lugar de Atención</Label>

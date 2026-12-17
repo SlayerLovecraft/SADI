@@ -88,7 +88,7 @@ export default function CampaignMapPage() {
       const seenIds = new Set(dbList.map((c) => String(c.id || '')));
       for (const lc of localList) {
         const lid = String(lc?.id || '');
-        if (lid && !seenIds.has(lid)) {
+        if (lid && lid.startsWith('camp_') && !seenIds.has(lid)) {
           merged.push(lc);
           seenIds.add(lid);
         }
