@@ -165,18 +165,20 @@ function ResolutionAnnualMatrix({
   const CURRENT_REAL_MONTH = realDateParts.monthIndex; // 0 = Ene ... 11 = Dic
   const CURRENT_REAL_DAY = realDateParts.dayOfMonth;
 
-  // Año activo (dinámico: año anterior, actual, siguiente)
-  const [internalYear, setInternalYear] = useState(selectedYear || CURRENT_REAL_YEAR);
+  // Año activo (solo año actual y año futuro; años pasados bloqueados)
+  const [internalYear, setInternalYear] = useState(
+    Math.max(CURRENT_REAL_YEAR, selectedYear || CURRENT_REAL_YEAR)
+  );
   const activeYear = internalYear;
 
   useEffect(() => {
-    if (selectedYear && selectedYear !== internalYear) {
+    if (selectedYear && selectedYear >= CURRENT_REAL_YEAR && selectedYear !== internalYear) {
       setInternalYear(selectedYear);
     }
-  }, [selectedYear]);
+  }, [selectedYear, CURRENT_REAL_YEAR]);
 
   const handleYearChange = (newYear) => {
-    if (newYear < CURRENT_REAL_YEAR - 1 || newYear > CURRENT_REAL_YEAR + 1) return;
+    if (newYear < CURRENT_REAL_YEAR || newYear > CURRENT_REAL_YEAR + 1) return;
     setInternalYear(newYear);
     if (typeof onYearChange === 'function') onYearChange(newYear);
   };
@@ -746,9 +748,10 @@ function ResolutionAnnualMatrix({
     });
   };
 
-  // Abrir Modal de Expediente del Día
+  // Abrir Modal de Expediente del Día (estrictamente bloqueado para días pasados)
   const handleOpenDayDetail = (dayData, item = null, type = null) => {
-    const iso = dayData.isoDate;
+    const iso = dayData?.isoDate;
+    if (!iso || isDayPast(iso)) return;
     const dayCampaigns = (Array.isArray(visibleCampaigns) ? visibleCampaigns : []).filter((c) => {
       if (!c) return false;
       const rawDates = Array.isArray(c.fechas_ejecucion)
@@ -788,8 +791,11 @@ function ResolutionAnnualMatrix({
     setIsRoadmapDayOpen(true);
   };
 
-  // Abrir Modal de Wizard o Cohorte
+  // Abrir Modal de Wizard o Cohorte (estrictamente bloqueado para meses o días pasados)
   const handleCellClick = (type, item, monthIndex, mode = 'wizard', targetDateISO = null) => {
+    if (isMonthPast(activeYear, monthIndex)) return;
+    if (targetDateISO && isDayPast(targetDateISO)) return;
+
     const mObj = MESES_TITULOS[monthIndex];
     const monthName = typeof mObj === 'string' ? mObj : mObj?.nombre || `Mes ${monthIndex + 1}`;
 
@@ -1259,17 +1265,18 @@ function ResolutionAnnualMatrix({
           return (
             <td
               key={mIdx}
-              onClick={() => handleCellClick(rowType, item, mIdx, 'wizard')}
+              onClick={isPast ? undefined : () => handleCellClick(rowType, item, mIdx, 'wizard')}
+              aria-disabled={isPast ? 'true' : undefined}
               className={`p-1 text-center border-r border-slate-100 dark:border-slate-800 last:border-r-0 relative group overflow-hidden ${
                 isPast
-                  ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
+                  ? 'cursor-not-allowed select-none'
                   : 'cursor-pointer hover:bg-blue-50/40 dark:hover:bg-blue-950/20'
               }`}
             >
               <div
                 className={`p-1 rounded-xl border text-[9px] flex flex-col justify-between min-h-[106px] overflow-hidden ${
                   isPast
-                    ? 'bg-slate-200/80 dark:bg-slate-900/80 border-slate-300 dark:border-slate-800 text-slate-500 filter grayscale contrast-[75%] opacity-70'
+                    ? 'bg-slate-200/80 dark:bg-slate-900/80 border-slate-300 dark:border-slate-800 text-slate-500 filter grayscale contrast-[75%] opacity-70 pointer-events-none'
                     : count > 0 || cellCampaigns.length > 0
                     ? 'border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white group-hover:border-blue-500 group-hover:shadow-sm bg-white dark:bg-slate-900'
                     : 'bg-slate-50/50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 text-slate-400 group-hover:border-slate-300'
@@ -1277,7 +1284,7 @@ function ResolutionAnnualMatrix({
                 style={!isPast && (count > 0 || cellCampaigns.length > 0) ? { backgroundColor: `${pal.colorHex}0A` } : {}}
                 title={
                   isPast
-                    ? 'Periodo histórico cerrado (Vencido)'
+                    ? 'Periodo transcurrido (bloqueado)'
                     : `${item.nombre} (${MESES_TITULOS[mIdx].nombre} ${activeYear}): ${count.toLocaleString('es-CO')} pacientes elegibles = ${monthDailySum.toLocaleString('es-CO')} contactos programados en ${workdaysCount} días hábiles. Haz clic para crear campaña.`
                 }
               >
@@ -1342,15 +1349,41 @@ function ResolutionAnnualMatrix({
                         }
                       }
 
+                      if (dayPast) {
+                        return (
+                          <span
+                            key={d.isoDate}
+                            role="presentation"
+                            aria-disabled="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                            }}
+                            title={`${d.isoDate}: Día transcurrido (bloqueado)`}
+                            className={`w-full aspect-square rounded-[1.5px] text-[6.5px] leading-none flex items-center justify-center cursor-not-allowed select-none ${
+                              d.isSunday
+                                ? 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40'
+                                : d.isHoliday
+                                ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60'
+                                : 'bg-slate-200/90 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40'
+                            }`}
+                          >
+                            {d.dayOfMonth}
+                          </span>
+                        );
+                      }
+
                       return (
                         <button
                           key={d.isoDate}
                           type="button"
+                          disabled={isNonOp}
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (hasCalls && !isNonOp) {
+                            if (isNonOp) return;
+                            if (hasCalls) {
                               handleOpenDayDetail(d, item, rowType);
-                            } else if (!isNonOp && !dayPast) {
+                            } else {
                               handleCellClick(rowType, item, mIdx, 'wizard', d.isoDate);
                             }
                           }}
@@ -1359,10 +1392,6 @@ function ResolutionAnnualMatrix({
                               ? `${d.isoDate}: Festivo Colombia (No operativo)`
                               : d.isSunday
                               ? `${d.isoDate}: Domingo (No operativo)`
-                              : dayPast
-                              ? hasCalls
-                                ? `${d.isoDate}: Día transcurrido · ${resCallsCount.toLocaleString('es-CO')} citas históricas (${item.nombre}). Clic para consultar.`
-                                : `${d.isoDate}: Día transcurrido (cerrado)`
                               : hasFollowupSlot
                               ? `${dayToday ? 'HOY · ' : ''}${d.isoDate}: ${dayFollowups.length} puesto(s) futuro(s) Res. 3280 (${dayFollowups.map((f) => f.procedure_name).join(', ')}) · Tanda ${dayFollowups[0]?.slot_hora || '10:00 AM'}`
                               : hasCalls
@@ -1372,15 +1401,9 @@ function ResolutionAnnualMatrix({
                           style={bgStyle}
                           className={`w-full aspect-square rounded-[1.5px] text-[6.5px] leading-none flex items-center justify-center ${
                             d.isHoliday
-                              ? dayPast
-                                ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-default'
-                                : 'bg-amber-100/70 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 opacity-70 cursor-default'
+                              ? 'bg-amber-100/70 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 opacity-70 cursor-not-allowed'
                               : d.isSunday
-                              ? 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-default'
-                              : dayPast
-                              ? hasCalls
-                                ? 'bg-slate-300/90 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-400/80 cursor-pointer'
-                                : 'bg-slate-200/75 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40 cursor-default'
+                              ? 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-not-allowed'
                               : hasCalls
                               ? `text-white font-black hover:scale-125 shadow-sm cursor-pointer transition-transform ${
                                   dayToday ? 'ring-[1.5px] ring-slate-950 dark:ring-white z-10' : 'ring-1 ring-white/60'
@@ -1469,16 +1492,13 @@ function ResolutionAnnualMatrix({
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2.5">
-            {/* Selector de Año */}
+            {/* Selector de Año (solo año vigente y futuro; años pasados bloqueados) */}
             <div className="bg-slate-800/90 p-1 rounded-2xl border border-slate-700 flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => handleYearChange(CURRENT_REAL_YEAR - 1)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
-                  activeYear === CURRENT_REAL_YEAR - 1
-                    ? 'bg-amber-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
-                }`}
+                disabled
+                title={`${CURRENT_REAL_YEAR - 1}: Año transcurrido (bloqueado)`}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 text-slate-500 opacity-40 cursor-not-allowed select-none"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span>{CURRENT_REAL_YEAR - 1}</span>
@@ -1719,14 +1739,17 @@ function ResolutionAnnualMatrix({
                     return (
                       <td
                         key={mIdx}
+                        aria-disabled={isPast ? 'true' : undefined}
                         className={`p-1 text-center border-r border-slate-200 dark:border-slate-800 last:border-r-0 overflow-hidden align-top ${
-                          isPast ? 'bg-slate-100/90 dark:bg-slate-900/60 filter grayscale contrast-[75%] opacity-70' : 'bg-white dark:bg-slate-950'
+                          isPast
+                            ? 'bg-slate-100/90 dark:bg-slate-900/60 filter grayscale contrast-[75%] opacity-70 cursor-not-allowed select-none'
+                            : 'bg-white dark:bg-slate-950'
                         }`}
                       >
                         <div
                           className={`w-full rounded-lg p-1 border flex flex-col justify-between min-h-[68px] ${
                             isPast
-                              ? 'bg-slate-200/80 dark:bg-slate-900/80 border-slate-300 dark:border-slate-800'
+                              ? 'bg-slate-200/80 dark:bg-slate-900/80 border-slate-300 dark:border-slate-800 pointer-events-none'
                               : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-900/60 shadow-xs'
                           }`}
                         >
@@ -1752,10 +1775,35 @@ function ResolutionAnnualMatrix({
                                 }
                               }
 
+                              if (dayPast) {
+                                return (
+                                  <span
+                                    key={d.isoDate}
+                                    role="presentation"
+                                    aria-disabled="true"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      e.preventDefault();
+                                    }}
+                                    title={`${d.isoDate}: Día transcurrido (bloqueado)`}
+                                    className={`w-full aspect-square rounded-[1.5px] text-[7px] leading-none flex items-center justify-center cursor-not-allowed select-none ${
+                                      d.isSunday
+                                        ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40'
+                                        : d.isHoliday
+                                        ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60'
+                                        : 'bg-slate-200/90 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40'
+                                    }`}
+                                  >
+                                    {d.dayOfMonth}
+                                  </span>
+                                );
+                              }
+
                               return (
                                 <button
                                   key={d.isoDate}
                                   type="button"
+                                  disabled={isNonOp}
                                   onClick={() => {
                                     if (!isNonOp) handleOpenDayDetail(d, null, 'all');
                                   }}
@@ -1764,22 +1812,14 @@ function ResolutionAnnualMatrix({
                                       ? `${d.isoDate}: Festivo Colombia (0 llamadas)`
                                       : d.isSunday
                                       ? `${d.isoDate}: Domingo (0 llamadas)`
-                                      : dayPast
-                                      ? `${d.isoDate}: Día transcurrido · ${d.llamadasAsignadas}/${DAILY_CALL_CAPACITY} llamadas IA (${d.totalLlamadasResolucion} pacientes). Clic para ver histórico.`
                                       : `${dayToday ? 'HOY · ' : ''}${d.isoDate}: ${d.llamadasAsignadas}/${DAILY_CALL_CAPACITY} llamadas IA${d.smsRespaldo > 0 ? ` + ${d.smsRespaldo} SMS respaldo` : ''} (${d.totalLlamadasResolucion} pacientes). Clic para ver detalle.`
                                   }
                                   style={bgStyle}
                                   className={`w-full aspect-square rounded-[1.5px] text-[7px] leading-none flex items-center justify-center ${
                                     d.isHoliday
-                                      ? dayPast
-                                        ? 'bg-slate-200/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-default'
-                                        : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 cursor-default'
+                                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 cursor-not-allowed'
                                       : d.isSunday
-                                      ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-default'
-                                      : dayPast
-                                      ? hasCalls
-                                        ? 'bg-slate-300/90 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-400/80 cursor-pointer'
-                                        : 'bg-slate-200/75 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-slate-700/40 cursor-pointer'
+                                      ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600 opacity-40 cursor-not-allowed'
                                       : hasCalls
                                       ? `text-white font-black hover:scale-125 shadow-sm cursor-pointer transition-transform ${
                                           dayToday ? 'ring-[1.5px] ring-slate-950 dark:ring-white z-10' : 'ring-1 ring-white/60'

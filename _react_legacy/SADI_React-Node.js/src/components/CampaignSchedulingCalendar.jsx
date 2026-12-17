@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { isColombiaHoliday } from '@/services/callCapacityService';
+import { getColombiaTodayIso, isCronogramaDayPast } from '@/lib/sadiCore';
 
 const DIAS_SEMANA_NOMBRES = [
   { id: 1, nombre: 'Lunes', abrev: 'Lun' },
@@ -27,7 +28,8 @@ export default function CampaignSchedulingCalendar({
   onScheduleChange = null,
   onChange = () => {}
 }) {
-  const today = useMemo(() => new Date(), []);
+  const todayIso = useMemo(() => getColombiaTodayIso(new Date()), []);
+  const today = useMemo(() => new Date(`${todayIso}T12:00:00`), [todayIso]);
   
   // Normalizar frecuencia ('diario' -> 'diaria')
   const normalizeFreq = (f) => {
@@ -126,12 +128,8 @@ export default function CampaignSchedulingCalendar({
   const isSunday = (date) => date.getDay() === 0;
   const isHolidayDate = (date) => isColombiaHoliday(formatDateISO(date));
 
-  // Helper: Saber si una fecha es anterior a hoy
-  const isPast = (date) => {
-    const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const targetZero = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    return targetZero < todayZero;
-  };
+  // Helper: Saber si una fecha es anterior a hoy (hora oficial Colombia)
+  const isPast = (date) => isCronogramaDayPast(formatDateISO(date), todayIso);
 
   // Calcular fechas programadas según la frecuencia (excluyendo domingos y festivos de Colombia)
   const scheduledDates = useMemo(() => {
@@ -155,7 +153,7 @@ export default function CampaignSchedulingCalendar({
       for (let i = 0; i < semanasCount; i++) {
         const d = new Date(start);
         d.setDate(d.getDate() + (i * 7));
-        if (!isSunday(d) && !isHolidayDate(d)) {
+        if (!isSunday(d) && !isHolidayDate(d) && !isPast(d)) {
           dates.push(formatDateISO(d));
         }
       }

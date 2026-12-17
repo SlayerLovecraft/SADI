@@ -546,7 +546,16 @@ const CampaignsPage = () => {
     }
     try {
       setSubmitting(true);
-      const targetDate = newCampDate || campaignDispatchService.getColombiaTodayIso();
+      const todayIso = campaignDispatchService.getColombiaTodayIso();
+      const targetDate = newCampDate || todayIso;
+      if (targetDate < todayIso) {
+        toast({
+          title: "Fecha pasada no permitida",
+          description: `Solo puedes programar campañas para hoy (${todayIso}) o fechas futuras.`,
+          variant: "destructive",
+        });
+        return;
+      }
       const manualSelected = Object.values(newCampSelectedPatients || {});
 
       let assignedList = [];
@@ -2146,6 +2155,7 @@ const CampaignsPage = () => {
                     <input
                       type="date"
                       data-testid="quick-camp-date-input"
+                      min={campaignDispatchService.getColombiaTodayIso()}
                       value={newCampDate}
                       onChange={(e) => setNewCampDate(e.target.value)}
                       className="w-full text-xs px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
