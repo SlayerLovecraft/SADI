@@ -15,7 +15,11 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ZoomIn, ZoomOut, LocateFixed, MapPin, Layers, CircleDot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MAP_CURSOS_CATALOG } from '@/services/campaignMapService';
+import {
+  MAP_CURSOS_CATALOG,
+  computeCircleDiameterMeters,
+  formatDiameterMeters,
+} from '@/services/campaignMapService';
 
 const MAX_SAFE_LEAFLET_ZOOM = 22;
 
@@ -28,7 +32,7 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-function buildCompactCircleTooltipHtml(pt, totalPatients) {
+function buildCompactCircleTooltipHtml(pt, totalPatients, diameterMeters = 0) {
   const count = Number(pt.count || 0);
   const pctTotal = totalPatients > 0 ? ((count / totalPatients) * 100).toFixed(1) : '0.0';
   const comunasList = Array.isArray(pt.comunas) && pt.comunas.length > 0
@@ -43,6 +47,7 @@ function buildCompactCircleTooltipHtml(pt, totalPatients) {
   const sexTotal = fem + masc;
   const femPct = sexTotal > 0 ? Math.round((fem / sexTotal) * 100) : 0;
   const mascPct = sexTotal > 0 ? 100 - femPct : 0;
+  const diameterLabel = formatDiameterMeters(diameterMeters);
 
   const cursos = pt.cursosVida && typeof pt.cursosVida === 'object' ? pt.cursosVida : {};
   const cursoRows = MAP_CURSOS_CATALOG
@@ -67,7 +72,7 @@ function buildCompactCircleTooltipHtml(pt, totalPatients) {
         .join('')
     : `<tr><td colspan="3" style="padding:3px 0;color:#64748B;font-style:italic;">Distribución general (${escapeHtml(pt.topCurso || 'Todos los cursos')})</td></tr>`;
 
-  return `<div style="font-family:system-ui,-apple-system,sans-serif;width:246px;font-size:10px;line-height:1.3;color:#0F172A;">
+  return `<div style="font-family:system-ui,-apple-system,sans-serif;width:252px;font-size:10px;line-height:1.3;color:#0F172A;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #E2E8F0;padding-bottom:4px;margin-bottom:5px;">
       <div style="font-weight:800;font-size:11px;color:#1F3A5F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(pt.label)}</div>
       <span style="flex-shrink:0;padding:1px 6px;border-radius:9999px;font-size:9px;font-weight:700;background:#E0F2FE;color:#0369A1;">${escapeHtml(pt.zona || 'Urbana')}</span>
@@ -77,6 +82,7 @@ function buildCompactCircleTooltipHtml(pt, totalPatients) {
       <div><span style="color:#64748B;">Población:</span> <strong style="color:#0F7C8C;">${count.toLocaleString('es-CO')}</strong> <span style="color:#64748B;">(${pctTotal}%)</span></div>
       <div><span style="color:#64748B;">En riesgo:</span> <strong style="color:#B45309;">${riesgoCount.toLocaleString('es-CO')}</strong> <span style="color:#64748B;">(${riesgoPct}%)</span></div>
       <div style="grid-column:span 2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span style="color:#64748B;">Comunas:</span> <strong style="color:#1E293B;">${escapeHtml(comunasList)}</strong></div>
+      <div style="grid-column:span 2;"><span style="color:#64748B;">Diámetro del punto:</span> <strong style="color:#0369A1;">${escapeHtml(diameterLabel)}</strong></div>
       ${distinctAddresses > 0 ? `<div><span style="color:#64748B;">Direcciones:</span> <strong>${distinctAddresses.toLocaleString('es-CO')}</strong></div>` : ''}
       <div><span style="color:#64748B;">Telemetría:</span> <strong>${telemetriaCount > 0 ? `Sí (${telemetriaCount})` : 'No (0)'}</strong></div>
       ${sexTotal > 0 ? `<div style="grid-column:span 2;color:#475569;">Sexo: <strong>${femPct}% F</strong> · <strong>${mascPct}% M</strong></div>` : ''}
@@ -251,7 +257,9 @@ export default function MunicipalityHeatmapLeaflet({
         fillOpacity: 0.62,
       });
 
-      circle.bindTooltip(buildCompactCircleTooltipHtml(pt, totalPatients), {
+      const diameterMeters = computeCircleDiameterMeters(pt.lat, currentZoom, dotRadius);
+
+      circle.bindTooltip(buildCompactCircleTooltipHtml(pt, totalPatients, diameterMeters), {
         direction: 'auto',
         offset: [0, -dotRadius],
         opacity: 0.98,
@@ -264,7 +272,7 @@ export default function MunicipalityHeatmapLeaflet({
       circle.on('mouseout', () => {
         circle.setStyle({ fillOpacity: 0.62, weight: 2, color: '#FFFFFF' });
       });
-      circle.on('click', () => setSelectedPoint(pt));
+      circle.on('click', () => setSelectedPoint({ ...pt, dotRadius, diameterMeters }));
       circle.addTo(group);
     });
   }, [points, currentZoom, viewportTick, totalPatients]);
@@ -403,6 +411,14 @@ export default function MunicipalityHeatmapLeaflet({
             </div>
             <p className="text-[10px] text-slate-500 dark:text-slate-400">
               Comunas: <strong className="text-slate-700 dark:text-slate-200">{(selectedPoint.comunas || []).join(', ') || selectedPoint.zona}</strong>
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Diámetro del punto:{' '}
+              <strong className="text-[#0369A1] dark:text-cyan-300">
+                {formatDiameterMeters(
+                  computeCircleDiameterMeters(selectedPoint.lat, currentZoom, selectedPoint.dotRadius || 10)
+                )}
+              </strong>
             </p>
             <div className="pt-1 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800 text-[10.5px]">
               <span className="font-semibold text-slate-500">Población del sector</span>

@@ -3,6 +3,8 @@ import {
   geolocateClustersInsideMunicipality,
   summarizeTopPopulationAreas,
   isPointInRing,
+  computeCircleDiameterMeters,
+  formatDiameterMeters,
 } from '@/services/campaignMapService';
 import { formatChannelUiLabel } from '@/services/sadiExcelTemplateConfig';
 
@@ -97,5 +99,18 @@ describe('campaignMapService · spatial dispersion & hover metadata', () => {
   it('strips internal (VAPI) tag from UI channel labels', () => {
     expect(formatChannelUiLabel('Llamada agente IA (VAPI)')).toBe('Llamada agente IA');
     expect(formatChannelUiLabel('SMS')).toBe('SMS');
+  });
+
+  it('computes accurate Web Mercator circle diameter in meters at given latitude and zoom', () => {
+    // At Cali lat ~3.43° and zoom 13, 1 px ≈ 19.07 m -> radius 12 px (24 px diameter) ≈ 458 m
+    const d13 = computeCircleDiameterMeters(3.4372, 13, 12);
+    expect(d13).toBeGreaterThan(440);
+    expect(d13).toBeLessThan(475);
+    expect(formatDiameterMeters(d13)).toMatch(/45[0-9]\s*m/);
+
+    // At zoom 22 (max zoom), diameter shrinks to < 1 m
+    const d22 = computeCircleDiameterMeters(3.4372, 22, 10);
+    expect(d22).toBeLessThan(1);
+    expect(formatDiameterMeters(d22)).toMatch(/m$/);
   });
 });

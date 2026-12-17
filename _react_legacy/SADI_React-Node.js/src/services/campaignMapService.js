@@ -161,6 +161,30 @@ export const MAP_CURSOS_CATALOG = Object.freeze([
   { key: 'preventivo_mujer', label: 'Materno / Mujer', color: '#EC4899' },
 ]);
 
+/**
+ * Calcula el diámetro real en metros abarcado en el mapa por un círculo
+ * de radio `radiusPx` (en píxeles) a la latitud `lat` y nivel de zoom `zoom`
+ * sobre la proyección Web Mercator de Leaflet/OpenStreetMap.
+ */
+export function computeCircleDiameterMeters(lat, zoom, radiusPx) {
+  const safeZoom = Number.isFinite(Number(zoom)) ? Number(zoom) : 13;
+  const safeRadius = Math.max(1, Number(radiusPx || 0));
+  const latRad = (Number(lat || 0) * Math.PI) / 180;
+  const metersPerPixel = (156543.03392 * Math.cos(latRad)) / Math.pow(2, safeZoom);
+  return Math.max(0.1, 2 * safeRadius * metersPerPixel);
+}
+
+export function formatDiameterMeters(meters) {
+  const m = Number(meters || 0);
+  if (!Number.isFinite(m) || m <= 0) return '—';
+  if (m < 10) return `${m.toFixed(1).replace('.', ',')} m`;
+  const rounded = Math.round(m);
+  if (rounded >= 1000) {
+    return `${rounded.toLocaleString('es-CO')} m (${(rounded / 1000).toFixed(2).replace('.', ',')} km)`;
+  }
+  return `${rounded.toLocaleString('es-CO')} m`;
+}
+
 function normalizeCursosMap(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
