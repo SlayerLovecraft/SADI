@@ -106,6 +106,41 @@ export function buildRichCampaignDbPayload(campaign = {}, hospitalId = null) {
       ? campaign.participantes
       : {};
 
+  const rawDet = campaign.canales_detalle || existingParticipantes._sadi_meta?.canales_detalle || {
+    call: true,
+    sms: true,
+    email: true,
+    whatsapp: false,
+  };
+  const normalizedCanalesDetalle = {
+    call: Boolean(rawDet.call),
+    sms: Boolean(rawDet.sms),
+    email: Boolean(rawDet.email),
+    whatsapp: false,
+  };
+  const normalizedCanalStr = Object.keys(normalizedCanalesDetalle)
+    .filter((k) => normalizedCanalesDetalle[k])
+    .join(', ');
+
+  const rawDirectriz =
+    campaign.directriz_ia !== undefined
+      ? campaign.directriz_ia
+      : campaign.contexto_agente !== undefined
+      ? campaign.contexto_agente
+      : (existingParticipantes._sadi_meta?.directriz_ia ?? '');
+  const rawSms =
+    campaign.mensaje_sms !== undefined
+      ? campaign.mensaje_sms
+      : (existingParticipantes._sadi_meta?.mensaje_sms ?? '');
+  const rawEmailSubject =
+    campaign.asunto_email !== undefined
+      ? campaign.asunto_email
+      : (existingParticipantes._sadi_meta?.asunto_email ?? '');
+  const rawEmailBody =
+    campaign.mensaje_email !== undefined
+      ? campaign.mensaje_email
+      : (existingParticipantes._sadi_meta?.mensaje_email ?? '');
+
   const sadiMeta = {
     tipo_origen: campaign.tipo_origen || existingParticipantes._sadi_meta?.tipo_origen || 'curso_vida',
     origen_id: campaign.origen_id ?? existingParticipantes._sadi_meta?.origen_id ?? null,
@@ -113,25 +148,22 @@ export function buildRichCampaignDbPayload(campaign = {}, hospitalId = null) {
     mes_objetivo: campaign.mes_objetivo || existingParticipantes._sadi_meta?.mes_objetivo || null,
     mes_index: Number.isFinite(Number(campaign.mes_index)) ? Number(campaign.mes_index) : Math.max(0, mes - 1),
     ano: anio,
-    canal: campaign.canal || existingParticipantes._sadi_meta?.canal || 'call, sms, email',
-    canales_detalle: campaign.canales_detalle || existingParticipantes._sadi_meta?.canales_detalle || {
-      call: true,
-      sms: true,
-      email: true,
-      whatsapp: false,
-    },
+    canal: normalizedCanalStr || campaign.canal || '',
+    canales_detalle: normalizedCanalesDetalle,
     horarios: Array.isArray(campaign.horarios) && campaign.horarios.length > 0
       ? campaign.horarios
       : [campaign.hora_lanzamiento || '08:30 AM'],
     hora_lanzamiento: campaign.hora_lanzamiento || '08:30 AM',
-    reintentos: Number.isFinite(Number(campaign.reintentos)) ? Number(campaign.reintentos) : 3,
+    reintentos: normalizedCanalesDetalle.call
+      ? (Number.isFinite(Number(campaign.reintentos)) ? Number(campaign.reintentos) : 3)
+      : 0,
     politica_inasistencia: campaign.politica_inasistencia || existingParticipantes._sadi_meta?.politica_inasistencia || null,
     lugar: campaign.lugar || existingParticipantes._sadi_meta?.lugar || 'Hospital Central SADI',
     filtro_ubicacion: campaign.filtro_ubicacion || existingParticipantes._sadi_meta?.filtro_ubicacion || null,
-    directriz_ia: campaign.directriz_ia || campaign.contexto_agente || existingParticipantes._sadi_meta?.directriz_ia || '',
-    mensaje_sms: campaign.mensaje_sms ?? existingParticipantes._sadi_meta?.mensaje_sms ?? '',
-    asunto_email: campaign.asunto_email ?? existingParticipantes._sadi_meta?.asunto_email ?? '',
-    mensaje_email: campaign.mensaje_email ?? existingParticipantes._sadi_meta?.mensaje_email ?? '',
+    directriz_ia: normalizedCanalesDetalle.call ? String(rawDirectriz || '').trim() : '',
+    mensaje_sms: normalizedCanalesDetalle.sms ? String(rawSms || '').trim() : '',
+    asunto_email: normalizedCanalesDetalle.email ? String(rawEmailSubject || '').trim() : '',
+    mensaje_email: normalizedCanalesDetalle.email ? String(rawEmailBody || '').trim() : '',
     config_frecuencia: campaign.config_frecuencia || {
       frecuencia: 'diaria',
       selectedDates: fechasEjecucion,
@@ -144,8 +176,8 @@ export function buildRichCampaignDbPayload(campaign = {}, hospitalId = null) {
     creado_por_email: campaign.creado_por_email ?? existingParticipantes._sadi_meta?.creado_por_email ?? null,
     creado_por_nombre: campaign.creado_por_nombre ?? existingParticipantes._sadi_meta?.creado_por_nombre ?? null,
     pacientes_asignados: destinatarios,
-    llamadas_ia_asignadas: Number(campaign.llamadas_ia_asignadas || 0) || 0,
-    sms_respaldo_asignados: Number(campaign.sms_respaldo_asignados || 0) || 0,
+    llamadas_ia_asignadas: normalizedCanalesDetalle.call ? (Number(campaign.llamadas_ia_asignadas || 0) || 0) : 0,
+    sms_respaldo_asignados: normalizedCanalesDetalle.call ? (Number(campaign.sms_respaldo_asignados || 0) || 0) : 0,
     pacientes_ids: idList,
     pacientes_detalle: detailList,
     cohort_scope: campaign.cohort_scope || existingParticipantes._sadi_meta?.cohort_scope || 'all_segment',
@@ -218,10 +250,13 @@ export function hydrateCampaignRow(row) {
     mes_index: Number.isFinite(Number(meta.mes_index))
       ? Number(meta.mes_index)
       : (row.mes ? Math.max(0, Number(row.mes) - 1) : (fechaProg ? Math.max(0, Number(fechaProg.slice(5, 7)) - 1) : 0)),
-    directriz_ia: meta.directriz_ia || row.contexto_agente || '',
-    mensaje_sms: meta.mensaje_sms || '',
-    asunto_email: meta.asunto_email || '',
-    mensaje_email: meta.mensaje_email || '',
+    directriz_ia:
+      meta.canales_detalle?.call === false
+        ? ''
+        : (meta.directriz_ia !== undefined ? meta.directriz_ia : (row.contexto_agente || '')),
+    mensaje_sms: meta.canales_detalle?.sms === false ? '' : (meta.mensaje_sms || ''),
+    asunto_email: meta.canales_detalle?.email === false ? '' : (meta.asunto_email || ''),
+    mensaje_email: meta.canales_detalle?.email === false ? '' : (meta.mensaje_email || ''),
     canales_detalle: meta.canales_detalle || row.canales_detalle || { call: true, sms: true, email: true, whatsapp: false },
     canal: meta.canal || row.canal || 'call, sms, email',
     tipo_origen: meta.tipo_origen || row.tipo_origen || 'curso_vida',

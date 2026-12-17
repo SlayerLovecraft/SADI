@@ -432,7 +432,7 @@ const CampaignsPage = () => {
     setRelaunchRetryUntilAnswer(campaign.reintentos ? true : true);
     setRelaunchMaxRetries(campaign.reintentos || 3);
     const ch = campaignDispatchService.extractCampaignChannels(campaign);
-    setRelaunchChannels({ call: ch.call, sms: ch.sms || true, email: ch.email || true });
+    setRelaunchChannels({ call: Boolean(ch.call), sms: Boolean(ch.sms), email: Boolean(ch.email) });
     setRelaunchDirectriz(
       campaign.directriz_ia ||
       campaign.contexto_agente ||
@@ -483,10 +483,11 @@ const CampaignsPage = () => {
       const updatedFields = {
         canales_detalle: { ...(selectedCampaign.canales_detalle || {}), ...msgEditChannels, whatsapp: false },
         canal: Object.keys(msgEditChannels).filter((k) => msgEditChannels[k]).join(', '),
-        directriz_ia: msgEditDirectriz.trim(),
-        mensaje_sms: msgEditSms.trim(),
-        asunto_email: msgEditEmailSubject.trim(),
-        mensaje_email: msgEditEmailBody.trim(),
+        directriz_ia: msgEditChannels.call ? msgEditDirectriz.trim() : '',
+        mensaje_sms: msgEditChannels.sms ? msgEditSms.trim() : '',
+        asunto_email: msgEditChannels.email ? msgEditEmailSubject.trim() : '',
+        mensaje_email: msgEditChannels.email ? msgEditEmailBody.trim() : '',
+        reintentos: msgEditChannels.call ? (selectedCampaign.reintentos || 3) : 0,
       };
       let updatedCampaign = { ...selectedCampaign, ...updatedFields };
 
@@ -618,15 +619,15 @@ const CampaignsPage = () => {
         lugar: newCampLugar,
         canal: Object.keys(newCampChannels).filter((k) => newCampChannels[k]).join(', '),
         canales_detalle: { ...newCampChannels, whatsapp: false },
-        directriz_ia: newCampDirectriz.trim(),
-        mensaje_sms: newCampSms.trim(),
-        asunto_email: newCampEmailSubject.trim(),
-        mensaje_email: newCampEmailBody.trim(),
+        directriz_ia: newCampChannels.call ? newCampDirectriz.trim() : '',
+        mensaje_sms: newCampChannels.sms ? newCampSms.trim() : '',
+        asunto_email: newCampChannels.email ? newCampEmailSubject.trim() : '',
+        mensaje_email: newCampChannels.email ? newCampEmailBody.trim() : '',
         fecha_programada: targetDate,
         fechas_ejecucion: [targetDate],
         config_frecuencia: { frequency: 'unica', selectedDates: [targetDate], summary: `Fecha única (${targetDate})` },
         horarios: ['08:00 AM'],
-        reintentos: 3,
+        reintentos: newCampChannels.call ? 3 : 0,
         estado: 'Programada',
         fecha_creacion: new Date().toISOString(),
         segmento_cursos: newCampCursoVida !== 'todos' ? [selectedCursoLabel] : ['Todos los Cursos de Vida (A - G)'],
@@ -733,13 +734,13 @@ const CampaignsPage = () => {
         fechas_ejecucion: relaunchSchedule.selectedDates,
         fecha_programada: relaunchSchedule.selectedDates[0] || new Date().toISOString().split('T')[0],
         horarios: relaunchFranjas,
-        reintentos: relaunchRetryUntilAnswer ? relaunchMaxRetries : 0,
+        reintentos: relaunchChannels.call && relaunchRetryUntilAnswer ? relaunchMaxRetries : 0,
         canales_detalle: { ...(selectedCampaign.canales_detalle || {}), ...relaunchChannels, whatsapp: false },
         canal: Object.keys(relaunchChannels).filter((k) => relaunchChannels[k]).join(', '),
-        directriz_ia: relaunchDirectriz.trim(),
-        mensaje_sms: relaunchSmsMessage.trim(),
-        asunto_email: relaunchEmailSubject.trim(),
-        mensaje_email: relaunchEmailBody.trim(),
+        directriz_ia: relaunchChannels.call ? relaunchDirectriz.trim() : '',
+        mensaje_sms: relaunchChannels.sms ? relaunchSmsMessage.trim() : '',
+        asunto_email: relaunchChannels.email ? relaunchEmailSubject.trim() : '',
+        mensaje_email: relaunchChannels.email ? relaunchEmailBody.trim() : '',
         estado: 'Programada',
         enviados: 0,
         entregados: 0,
@@ -1267,7 +1268,7 @@ const CampaignsPage = () => {
                     }`}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>📁 Paquete: Cursos de Vida</span>
+                  <span>Paquete: Cursos de Vida</span>
                   <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${campaignPackageFilter === 'cursos_vida' ? 'bg-blue-800 text-white' : 'bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-slate-200'
                     }`}>
                     {countCursosVida}
@@ -1283,7 +1284,7 @@ const CampaignsPage = () => {
                     }`}
                 >
                   <HeartPulse className="w-3.5 h-3.5" />
-                  <span>📁 Paquete: Grupos de Riesgo</span>
+                  <span>Paquete: Grupos de Riesgo</span>
                   <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${campaignPackageFilter === 'grupos_riesgo' ? 'bg-purple-900 text-white' : 'bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-slate-200'
                     }`}>
                     {countGruposRiesgo}
@@ -1352,6 +1353,10 @@ const CampaignsPage = () => {
                   const effectiveEstado = getEffectiveCampaignStatus(campaign);
                   const pkgType = getCampaignPackageType(campaign);
                   const isGrupoRiesgo = pkgType === 'grupo_riesgo';
+                  const activeChannels = campaignDispatchService.extractCampaignChannels(campaign);
+                  const showCallPreview = activeChannels.call && Boolean(campaign.directriz_ia);
+                  const showSmsPreview = activeChannels.sms && Boolean(campaign.mensaje_sms);
+                  const showEmailPreview = activeChannels.email && Boolean(campaign.asunto_email || campaign.mensaje_email);
 
                   return (
                     <motion.div
@@ -1436,18 +1441,45 @@ const CampaignsPage = () => {
                             </span>
                           </div>
 
-                          {/* Política Reintentos */}
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-gray-500 dark:text-slate-400">Reintentos por tandas:</span>
-                            <span className="font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/60 text-[11px]">
-                              {campaign.reintentos ? `Hasta ${campaign.reintentos} reintentos` : 'Hasta que conteste'}
-                            </span>
+                          {/* Canales activos configurados */}
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="text-gray-500 dark:text-slate-400">Canales activos:</span>
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              {activeChannels.call && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                  <PhoneCall className="w-3 h-3" /> Llamada IA
+                                </span>
+                              )}
+                              {activeChannels.sms && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                  <MessageSquare className="w-3 h-3" /> SMS
+                                </span>
+                              )}
+                              {activeChannels.email && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                  <Mail className="w-3 h-3" /> Correo E-mail
+                                </span>
+                              )}
+                              {!activeChannels.call && !activeChannels.sms && !activeChannels.email && (
+                                <span className="text-[10.5px] text-slate-400">Sin canales activos</span>
+                              )}
+                            </div>
                           </div>
 
-                          {/* Directriz IA / Contenido del Mensaje SMS y Correo */}
-                          {(campaign.directriz_ia || campaign.mensaje_sms || campaign.asunto_email || campaign.mensaje_email) && (
+                          {/* Política Reintentos (solo cuando Llamada IA está activa) */}
+                          {activeChannels.call && (
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-gray-500 dark:text-slate-400">Reintentos por tandas:</span>
+                              <span className="font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/60 text-[11px]">
+                                {campaign.reintentos ? `Hasta ${campaign.reintentos} reintentos` : 'Hasta que conteste'}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Previsualización estrictamente de los canales ACTIVOS */}
+                          {(showCallPreview || showSmsPreview || showEmailPreview) && (
                             <div className="space-y-1.5">
-                              {campaign.directriz_ia && (
+                              {showCallPreview && (
                                 <div className="bg-indigo-50/60 dark:bg-indigo-950/30 p-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 text-[11px] text-indigo-950 dark:text-indigo-200">
                                   <span className="font-extrabold uppercase text-[9.5px] tracking-wider inline-flex items-center gap-1 mr-1.5 text-indigo-700 dark:text-indigo-400">
                                     <PhoneCall className="w-3 h-3" /> Llamada IA:
@@ -1455,7 +1487,7 @@ const CampaignsPage = () => {
                                   <span className="line-clamp-2">{campaign.directriz_ia}</span>
                                 </div>
                               )}
-                              {campaign.mensaje_sms && (
+                              {showSmsPreview && (
                                 <div className="bg-emerald-50/60 dark:bg-emerald-950/30 p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 text-[11px] text-emerald-950 dark:text-emerald-200">
                                   <span className="font-extrabold uppercase text-[9.5px] tracking-wider inline-flex items-center gap-1 mr-1.5 text-emerald-700 dark:text-emerald-400">
                                     <MessageSquare className="w-3 h-3" /> SMS:
@@ -1463,7 +1495,7 @@ const CampaignsPage = () => {
                                   <span className="line-clamp-2">{campaign.mensaje_sms}</span>
                                 </div>
                               )}
-                              {(campaign.asunto_email || campaign.mensaje_email) && (
+                              {showEmailPreview && (
                                 <div className="bg-blue-50/60 dark:bg-blue-950/30 p-2.5 rounded-xl border border-blue-200/80 dark:border-blue-900/50 text-[11px] text-blue-950 dark:text-blue-200">
                                   <span className="font-extrabold uppercase text-[9.5px] tracking-wider inline-flex items-center gap-1 mr-1.5 text-blue-700 dark:text-blue-400">
                                     <Mail className="w-3 h-3" /> Correo:
@@ -1481,30 +1513,30 @@ const CampaignsPage = () => {
                           {campaign.last_dispatch_report && (
                             <div className="flex flex-wrap gap-1.5 pt-1">
                               {campaign.last_dispatch_report.call && (
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
                                   Number(campaign.last_dispatch_report.call.enviados || 0) > 0
                                     ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
                                     : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                                 }`}>
-                                  📞 Llamada: {Number(campaign.last_dispatch_report.call.enviados || 0) > 0 ? 'Iniciada (P.13)' : 'Fallida'}
+                                  <PhoneCall className="w-3 h-3" /> Llamada: {Number(campaign.last_dispatch_report.call.enviados || 0) > 0 ? 'Iniciada' : 'Fallida'}
                                 </span>
                               )}
                               {campaign.last_dispatch_report.sms && (
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
                                   Number(campaign.last_dispatch_report.sms.enviados || 0) > 0
                                     ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
                                     : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                                 }`}>
-                                  💬 SMS: {Number(campaign.last_dispatch_report.sms.enviados || 0) > 0 ? 'Enviado (P.13)' : 'Fallido'}
+                                  <MessageSquare className="w-3 h-3" /> SMS: {Number(campaign.last_dispatch_report.sms.enviados || 0) > 0 ? 'Enviado' : 'Fallido'}
                                 </span>
                               )}
                               {campaign.last_dispatch_report.email && (
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
                                   Number(campaign.last_dispatch_report.email.enviados || 0) > 0
                                     ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                                     : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                                 }`}>
-                                  📧 Correo: {Number(campaign.last_dispatch_report.email.enviados || 0) > 0 ? 'Enviado' : (campaign.last_dispatch_report.email.missingConfig ? 'Falta SMTP/Resend' : 'Fallido')}
+                                  <Mail className="w-3 h-3" /> Correo: {Number(campaign.last_dispatch_report.email.enviados || 0) > 0 ? 'Enviado' : (campaign.last_dispatch_report.email.missingConfig ? 'Pendiente config.' : 'Fallido')}
                                 </span>
                               )}
                             </div>

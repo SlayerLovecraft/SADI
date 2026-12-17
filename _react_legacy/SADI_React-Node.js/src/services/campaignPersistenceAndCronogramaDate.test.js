@@ -11,6 +11,7 @@ import {
   buildRichCampaignDbPayload,
   hydrateCampaignRow,
 } from '@/services/campaignService';
+import { extractCampaignChannels } from '@/services/campaignDispatchService';
 
 describe('Cronograma fecha real Colombia (meses y días pasados 1 a 1)', () => {
   it('extrae año, mes (0-index) y día reales en America/Bogota', () => {
@@ -112,5 +113,46 @@ describe('Persistencia real de Campañas en PostgreSQL VPS', () => {
     expect(hydrated.pacientes_detalle).toHaveLength(1);
     expect(hydrated.pacientes_detalle[0].documento).toBe('16889490');
     expect(hydrated._origin).toBe('sadi_db');
+  });
+
+  it('respeta canales INACTIVOS (ej. call: false) y elimina directriz_ia y reintentos en BD e hidratación', () => {
+    const dbRow = buildRichCampaignDbPayload(
+      {
+        nombre: 'Curso sobre la Importancia del Ejercicio para el Corazón',
+        canales_detalle: { call: false, sms: true, email: true, whatsapp: false },
+        canal: 'sms, email',
+        directriz_ia: 'Texto por defecto que no debe guardarse ni mostrarse',
+        mensaje_sms: 'Hola {nombre}, te invitamos.',
+        asunto_email: 'Invitación',
+        mensaje_email: 'Hola {paciente}',
+        reintentos: 3,
+        llamadas_ia_asignadas: 10,
+      },
+      'def18888-4d62-4ba8-ac78-19b9f5f2a6a8'
+    );
+
+    expect(dbRow.contexto_agente).toBe('');
+    expect(dbRow.participantes._sadi_meta.canales_detalle.call).toBe(false);
+    expect(dbRow.participantes._sadi_meta.directriz_ia).toBe('');
+    expect(dbRow.participantes._sadi_meta.reintentos).toBe(0);
+    expect(dbRow.participantes._sadi_meta.llamadas_ia_asignadas).toBe(0);
+    expect(dbRow.participantes._sadi_meta.canal).toBe('sms, email');
+
+    // Simular una campaña ya guardada previamente con texto viejo de directriz_ia pero call: false
+    const hydrated = hydrateCampaignRow({
+      ...dbRow,
+      id: '22222222-3333-4444-5555-666666666666',
+      contexto_agente: 'Texto legacy',
+    });
+    expect(hydrated.directriz_ia).toBe('');
+    expect(extractCampaignChannels(hydrated)).toEqual({ call: false, sms: true, email: true });
+    // Incluso si canal o llamadas_ia_asignadas tuvieran datos legacy, call: false prevalece
+    expect(
+      extractCampaignChannels({
+        canales_detalle: { call: false, sms: true, email: false },
+        canal: 'call, sms, email',
+        llamadas_ia_asignadas: 25,
+      })
+    ).toEqual({ call: false, sms: true, email: false });
   });
 });

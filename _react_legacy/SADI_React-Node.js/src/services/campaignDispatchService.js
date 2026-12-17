@@ -69,23 +69,22 @@ export function extractCampaignChannels(campaign) {
     : null;
   const canalStr = String(campaign?.canal || '').toLowerCase();
 
-  const hasSms = Boolean(
-    det?.sms === true ||
-    /\bsms\b/.test(canalStr) ||
-    Number(campaign?.sms_respaldo_asignados || 0) > 0
-  );
-  const hasEmail = Boolean(
-    det?.email === true ||
-    /(email|e-mail|correo|mail)/.test(canalStr)
-  );
-  const hasCall = Boolean(
-    det?.call === true ||
-    /(call|llamada|voz|ivr)/.test(canalStr) ||
-    Number(campaign?.llamadas_ia_asignadas || 0) > 0
-  );
+  // Cuando `canales_detalle` define explícitamente un booleano por canal, esa bandera
+  // es la fuente de verdad absoluta (evita que un canal marcado INACTIVO se reactive).
+  const hasSms = typeof det?.sms === 'boolean'
+    ? det.sms
+    : Boolean(/\bsms\b/.test(canalStr) || Number(campaign?.sms_respaldo_asignados || 0) > 0);
+
+  const hasEmail = typeof det?.email === 'boolean'
+    ? det.email
+    : Boolean(/(email|e-mail|correo|mail)/.test(canalStr));
+
+  const hasCall = typeof det?.call === 'boolean'
+    ? det.call
+    : Boolean(/(call|llamada|voz|ivr)/.test(canalStr) || Number(campaign?.llamadas_ia_asignadas || 0) > 0);
 
   // Si es una campaña legacy sin metadatos de canales pero tiene template_id (campañas SMS clásicas)
-  if (!hasSms && !hasEmail && !hasCall && campaign?.template_id) {
+  if (!det && !hasSms && !hasEmail && !hasCall && campaign?.template_id) {
     return { sms: true, email: false, call: false };
   }
   // WhatsApp se omite deliberadamente en esta etapa
