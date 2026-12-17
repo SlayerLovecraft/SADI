@@ -298,13 +298,13 @@ export default function Rias3280ManagementPage() {
               pacienteNombre: selectedPatient.nombre,
               documento: selectedPatient.documento,
               telefono: selectedPatient.telefono,
-              canal: 'Llamada Saliente GSM (Puerto 13)',
+              canal: 'Llamada Saliente IA',
               motivoContacto: `${selectedProgram.id} - ${selectedProgram.nombre}`,
               resultado: 'Efectiva',
               duracionSegundos: res.durationSeconds || 1,
               aceptoCita: true,
-              resumenClinico: res.summary || `Paciente ${selectedPatient.nombre} contactado exitosamente por Puerto 13 para ${selectedProgram.nombre} (Resolución 3280).`,
-              transcripcion: res.transcript || `Llamada completada por Puerto 13 (${res.durationSeconds || 1}s). Guión aplicado: ${compileDynamicScript()}`
+              resumenClinico: res.summary || `Paciente ${selectedPatient.nombre} contactado exitosamente para ${selectedProgram.nombre} (Resolución 3280).`,
+              transcripcion: res.transcript || `Llamada completada (${res.durationSeconds || 1}s). Guión aplicado: ${compileDynamicScript()}`
             });
             await loadLogs();
           } catch (logErr) {
@@ -314,14 +314,14 @@ export default function Rias3280ManagementPage() {
           const rem = res?.quota?.remaining_today ?? res?.quota?.remainingToday ?? dailyQuota.remainingToday;
           const cap = res?.quota?.daily_cap ?? res?.quota?.dailyCap ?? dailyQuota.dailyCap;
           toast({
-            title: "🟢 Llamada Individual Efectiva y Registrada",
-            description: `${selectedPatient.nombre} fue contactado correctamente por Puerto 13. Cupo diario restante: ${rem} / ${cap}.`
+            title: "Llamada Individual Efectiva y Registrada",
+            description: `${selectedPatient.nombre} fue contactado correctamente. Cupo diario restante: ${rem} / ${cap}.`
           });
         },
         onFailure: (res) => {
           toast({
             title: "Fallo al Contactar",
-            description: res?.message || `No se logró contactar a ${selectedPatient.nombre} por Puerto 13.`,
+            description: res?.message || `No se logró contactar a ${selectedPatient.nombre}.`,
             variant: "destructive"
           });
         }
@@ -329,11 +329,11 @@ export default function Rias3280ManagementPage() {
       return;
     }
 
-    // Canales de mensajería reales (SMS Puerto 13 / Correo E-mail). WhatsApp no disponible aún -> bloqueado.
+    // Canales de mensajería reales (SMS / Correo E-mail). WhatsApp no disponible aún -> bloqueado.
     if (selectedChannel === 'whatsapp' && !CHANNEL_AVAILABILITY.whatsapp) {
       toast({
         title: 'Canal WhatsApp no disponible',
-        description: 'La integración de WhatsApp aún no está habilitada. Usa Llamada IA (Puerto 13), SMS o Correo E-mail.',
+        description: 'La integración de WhatsApp aún no está habilitada. Usa Llamada IA, SMS o Correo E-mail.',
         variant: 'destructive',
       });
       return;
@@ -355,7 +355,7 @@ export default function Rias3280ManagementPage() {
         });
 
         if (!smsRes.success) {
-          throw new Error(smsRes.error || 'OpenVox no pudo despachar el SMS por Puerto 13');
+          throw new Error(smsRes.error || 'No se pudo despachar el SMS en este momento');
         }
 
         await roadmapService.registerIndividualCall({
@@ -363,18 +363,18 @@ export default function Rias3280ManagementPage() {
           pacienteNombre: selectedPatient.nombre,
           documento: selectedPatient.documento,
           telefono: selectedPatient.telefono,
-          canal: `SMS OpenVox (Puerto ${smsRes.winningPort || 13})`,
+          canal: 'SMS',
           motivoContacto: `${selectedProgram.id} - ${selectedProgram.nombre}`,
           resultado: 'Enviado',
           duracionSegundos: 0,
           aceptoCita: false,
-          resumenClinico: `SMS REAL despachado a ${selectedPatient.nombre} (${selectedPatient.telefono}) por Puerto ${smsRes.winningPort || 13}. ID Gateway: ${smsRes.gatewayMessageId || 'OK'}.`,
+          resumenClinico: `SMS despachado a ${selectedPatient.nombre} (${selectedPatient.telefono}).`,
           transcripcion: compiledMsg
         });
 
         toast({
-          title: `✅ SMS Enviado por Puerto ${smsRes.winningPort || 13}`,
-          description: `SMS entregado a ${selectedPatient.nombre} (${selectedPatient.telefono}). ID: ${smsRes.gatewayMessageId || 'OK'}.`
+          title: 'SMS Enviado',
+          description: `SMS entregado a ${selectedPatient.nombre} (${selectedPatient.telefono}).`
         });
         await loadLogs();
         return;
@@ -716,8 +716,8 @@ export default function Rias3280ManagementPage() {
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'call_ia', label: 'Llamada IA (P. 13)', icon: PhoneCall, available: CHANNEL_AVAILABILITY.call },
-                          { id: 'sms', label: 'SMS (P. 13)', icon: Send, available: CHANNEL_AVAILABILITY.sms },
+                          { id: 'call_ia', label: 'Llamada IA', icon: PhoneCall, available: CHANNEL_AVAILABILITY.call },
+                          { id: 'sms', label: 'SMS', icon: Send, available: CHANNEL_AVAILABILITY.sms },
                           { id: 'email', label: 'Correo E-mail', icon: Mail, available: CHANNEL_AVAILABILITY.email },
                           { id: 'whatsapp', label: 'WhatsApp (N/D)', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp },
                         ].map(ch => {
@@ -764,7 +764,7 @@ export default function Rias3280ManagementPage() {
                     {selectedChannel === 'call_ia' ? (
                       <LiveCallButton
                         callKey={selectedPatient?.id || 'rias-individual-dispatch'}
-                        idleLabel={`Llamar a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'} (Puerto 13)`}
+                        idleLabel={`Llamar a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`}
                         testId="rias-individual-call-btn"
                         onClick={handleDispatch}
                         disabled={!selectedProgram || !selectedPatient}
@@ -792,7 +792,7 @@ export default function Rias3280ManagementPage() {
                             ? (!String(selectedPatient?.email || '').includes('@')
                                 ? 'Paciente sin correo electrónico registrado'
                                 : `Enviar Correo E-mail a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`)
-                            : `Enviar SMS (Puerto 13) a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`}
+                            : `Enviar SMS a ${selectedPatient?.nombre?.split(' ')[0] || 'Paciente'}`}
                       </Button>
                     )}
 

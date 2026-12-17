@@ -276,7 +276,7 @@ const DoctorDashboardPage = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-black text-sm sm:text-base">
-                  Softphone Virtual desde PC (SIM 29–32) · Res. 3280
+                  Llamadas Directas desde PC · Atención PyP
                 </h3>
                 {unansweredRes3280Count > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white">
@@ -285,7 +285,7 @@ const DoctorDashboardPage = () => {
                 )}
               </div>
               <p className="text-xs text-sky-100/90 mt-0.5">
-                Llama directamente desde el micrófono de tu computador usando las SIM 29, 30, 31 y 32 del Gateway OpenVox y gestiona los pacientes remitidos que no contestaron llamadas de la Resolución 3280.
+                Llama directamente desde el micrófono de tu computador a través de SADI y gestiona los pacientes remitidos que no contestaron llamadas automáticas.
               </p>
             </div>
           </div>
@@ -294,7 +294,7 @@ const DoctorDashboardPage = () => {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs shrink-0 transition-colors"
           >
             <Phone className="h-4 w-4" />
-            Abrir Softphone SIM 29–32
+            Abrir Teléfono desde PC
             <ChevronRight className="h-4 w-4" />
           </Link>
         </div>
@@ -421,7 +421,7 @@ const DoctorDashboardPage = () => {
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           : 'bg-slate-200 text-slate-400 pointer-events-none'
                       }`}
-                      title="Llamar desde el micrófono de tu PC por SIM 29–32"
+                      title="Llamar desde el micrófono de tu computador"
                     >
                       <PhoneCall className="h-3.5 w-3.5" />
                       Llamar desde PC
@@ -434,7 +434,7 @@ const DoctorDashboardPage = () => {
                       size="sm"
                       className="h-7 px-3 font-semibold text-xs rounded-lg inline-flex items-center gap-1"
                       idleClassName="bg-blue-600 hover:bg-blue-700 text-white border-0"
-                      title="Llamar con Agente IA por Puerto 13 OpenVox"
+                      title="Llamar con Agente de Voz IA"
                       onClick={async () => {
                         if (user?.solo_lectura && !user?.puede_lanzar_llamadas) {
                           toast({
@@ -459,7 +459,7 @@ const DoctorDashboardPage = () => {
                               nombre: patient.nombre || patient.name,
                               documento: patient.documento || patient.document || '',
                               programa3280: patient.program || 'Valoración Preventiva Res. 3280',
-                              motivoLlamada: `Llamada Agente IA Puerto 13 · ${patient.curso_vida || 'Res. 3280'}`,
+                              motivoLlamada: `Llamada Agente IA · ${patient.curso_vida || 'Atención Preventiva'}`,
                               cursoVida: patient.curso_vida || patient.grupo_vida || '',
                               curso_vida: patient.curso_vida || patient.grupo_vida || '',
                               birthdate: patient.fecha_nacimiento || patient.birthdate || null,
@@ -471,14 +471,14 @@ const DoctorDashboardPage = () => {
                             antiVoicemailConfig: ivrScheduleService.getConfig(),
                             onSuccess: (res) => {
                               toast({
-                                title: 'Llamada con Agente completada (Puerto 13)',
+                                title: 'Llamada con Agente completada',
                                 description: `${patient.nombre || patient.name} atendido (${res.durationSeconds}s).`,
                               });
                             },
                             onFailure: (err) => {
                               toast({
                                 title: 'Fallo al Contactar',
-                                description: err?.message || `No se logró contactar a ${patient.nombre || patient.name} por Puerto 13.`,
+                                description: err?.message || `No se logró contactar a ${patient.nombre || patient.name}.`,
                                 variant: 'destructive',
                               });
                             },

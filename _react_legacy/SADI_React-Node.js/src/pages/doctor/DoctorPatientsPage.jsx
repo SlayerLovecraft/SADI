@@ -191,7 +191,7 @@ const DoctorPatientsPage = () => {
           nombre: patient.nombre || patient.name,
           documento: patient.documento || patient.document || patient.cc || '',
           programa3280: patient.program || 'Valoración Preventiva Res. 3280',
-          motivoLlamada: `Llamada Agente IA Puerto 13 · ${patient.curso_vida || 'Res. 3280'}`,
+          motivoLlamada: `Llamada Agente IA · ${patient.curso_vida || 'Atención Preventiva'}`,
           cursoVida: patient.curso_vida || patient.grupo_vida || '',
           curso_vida: patient.curso_vida || patient.grupo_vida || '',
           birthdate: patient.fecha_nacimiento || patient.birthdate || null,
@@ -206,14 +206,14 @@ const DoctorPatientsPage = () => {
         antiVoicemailConfig: ivrScheduleService.getConfig(),
         onSuccess: (res) => {
           toast({
-            title: "Llamada con Agente completada (Puerto 13)",
+            title: "Llamada con Agente completada",
             description: `${patient.nombre || patient.name} atendido (${res.durationSeconds}s). Cupo diario restante: ${res.quota?.remainingToday ?? 500} / ${res.quota?.dailyCap ?? 500}.`,
           });
         },
         onFailure: (err) => {
           toast({
             title: "Fallo al Contactar",
-            description: err?.message || `No se logró contactar a ${patient.nombre || patient.name} por Puerto 13.`,
+            description: err?.message || `No se logró contactar a ${patient.nombre || patient.name}.`,
             variant: "destructive",
           });
         },
@@ -422,7 +422,7 @@ const DoctorPatientsPage = () => {
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           : 'bg-slate-200 text-slate-400 pointer-events-none'
                       }`}
-                      title="Llamar desde el micrófono de tu PC por SIM 29–32"
+                      title="Llamar desde el micrófono de tu computador"
                     >
                       <PhoneCall className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">Llamar desde PC</span>
@@ -436,7 +436,7 @@ const DoctorPatientsPage = () => {
                       size="sm"
                       className="w-full h-9 px-2 font-bold text-[11px] xl:text-xs rounded-xl shadow-sm flex items-center justify-center gap-1 whitespace-nowrap"
                       idleClassName="bg-blue-600 hover:bg-blue-700 text-white border-0"
-                      title="Lanzar llamada automática con Agente de Voz IA por Puerto 13 OpenVox"
+                      title="Lanzar llamada automática con Agente de Voz IA"
                       testId={`agent-call-btn-${pid}`}
                     />
                   </div>

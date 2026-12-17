@@ -79,7 +79,7 @@ export default function UnansweredResolutionCallsPanel({ hospitalId = null }) {
       if (res.ok) {
         toast({
           title: 'Paciente remitido a Enfermería / Doctor',
-          description: `${item.patient_name} fue enviado a ${chosenDoc?.doctor_name || item.assigned_doctor_name} para llamada manual por SIM 29–32.`,
+          description: `${item.patient_name} fue enviado a ${chosenDoc?.doctor_name || item.assigned_doctor_name} para llamada directa desde su computador.`,
         });
         await loadList();
       } else {
@@ -146,7 +146,7 @@ export default function UnansweredResolutionCallsPanel({ hospitalId = null }) {
             </h3>
           </div>
           <p className="text-[11.5px] text-sky-100/90">
-            Detecta únicamente pacientes que no contestaron <strong>llamadas de la Resolución 3280</strong> (excluye campañas, SMS, correos y WhatsApp) y los envía al enfermero/a o doctor a cargo para llamada manual por <strong>SIM 29–32</strong>.
+            Detecta únicamente pacientes que no contestaron <strong>llamadas de la Resolución 3280</strong> (excluye campañas, SMS, correos y WhatsApp) y los envía al enfermero/a o auxiliar a cargo para llamada directa desde su <strong>computador</strong>.
           </p>
         </div>
 

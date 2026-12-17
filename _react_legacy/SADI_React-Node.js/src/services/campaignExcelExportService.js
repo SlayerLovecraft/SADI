@@ -212,7 +212,7 @@ function addSupportSheets(wb) {
 
   // 4. Parámetros (mismas filas B17=0.45, B21=500, B23=6 exactas del Excel)
   const wsPar = wb.addWorksheet('Parámetros');
-  wsPar.getCell('A1').value = 'Parámetros del gateway OpenVox (32 canales GSM · Puertos 29-32 Callers manuales)';
+  wsPar.getCell('A1').value = 'Parámetros del Motor de Asistentes IA SADI';
   wsPar.getCell('A1').font = { name: 'Calibri', size: 14, bold: true, color: { argb: EXCEL_PALETTE.NAVY_ARGB } };
   ['Parámetro', 'Valor', 'Nota'].forEach((h, i) => {
     const c = wsPar.getCell(3, i + 1);
@@ -222,13 +222,13 @@ function addSupportSheets(wb) {
     c.border = THIN_BORDER;
   });
   const paramRows = [
-    [4, 'Canales GSM simultáneos', EXCEL_PARAMS.gsmChannels, 'Gateway OpenVox 32 canales (1-28 automáticos, 29-32 callers manuales enfermería).', '0'],
+    [4, 'Líneas concurrentes del motor', EXCEL_PARAMS.gsmChannels, 'Motor de Asistentes IA SADI (canales automáticos y atención asistida).', '0'],
     [5, 'Duración máxima por llamada (min)', EXCEL_PARAMS.maxCallMin, 'Parámetro operativo.', '0'],
-    [6, 'Enfriamiento del módulo GSM entre llamadas (min)', EXCEL_PARAMS.cooldownMin, 'Parámetro operativo.', '0'],
-    [7, 'Ciclo por canal (min)', 5, 'Llamada + enfriamiento.', '0'],
+    [6, 'Intervalo de reposo entre llamadas (min)', EXCEL_PARAMS.cooldownMin, 'Parámetro operativo.', '0'],
+    [7, 'Ciclo por canal (min)', 5, 'Llamada + intervalo.', '0'],
     [8, 'Llamadas por canal por hora', 12, '', '0'],
-    [9, 'Capacidad del gateway por hora (llamadas)', 384, 'Todos los canales en paralelo.', '0'],
-    [10, 'Tope diario de llamadas (gateway)', EXCEL_PARAMS.dailyGatewayCap, 'Capacidad física máxima.', '#,##0'],
+    [9, 'Capacidad del motor por hora (llamadas)', 384, 'Todas las líneas en paralelo.', '0'],
+    [10, 'Tope diario máximo del motor', EXCEL_PARAMS.dailyGatewayCap, 'Capacidad instalada máxima.', '#,##0'],
     [15, 'Umbral de alerta de uso del tope', EXCEL_PARAMS.alertThreshold, 'Días con uso >= umbral se marcan como Alto.', '0%'],
     [17, 'Tasa esperada de contacto efectivo', EXCEL_PARAMS.expectedEffectiveRate, 'Editable para estimar contactos efectivos.', '0%'],
     [18, 'Presupuesto máximo diario total (COP)', EXCEL_PARAMS.dailyBudgetCop, 'Máximo $1.500.000 diarios entre todos los canales.', COP_FMT],

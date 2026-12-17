@@ -465,7 +465,7 @@ export default function StaffPatientInteractionsTable({
             </div>
             <div>
               <span className="text-[10px] text-gray-400 font-bold uppercase block">
-                Reproduciendo Grabación Real · GSM {OPENVOX_PORT_13.label}
+                Reproduciendo Grabación · Motor de Asistentes IA
               </span>
               <p className="text-xs font-bold text-gray-100">
                 Llamada con: {activeAudioPatient.nombre} · Coordinada por: {staffName}
@@ -539,7 +539,7 @@ export default function StaffPatientInteractionsTable({
                 <div className="space-y-2.5 bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 rounded-2xl max-h-72 overflow-y-auto font-mono text-[11px] border border-transparent dark:border-slate-800">
                   <div className="text-[10px] text-slate-400 font-bold pb-2 border-b border-slate-800 flex items-center justify-between">
                     <span>LOG AUDITABLE DE DIÁLOGO REAL</span>
-                    <span>CANAL: GSM {OPENVOX_PORT_13.label.toUpperCase()}</span>
+                    <span>CANAL: MOTOR DE ASISTENTES IA</span>
                   </div>
 
                   {selectedTranscript.data.dialogo.map((d, dIdx) => {

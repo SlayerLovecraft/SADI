@@ -144,6 +144,10 @@ export const EXCEL_CHANNEL_BY_LABEL = Object.freeze(
   }, {})
 );
 
+export function formatChannelUiLabel(label) {
+  return String(label || '').replace(/\s*\(VAPI\)/gi, '').trim();
+}
+
 export const EXCEL_CURSOS_VIDA = Object.freeze([
   'Primera infancia (0-5 años)',
   'Infancia (6-11 años)',

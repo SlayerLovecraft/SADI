@@ -15,7 +15,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react';
 import { CHANNEL_AVAILABILITY } from '@/lib/sadiCore';
-import { EXCEL_CHANNELS, EXCEL_PALETTE } from '@/services/sadiExcelTemplateConfig';
+import { EXCEL_CHANNELS, EXCEL_PALETTE, formatChannelUiLabel } from '@/services/sadiExcelTemplateConfig';
 
 function hexWithAlpha(hex, alpha = 1) {
   if (!hex || alpha >= 1) return hex;
@@ -137,13 +137,13 @@ export default function ExcelCronogramaTable({
                     ? 'text-slate-400 dark:text-slate-500'
                     : 'text-slate-700 dark:text-slate-200'
                 }`}
-                title={isWaDisabled ? 'Canal WhatsApp aún pendiente de habilitación en SADI' : ch.label}
+                title={isWaDisabled ? 'Canal WhatsApp aún pendiente de habilitación en SADI' : formatChannelUiLabel(ch.label)}
               >
                 <span
                   className="w-3.5 h-3 rounded-[2px] border border-black/15 shrink-0 inline-block"
                   style={{ backgroundColor: ch.color, opacity: isWaDisabled ? 0.45 : 1 }}
                 />
-                <span>{ch.label}</span>
+                <span>{formatChannelUiLabel(ch.label)}</span>
                 {isWaDisabled && (
                   <Lock className="w-2.5 h-2.5 text-slate-400 inline" />
                 )}
@@ -254,7 +254,7 @@ export default function ExcelCronogramaTable({
             </tr>
           </thead>
 
-          <tbody>
+          <tbody onMouseLeave={onCellLeave}>
             {loading ? (
               <tr>
                 <td colSpan={7 + weeks.length} className="py-10 text-center text-xs text-slate-400">
@@ -298,13 +298,13 @@ export default function ExcelCronogramaTable({
                         )}
                       </div>
                     </td>
-                    <td className={`sticky left-[312px] z-10 px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800 ${stickyBg}`}>
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[144px]" title={r.channel}>
+                    <td className={`sticky left-[312px] z-10 px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800 ${stickyBg}`} onMouseEnter={onCellLeave}>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[144px]" title={formatChannelUiLabel(r.channel)}>
                         <span
                           className="w-2.5 h-2.5 rounded-[2px] shrink-0"
                           style={{ backgroundColor: r.channelColor }}
                         />
-                        <span className="truncate">{r.channel}</span>
+                        <span className="truncate">{formatChannelUiLabel(r.channel)}</span>
                       </span>
                     </td>
                     <td className={`sticky left-[470px] z-10 px-2.5 py-1.5 text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 truncate max-w-[155px] ${stickyBg}`} title={r.cursoVida}>
@@ -316,12 +316,12 @@ export default function ExcelCronogramaTable({
                     <td className={`sticky left-[701px] z-10 px-1.5 py-1.5 text-center font-mono text-[10px] text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 ${stickyBg}`}>
                       {r.endLabel}
                     </td>
-                    <td className={`sticky left-[777px] z-10 px-1.5 py-1.5 text-center font-bold text-slate-800 dark:text-slate-200 border-r-2 border-slate-300 dark:border-slate-700 ${stickyBg}`}>
+                    <td className={`sticky left-[777px] z-10 px-1.5 py-1.5 text-center font-bold text-slate-800 dark:text-slate-200 border-r-2 border-slate-300 dark:border-slate-700 ${stickyBg}`} onMouseEnter={onCellLeave}>
                       {r.durationDays}
                     </td>
 
                     {weeks.map((w) => {
-                      const wc = r.weekCells?.[w.key];
+                      const wc = r.weekCells?.[w.key] || null;
                       const active = Boolean(wc?.active);
                       const count = Number(wc?.interventions || 0);
                       const cellBg = active
@@ -329,31 +329,32 @@ export default function ExcelCronogramaTable({
                         : w.isCurrentWeek
                           ? 'rgba(255, 227, 199, 0.45)'
                           : undefined;
+                      const payload = {
+                        mode: 'standard',
+                        row: r,
+                        week: w,
+                        cell: wc,
+                      };
                       return (
                         <td
                           key={`${r.id}-${w.key}`}
                           className={`p-0 h-full border-r ${
                             active
                               ? 'border-white/30 cursor-pointer hover:brightness-110 transition-[filter]'
-                              : 'border-slate-200/70 dark:border-slate-800'
+                              : 'border-slate-200/70 dark:border-slate-800 hover:bg-sky-100/60 dark:hover:bg-slate-800/80'
                           } text-center align-middle select-none`}
                           style={{ backgroundColor: cellBg }}
-                          onMouseEnter={(e) =>
-                            onCellEnter?.(e, {
-                              mode: 'standard',
-                              row: r,
-                              week: w,
-                              cell: wc,
-                            })
-                          }
-                          onMouseMove={onCellMove}
+                          onMouseEnter={(e) => onCellEnter?.(e, payload)}
+                          onMouseMove={(e) => onCellMove?.(e, payload)}
                           onMouseLeave={onCellLeave}
                         >
                           {active && count > 0 ? (
                             <div className="w-full h-full min-h-[28px] flex items-center justify-center text-[9.5px] font-extrabold text-white leading-none">
                               {count}
                             </div>
-                          ) : null}
+                          ) : (
+                            <div className="w-full h-full min-h-[28px]" />
+                          )}
                         </td>
                       );
                     })}
@@ -433,23 +434,29 @@ export default function ExcelCronogramaTable({
                       <td className={`sticky left-[701px] z-10 px-1.5 py-2 text-center font-mono text-[10px] text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 ${stickyBg}`}>
                         {cv.endLabel}
                       </td>
-                      <td className={`sticky left-[777px] z-10 px-1.5 py-2 text-center font-bold text-slate-800 dark:text-slate-200 border-r-2 border-slate-300 dark:border-slate-700 ${stickyBg}`}>
+                      <td className={`sticky left-[777px] z-10 px-1.5 py-2 text-center font-bold text-slate-800 dark:text-slate-200 border-r-2 border-slate-300 dark:border-slate-700 ${stickyBg}`} onMouseEnter={onCellLeave}>
                         {cv.durationDays || '—'}
                       </td>
 
                       {/* Celda semanal multi-canal: llena el 100% del recuadro contenedor con los colores Excel */}
                       {weeks.map((w) => {
-                        const wc = cv.weekCells?.[w.key];
+                        const wc = cv.weekCells?.[w.key] || { channels: [], byRiesgo: [], interventions: 0, uniquePatients: 0 };
                         const activeChs = wc?.channels || [];
                         const hasChs = activeChs.length > 0;
                         const multiBg = buildFullCellMultiChannelBg(activeChs);
+                        const payload = {
+                          mode: 'consolidated',
+                          course: cv,
+                          week: w,
+                          cell: wc,
+                        };
                         return (
                           <td
                             key={`${cv.cursoKey}-${w.key}`}
                             className={`p-0 h-full border-r ${
                               hasChs
                                 ? 'border-white/30 cursor-pointer hover:brightness-110 transition-[filter]'
-                                : 'border-slate-200/70 dark:border-slate-800'
+                                : 'border-slate-200/70 dark:border-slate-800 hover:bg-sky-100/60 dark:hover:bg-slate-800/80'
                             } align-middle select-none`}
                             style={{
                               background: hasChs
@@ -458,19 +465,12 @@ export default function ExcelCronogramaTable({
                                   ? 'rgba(255, 227, 199, 0.45)'
                                   : undefined,
                             }}
-                            onMouseEnter={(e) =>
-                              onCellEnter?.(e, {
-                                mode: 'consolidated',
-                                course: cv,
-                                week: w,
-                                cell: wc,
-                              })
-                            }
-                            onMouseMove={onCellMove}
+                            onMouseEnter={(e) => onCellEnter?.(e, payload)}
+                            onMouseMove={(e) => onCellMove?.(e, payload)}
                             onMouseLeave={onCellLeave}
                           >
                             {hasChs ? (
-                              <div className="h-full w-full flex flex-col justify-stretch">
+                              <div className="h-full w-full min-h-[34px] flex flex-col justify-stretch">
                                 {activeChs.map((chSeg) => (
                                   <div
                                     key={chSeg.key}
@@ -480,7 +480,9 @@ export default function ExcelCronogramaTable({
                                   </div>
                                 ))}
                               </div>
-                            ) : null}
+                            ) : (
+                              <div className="h-full w-full min-h-[34px]" />
+                            )}
                           </td>
                         );
                       })}
@@ -515,7 +517,7 @@ export default function ExcelCronogramaTable({
                             <td className="sticky left-[701px] z-10 px-1.5 py-1 text-center font-mono text-[9.5px] text-slate-500 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
                               {sc.endLabel}
                             </td>
-                            <td className="sticky left-[777px] z-10 px-1.5 py-1 text-center font-semibold text-slate-600 dark:text-slate-300 border-r-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                            <td className="sticky left-[777px] z-10 px-1.5 py-1 text-center font-semibold text-slate-600 dark:text-slate-300 border-r-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900" onMouseEnter={onCellLeave}>
                               {sc.durationDays || '—'}
                             </td>
                             {weeks.map((w) => {
@@ -526,19 +528,46 @@ export default function ExcelCronogramaTable({
                                 : w.isCurrentWeek
                                   ? 'rgba(255, 227, 199, 0.35)'
                                   : undefined;
+                              const subPayload = {
+                                mode: 'consolidated',
+                                course: cv,
+                                subLabel: `Canal: ${formatChannelUiLabel(sc.name)}`,
+                                week: w,
+                                cell: {
+                                  channels: active
+                                    ? [{
+                                        key: sc.channelKey,
+                                        label: formatChannelUiLabel(sc.name),
+                                        color: sc.channelColor,
+                                        interventions: Number(wc?.interventions || 0),
+                                        uniquePatients: Number(wc?.uniquePatients || 0),
+                                        plannedCampaign: wc?.planned ? 1 : 0,
+                                        plannedResolution: 0,
+                                      }]
+                                    : [],
+                                  byRiesgo: [],
+                                },
+                              };
                               return (
                                 <td
                                   key={`${cv.cursoKey}-${sc.channelKey}-${w.key}`}
                                   className={`p-0 h-full border-r ${
-                                    active ? 'border-white/30' : 'border-slate-200/60 dark:border-slate-800'
+                                    active
+                                      ? 'border-white/30 cursor-pointer hover:brightness-110'
+                                      : 'border-slate-200/60 dark:border-slate-800 hover:bg-sky-100/60 dark:hover:bg-slate-800/80'
                                   } text-center align-middle select-none`}
                                   style={{ backgroundColor: cellBg }}
+                                  onMouseEnter={(e) => onCellEnter?.(e, subPayload)}
+                                  onMouseMove={(e) => onCellMove?.(e, subPayload)}
+                                  onMouseLeave={onCellLeave}
                                 >
                                   {active && wc.interventions > 0 ? (
-                                    <div className="w-full h-full flex items-center justify-center text-[8.5px] font-bold text-white leading-none">
+                                    <div className="w-full h-full min-h-[24px] flex items-center justify-center text-[8.5px] font-bold text-white leading-none">
                                       {wc.interventions}
                                     </div>
-                                  ) : null}
+                                  ) : (
+                                    <div className="w-full h-full min-h-[24px]" />
+                                  )}
                                 </td>
                               );
                             })}
@@ -568,7 +597,7 @@ export default function ExcelCronogramaTable({
                             <td className="sticky left-[701px] z-10 px-1.5 py-1 text-center font-mono text-[9.5px] text-slate-500 border-r border-slate-200 dark:border-slate-800 bg-amber-50/60 dark:bg-slate-900">
                               {sr.endLabel}
                             </td>
-                            <td className="sticky left-[777px] z-10 px-1.5 py-1 text-center font-semibold text-slate-600 dark:text-slate-300 border-r-2 border-slate-300 dark:border-slate-700 bg-amber-50/60 dark:bg-slate-900">
+                            <td className="sticky left-[777px] z-10 px-1.5 py-1 text-center font-semibold text-slate-600 dark:text-slate-300 border-r-2 border-slate-300 dark:border-slate-700 bg-amber-50/60 dark:bg-slate-900" onMouseEnter={onCellLeave}>
                               {sr.durationDays || '—'}
                             </td>
                             {weeks.map((w) => {
@@ -580,19 +609,38 @@ export default function ExcelCronogramaTable({
                                 : w.isCurrentWeek
                                   ? 'rgba(255, 227, 199, 0.35)'
                                   : undefined;
+                              const riskPayload = {
+                                mode: 'consolidated',
+                                course: cv,
+                                subLabel: `Grupo de riesgo: ${sr.name}`,
+                                week: w,
+                                cell: {
+                                  channels: chs,
+                                  byRiesgo: active
+                                    ? [{ id: sr.id, nombre: sr.name, interventions: Number(rc?.interventions || 0) }]
+                                    : [],
+                                },
+                              };
                               return (
                                 <td
                                   key={`${cv.cursoKey}-rg-${sr.id}-${w.key}`}
                                   className={`p-0 h-full border-r ${
-                                    active ? 'border-white/30' : 'border-slate-200/50 dark:border-slate-800'
+                                    active
+                                      ? 'border-white/30 cursor-pointer hover:brightness-110'
+                                      : 'border-slate-200/50 dark:border-slate-800 hover:bg-sky-100/60 dark:hover:bg-slate-800/80'
                                   } text-center align-middle select-none`}
                                   style={{ backgroundColor: cellBg }}
+                                  onMouseEnter={(e) => onCellEnter?.(e, riskPayload)}
+                                  onMouseMove={(e) => onCellMove?.(e, riskPayload)}
+                                  onMouseLeave={onCellLeave}
                                 >
                                   {active && rc.interventions > 0 ? (
-                                    <div className="w-full h-full flex items-center justify-center text-[8.5px] font-bold text-white leading-none">
+                                    <div className="w-full h-full min-h-[24px] flex items-center justify-center text-[8.5px] font-bold text-white leading-none">
                                       {rc.interventions}
                                     </div>
-                                  ) : null}
+                                  ) : (
+                                    <div className="w-full h-full min-h-[24px]" />
+                                  )}
                                 </td>
                               );
                             })}

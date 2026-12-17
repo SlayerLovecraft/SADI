@@ -564,17 +564,21 @@ export const AuthProvider = ({ children }) => {
 
   const registerHospital = async (hospitalData) => {
     try {
-      console.log('📝 Registrando hospital:', hospitalData.email);
-
       const result = await authService.registerHospital(hospitalData);
 
       if (result.success) {
+        if (result.user) {
+          setUser(result.user);
+          try {
+            localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(result.user));
+          } catch { /* ignore */ }
+        }
         toast({
-          title: "Registro exitoso",
-          description: result.message || `Se ha enviado un correo de verificación a ${hospitalData.email}`,
-          duration: 10000,
+          title: "Registro institucional exitoso",
+          description: result.message || `Bienvenido ${hospitalData.name}`,
+          duration: 8000,
         });
-        return { success: true };
+        return { success: true, user: result.user };
       }
 
       toast({
@@ -586,14 +590,14 @@ export const AuthProvider = ({ children }) => {
       return result;
 
     } catch (error) {
-      console.error('❌ Error registrando hospital:', error);
-      
+      console.error('Error registrando hospital:', error);
+
       toast({
         title: "Error en el registro",
         description: error.message || "Error al registrar hospital",
         variant: "destructive",
       });
-      
+
       return { success: false, error: error.message };
     }
   };

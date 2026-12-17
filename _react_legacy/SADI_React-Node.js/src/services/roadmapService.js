@@ -558,7 +558,7 @@ export const roadmapService = {
           return {
             id: `vapi_${s.id}`,
             patient_id: s.patient_id || null,
-            canal: 'Llamada Saliente GSM (Puerto 13)',
+            canal: 'Llamada Saliente IA',
             motivo_contacto: s.motivo_llamada || 'Demanda Inducida Individual Res. 3280',
             telefono_destino: s.telefono_llamado || '',
             duracion_segundos: Number(s.duracion_segundos || 0),
@@ -688,7 +688,7 @@ export const roadmapService = {
           documento: resolvedDoc,
           telefono: log.telefono_destino || pat?.phone || log.phone || 'Sin teléfono',
           email: pat?.email || null,
-          canal: log.canal || 'Llamada Saliente GSM (Puerto 13)',
+          canal: log.canal || 'Llamada Saliente IA',
           motivoContacto: log.motivo_contacto || 'Demanda Inducida Individual Res. 3280',
           resultado: log.resultado_contacto === 'Enviado' ? 'Enviado' : (isEfectiva ? 'Efectiva' : (log.resultado_contacto || 'No Contesta')),
           duracionSegundos: Number(log.duracion_segundos ?? 0),
@@ -714,7 +714,7 @@ export const roadmapService = {
       const now = new Date().toISOString();
       const newEntry = {
         patient_id: callData.patientId || null,
-        canal: callData.canal || 'Llamada Saliente GSM (Puerto 13)',
+        canal: callData.canal || 'Llamada Saliente IA',
         motivo_contacto: callData.motivoContacto || 'Demanda Inducida Individual Res. 3280',
         telefono_destino: callData.telefono,
         duracion_segundos: callData.duracionSegundos || 45,

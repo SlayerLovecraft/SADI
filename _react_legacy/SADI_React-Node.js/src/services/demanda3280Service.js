@@ -161,7 +161,7 @@ export const demanda3280Service = {
           diaNumero: assignedDay.dayNum,
           horaProgramada: assignedSlot.hora,
           timestampOrden: `${assignedDay.dateStr} ${assignedSlot.hora}`,
-          canal: 'Llamada (Puerto 13)',
+          canal: 'Llamada IA',
           canalId: 'call_ia',
           estado,
           intentos: estado === 'Confirmada' ? 1 : estado === 'Reagendada' ? 2 : 0,
@@ -411,7 +411,7 @@ export const demanda3280Service = {
         diaNumero: assignedDay.dayNum,
         horaProgramada: assignedSlot.hora,
         timestampOrden: `${assignedDay.dateStr} ${assignedSlot.hora}`,
-        canal: 'Llamada (Puerto 13)',
+        canal: 'Llamada IA',
         canalId: 'call_ia',
         estado: estado,
         intentos: estado === 'Confirmada' ? 1 : estado === 'Reagendada' ? 2 : 0,
@@ -456,7 +456,7 @@ export const demanda3280Service = {
           const canalLabel = camp.canal === 'SMS' ? 'SMS' 
             : camp.canal === 'EMAIL' ? 'E-mail' 
             : camp.canal === 'WHATSAPP' ? 'WhatsApp' 
-            : 'Llamada (Puerto 13)';
+            : 'Llamada IA';
 
           allInteractions.push({
             id: `inter-camp-${camp.id || cIdx}-${patient.id}-${pIdx}`,
@@ -522,7 +522,7 @@ export const demanda3280Service = {
           diaNumero: parseInt(logDateStr.split('-')[2]) || 1,
           horaProgramada: logTimeStr,
           timestampOrden: `${logDateStr} ${logTimeStr}`,
-          canal: log.canal || 'Llamada (Puerto 13)',
+          canal: log.canal || 'Llamada IA',
           canalId: 'call_ia',
           estado: log.resultado === 'Efectiva' ? 'Confirmada' : 'No Contesta',
           intentos: 1,

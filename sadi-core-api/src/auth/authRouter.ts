@@ -168,6 +168,178 @@ export function createAuthRouter(engine: PgEngine): Router {
     }
   });
 
+  // POST /auth/register-hospital — registro completo y transaccional de Hospital / ESE / IPS
+  router.post("/register-hospital", async (req: Request, res: Response) => {
+    const client = await engine.pool.connect();
+    try {
+      const body = req.body || {};
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const name = String(body.name || "").trim();
+      const nit = String(body.nit || "").trim();
+      const repsCode = String(body.reps_code || "").trim() || null;
+      const institutionType = String(body.institution_type || "ESE Municipal").trim();
+      const complexityLevel = String(body.complexity_level || "").trim() || null;
+      const country = String(body.country || "Colombia").trim();
+      const department = String(body.department || "").trim();
+      const city = String(body.city || "").trim();
+      const address = String(body.address || "").trim();
+      const phone = String(body.phone || "").trim() || null;
+      const contactName = String(body.contact_name || "").trim() || null;
+      const estimatedPopulationRaw = body.estimated_population;
+      const estimatedPopulation =
+        estimatedPopulationRaw !== null && estimatedPopulationRaw !== undefined && String(estimatedPopulationRaw).trim() !== ""
+          ? Math.max(0, Math.round(Number(estimatedPopulationRaw)))
+          : null;
+      const offersHomeCare = Boolean(body.offers_home_care);
+      const offersWhatsapp = Boolean(body.offers_whatsapp);
+      const wantsWhatsappAddon = offersWhatsapp
+        ? null
+        : body.wants_whatsapp_addon === null || body.wants_whatsapp_addon === undefined
+          ? null
+          : Boolean(body.wants_whatsapp_addon);
+      const whatsappNumber = offersWhatsapp ? (String(body.whatsapp_number || "").trim() || null) : null;
+
+      if (!name || !nit || !address || !country || !department || !city) {
+        return res.status(400).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "Nombre, NIT, dirección y localidad (país, departamento y ciudad) son obligatorios." },
+        });
+      }
+      if (!email || !email.includes("@")) {
+        return res.status(400).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "Ingresa un correo electrónico institucional válido." },
+        });
+      }
+      if (password.length < 6) {
+        return res.status(400).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "La contraseña debe tener al menos 6 caracteres." },
+        });
+      }
+      if (!offersWhatsapp && wantsWhatsappAddon === null) {
+        return res.status(400).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "Indica si deseas habilitar el servicio de atención por WhatsApp con SADI." },
+        });
+      }
+
+      const [dupHosp, dupAuth, dupStaff] = await Promise.all([
+        client.query("SELECT hospital_id FROM public.hospitals WHERE lower(email) = $1 LIMIT 1", [email]),
+        client.query("SELECT id FROM auth.users WHERE lower(email) = $1 LIMIT 1", [email]),
+        client.query("SELECT doctor_id FROM public.staff WHERE lower(doctor_email) = $1 LIMIT 1", [email]),
+      ]);
+
+      if (dupHosp.rows.length > 0 || dupAuth.rows.length > 0) {
+        return res.status(409).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "Ya existe una institución o cuenta registrada con este correo electrónico." },
+        });
+      }
+      if (dupStaff.rows.length > 0) {
+        return res.status(409).json({
+          data: { user: null, session: null, hospital: null },
+          error: { message: "Este correo ya pertenece a una cuenta de Auxiliares de Enfermería." },
+        });
+      }
+
+      const hospitalId = crypto.randomUUID();
+      const hash = await bcrypt.hash(password, 10);
+      const userMeta = {
+        sub: hospitalId,
+        email,
+        role: "hospital_admin",
+        hospital_id: hospitalId,
+        hospital_name: name,
+        nit,
+        country,
+        department,
+        city,
+        email_verified: true,
+      };
+
+      await client.query("BEGIN");
+
+      const authIns = await client.query(
+        `INSERT INTO auth.users (
+           id, aud, role, email, encrypted_password, email_confirmed_at,
+           raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+         )
+         VALUES ($1, 'authenticated', 'authenticated', $2, $3, now(), $4::jsonb, $5::jsonb, now(), now())
+         RETURNING *`,
+        [
+          hospitalId,
+          email,
+          hash,
+          JSON.stringify({ provider: "email", providers: ["email"] }),
+          JSON.stringify(userMeta),
+        ],
+      );
+
+      const hospIns = await client.query(
+        `INSERT INTO public.hospitals (
+           hospital_id, name, email, password_hash, nit, reps_code,
+           institution_type, complexity_level, country, department, city, address,
+           phone, contact_name, estimated_population,
+           offers_home_care, offers_whatsapp, wants_whatsapp_addon, whatsapp_number,
+           created_at, updated_at
+         )
+         VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11, $12,
+           $13, $14, $15,
+           $16, $17, $18, $19,
+           now(), now()
+         )
+         RETURNING *`,
+        [
+          hospitalId,
+          name,
+          email,
+          hash,
+          nit,
+          repsCode,
+          institutionType,
+          complexityLevel,
+          country,
+          department,
+          city,
+          address,
+          phone,
+          contactName,
+          Number.isFinite(estimatedPopulation) ? estimatedPopulation : null,
+          offersHomeCare,
+          offersWhatsapp,
+          wantsWhatsappAddon,
+          whatsappNumber,
+        ],
+      );
+
+      await client.query("COMMIT");
+
+      const payload = buildSessionPayload(authIns.rows[0], hospitalId);
+      const hospRow = { ...hospIns.rows[0] };
+      delete hospRow.password_hash;
+
+      return res.status(201).json({
+        data: {
+          ...payload,
+          hospital: hospRow,
+        },
+        error: null,
+      });
+    } catch (err: any) {
+      await client.query("ROLLBACK").catch(() => null);
+      return res.status(500).json({
+        data: { user: null, session: null, hospital: null },
+        error: { message: err?.message || "Error interno registrando la institución." },
+      });
+    } finally {
+      client.release();
+    }
+  });
+
   // GET /auth/user — reemplaza supabase.auth.getUser
   router.get("/user", async (req: Request, res: Response) => {
     const claims = verifyAccessToken(req.headers.authorization);

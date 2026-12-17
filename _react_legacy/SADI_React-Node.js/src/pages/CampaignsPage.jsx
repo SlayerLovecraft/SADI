@@ -802,7 +802,7 @@ const CampaignsPage = () => {
     toast({
       title: updated.isLiveEnabled ? "Modo En Vivo Activado" : "Modo Standby Seguro Activado",
       description: updated.isLiveEnabled
-        ? "Las tandas de llamadas salientes se emitirán automáticamente al Gateway GSM."
+        ? "Las tandas de llamadas salientes se emitirán automáticamente mediante el Motor de Asistentes IA."
         : "El sistema está en pausa segura. Las tandas requieren ejecución manual.",
     });
   };
@@ -854,7 +854,7 @@ const CampaignsPage = () => {
         const rem = res?.quota?.remaining_today ?? res?.quota?.remainingToday ?? dailyQuota.remainingToday;
         const cap = res?.quota?.daily_cap ?? res?.quota?.dailyCap ?? dailyQuota.dailyCap;
         toast({
-          title: "🟢 Llamada de Campaña Exitosa (Puerto 13)",
+          title: "Llamada de Campaña Exitosa",
           description: `${item.nombre} fue contactado correctamente. Cupo diario restante: ${rem} / ${cap}.`,
         });
       },
@@ -872,7 +872,7 @@ const CampaignsPage = () => {
         });
         toast({
           title: "Fallo al Contactar",
-          description: res?.message || `No se logró contactar a ${item.nombre} por Puerto 13.`,
+          description: res?.message || `No se logró contactar a ${item.nombre}.`,
           variant: "destructive",
         });
       },
@@ -939,7 +939,7 @@ const CampaignsPage = () => {
                 Resolución 3280 de 2018 • Motor de Campañas y Relanzamientos
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                Gateway GSM 32 Canales
+                Motor de Asistentes IA
               </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight flex items-center gap-3">
@@ -1620,7 +1620,7 @@ const CampaignsPage = () => {
                           className="text-xs font-bold rounded-xl gap-1"
                           idleClassName="bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800/60 hover:bg-blue-50 dark:hover:bg-slate-700"
                           iconClassName="w-3 h-3 shrink-0"
-                          title={`Llamar a ${item.nombre} (${item.telefono}) por Puerto 13`}
+                          title={`Llamar a ${item.nombre} (${item.telefono})`}
                         />
                       </div>
                     </div>
@@ -1669,7 +1669,7 @@ const CampaignsPage = () => {
                       className="text-xs font-bold rounded-xl gap-1"
                       idleClassName="bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/60"
                       iconClassName="w-3.5 h-3.5 shrink-0"
-                      title={`Reintentar llamada a ${item.nombre} (${item.telefono}) por Puerto 13`}
+                      title={`Reintentar llamada a ${item.nombre} (${item.telefono})`}
                     />
                   </div>
                 ))}
@@ -1693,7 +1693,7 @@ const CampaignsPage = () => {
             <div>
               <h3 className="text-base font-bold text-gray-900 dark:text-white">Parámetros del Motor de Emisión</h3>
               <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
-                Configuración del hardware GSM, franjas horarias y políticas de reintento.
+                Configuración del motor multicanal, franjas horarias y políticas de reintento.
               </p>
             </div>
 
@@ -1725,9 +1725,9 @@ const CampaignsPage = () => {
               </div>
 
               <div className="p-4 bg-indigo-50/50 dark:bg-indigo-950/35 rounded-2xl border border-indigo-200 dark:border-indigo-800/60">
-                <span className="font-bold text-indigo-950 dark:text-indigo-200 block mb-1">Gateway GSM 32 Canales:</span>
+                <span className="font-bold text-indigo-950 dark:text-indigo-200 block mb-1">Motor de Asistentes IA:</span>
                 <span className="text-indigo-800 dark:text-indigo-300 leading-relaxed block">
-                  OpenVox GSM conectado vía Asterisk PJSIP/ARI + Vapi. Detección Pre-Answer (<code>SIP 183</code>) y corte silencioso antes del cobro carrier.
+                  Orquestación inteligente multicanal con voz conversacional natural, optimización automática de contacto efectivo y descarte instantáneo de buzones de voz.
                 </span>
               </div>
             </div>
@@ -1736,7 +1736,7 @@ const CampaignsPage = () => {
               <div>
                 <span className="font-bold text-gray-900 dark:text-white block">Modo de Operación del Motor:</span>
                 <span className="text-gray-500 dark:text-slate-400">
-                  {config.isLiveEnabled ? 'Las campañas programadas se emiten automáticamente al Gateway GSM.' : 'Modo Standby Seguro activo para validación clínica previa.'}
+                  {config.isLiveEnabled ? 'Las campañas programadas se emiten automáticamente mediante el Motor de Asistentes IA.' : 'Modo Standby Seguro activo para validación clínica previa.'}
                 </span>
               </div>
               <Button
@@ -1782,7 +1782,7 @@ const CampaignsPage = () => {
                   <div className="flex justify-between border-b border-slate-200 dark:border-slate-700 pb-1.5">
                     <span className="text-slate-500 dark:text-slate-400">Canales Autorizados:</span>
                     <strong className="text-slate-800 dark:text-slate-100">
-                      {selectedCampaign?.canal || 'Llamada IA (Puerto 13), SMS, Correo E-mail'}
+                      {selectedCampaign?.canal || 'Llamada IA, SMS, Correo E-mail'}
                     </strong>
                   </div>
                   {selectedCampaign?.directriz_ia && (
@@ -1938,7 +1938,7 @@ const CampaignsPage = () => {
                   Redactar / Editar Mensaje de Campaña
                 </DialogTitle>
                 <DialogDescription className="text-xs text-slate-300 mt-1">
-                  {selectedCampaign.nombre} · Edita el texto del SMS (Puerto 13) y el Correo Electrónico que recibirán los pacientes.
+                  {selectedCampaign.nombre} · Edita el texto del SMS y el Correo Electrónico que recibirán los pacientes.
                 </DialogDescription>
               </div>
               <div className="p-5">
@@ -1997,7 +1997,7 @@ const CampaignsPage = () => {
                   Nueva Campaña con Mensaje (SMS y Correo)
                 </DialogTitle>
                 <DialogDescription className="text-xs text-slate-300 mt-1">
-                  Si la fecha de arranque es HOY ({campaignDispatchService.getColombiaTodayIso()}), los SMS (Puerto 13) y Correos se disparan automáticamente al guardar.
+                  Si la fecha de arranque es HOY ({campaignDispatchService.getColombiaTodayIso()}), los SMS y Correos se disparan automáticamente al guardar.
                 </DialogDescription>
               </div>
               <div className="p-5 space-y-4">

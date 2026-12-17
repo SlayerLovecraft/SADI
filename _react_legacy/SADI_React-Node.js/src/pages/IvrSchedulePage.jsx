@@ -393,9 +393,9 @@ export default function IvrSchedulePage() {
       if (!r) return 'Sin respuesta del destino';
       const low = r.toLowerCase();
       if (low.includes('silence-timed-out')) return 'Línea en silencio sin respuesta del paciente (reintento programado)';
-      if (low.includes('408')) return 'Timeout SIP 408 en troncal Issabel / OpenVox (se aplicó failover GSM)';
-      if (low.includes('503')) return 'Troncal SIP / OpenVox devolvió SIP 503 (se intentó failover GSM; verificar Issabel/SIM)';
-      if (low.includes('failed-to-connect')) return 'Troncal SIP no logró enlazar la llamada (Issabel -> OpenVox)';
+      if (low.includes('408')) return 'Tiempo de espera agotado en la red telefónica (se programó reintento)';
+      if (low.includes('503')) return 'Canal telefónico temporalmente ocupado (se programó reintento)';
+      if (low.includes('failed-to-connect')) return 'No se logró enlazar la llamada con el operador del paciente';
       if (low.includes('486') || low.includes('busy')) return 'Línea del paciente ocupada o rechazada';
       if (low.includes('voicemail') || low.includes('machine') || low.includes('buzon')) return 'Buzón de voz detectado';
       if (low.includes('did-not-answer') || low.includes('no-answer') || low.includes('timeout')) return 'Paciente no contestó';
@@ -415,7 +415,7 @@ export default function IvrSchedulePage() {
       humanEscalated: 0,
       currentPatientName: batch.items[0]?.nombre || '',
       currentPatientDoc: batch.items[0]?.documento || '',
-      currentPhase: 'Iniciando llamada Res. 3280 (OpenVox Puerto 13)...',
+      currentPhase: 'Iniciando llamada automática...',
       slotHora: batch.slotHora || '',
     }));
 
@@ -438,7 +438,7 @@ export default function IvrSchedulePage() {
             ...prev,
             currentPatientName: item.nombre || 'Paciente',
             currentPatientDoc: item.documento || '',
-            currentPhase: `Marcando (${i + 1}/${total}) por OpenVox ${portCfg.label} (${portCfg.callerNumber})...`,
+            currentPhase: `Marcando (${i + 1}/${total})...`,
           }));
 
           callRes = await liveCallLifecycleService.executeLiveCall({
@@ -447,7 +447,7 @@ export default function IvrSchedulePage() {
             antiVoicemailConfig: config,
             openLogWindow: false,
             suppressFailoverSideEffects: hasNextTrunk,
-            uiOrigin: `Cronograma Res. 3280 (OpenVox ${portCfg.label})`,
+            uiOrigin: 'Cronograma Res. 3280',
             buttonLabel: 'Activar y Lanzar Resolución 3280',
             patientData: {
               patientId: item.patientId || item.pacienteId || null,
@@ -474,10 +474,10 @@ export default function IvrSchedulePage() {
             },
             onStateChange: (st) => {
               const phaseLabels = {
-                calling: `Marcando por OpenVox ${portCfg.label} (${portCfg.callerNumber})...`,
-                in_call: `En llamada activa por OpenVox ${portCfg.label} (Res. 3280)...`,
+                calling: 'Marcando al paciente...',
+                in_call: 'En llamada activa con Asistente IA...',
                 ending: 'Finalizando, guardando memoria y asignando próximo puesto...',
-                failed: `Sin contacto en OpenVox ${portCfg.label}`,
+                failed: 'Sin contacto con el paciente',
               };
               setResolutionDispatchState((prev) => ({
                 ...prev,
@@ -763,7 +763,7 @@ export default function IvrSchedulePage() {
         const rem = res?.quota?.remaining_today ?? res?.quota?.remainingToday ?? dailyQuota.remainingToday;
         const cap = res?.quota?.daily_cap ?? res?.quota?.dailyCap ?? dailyQuota.dailyCap;
         toast({
-          title: "🟢 Llamada Exitosa y Registrada (Puerto 13)",
+          title: "Llamada Exitosa y Registrada",
           description: `${item.nombre} fue contactado correctamente. Cupo diario restante: ${rem} / ${cap}.`,
         });
       },
@@ -781,7 +781,7 @@ export default function IvrSchedulePage() {
         });
         toast({
           title: "Fallo al Contactar",
-          description: res?.message || `No se logró contactar a ${item.nombre} por Puerto 13.`,
+          description: res?.message || `No se logró contactar a ${item.nombre}.`,
           variant: "destructive",
         });
       },
@@ -1243,7 +1243,7 @@ export default function IvrSchedulePage() {
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   {resolutionDispatchState.running ? (
                     <>
-                      Ejecutando llamada real por Puerto 13 ({resolutionDispatchState.completed + 1}/{resolutionDispatchState.total}):{' '}
+                      Ejecutando llamada automática ({resolutionDispatchState.completed + 1}/{resolutionDispatchState.total}):{' '}
                       <strong>{resolutionDispatchState.currentPatientName}</strong>{' '}
                       {resolutionDispatchState.currentPatientDoc ? `(CC ${resolutionDispatchState.currentPatientDoc})` : ''} ·{' '}
                       <span className="font-bold text-emerald-700 dark:text-emerald-300">
@@ -1258,7 +1258,7 @@ export default function IvrSchedulePage() {
                     </>
                   ) : (
                     <>
-                      Activa el lanzamiento real de la <strong>Resolución 3280</strong> para salir a producción: marca inmediatamente la cola activa por Puerto 13 con verificación por curso de vida, sexo, memoria en VPS, conversación <strong>por voz IA y confirmación de cita (voz o teclado 1/2/3)</strong> y agendamiento real de citas, y continúa automáticamente tanda por tanda (desde{' '}
+                      Activa el lanzamiento automático de la <strong>Resolución 3280</strong>: inicia inmediatamente la cola activa con verificación por curso de vida, sexo, memoria clínica persistente, conversación <strong>por voz IA</strong> y agendamiento automático de citas, y continúa tanda por tanda (desde{' '}
                       <strong>{selectedStartSlot.hora}</strong>) hasta apagarlo.
                     </>
                   )}
@@ -1428,7 +1428,7 @@ export default function IvrSchedulePage() {
                 )}
                 {localSandboxActive && (
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                    Modo Pruebas Local (1 paciente único · Puerto 13 real)
+                    Modo Pruebas Local (1 paciente único)
                   </span>
                 )}
               </div>
@@ -1835,7 +1835,7 @@ export default function IvrSchedulePage() {
                                 className="text-xs font-bold rounded-xl gap-1.5"
                                 idleClassName="bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-slate-700"
                                 iconClassName="w-3.5 h-3.5 shrink-0"
-                                title={`Llamar a ${patient.nombre} (${patient.telefono}) por Puerto 13`}
+                                title={`Llamar a ${patient.nombre} (${patient.telefono})`}
                               />
                             </td>
                           </tr>
@@ -2137,7 +2137,7 @@ export default function IvrSchedulePage() {
                               className="text-xs font-bold rounded-xl gap-1"
                               idleClassName="bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
                               iconClassName="w-3.5 h-3.5 shrink-0"
-                              title={`Reintentar llamada a ${c.nombre} (${c.telefono}) por Puerto 13`}
+                              title={`Reintentar llamada a ${c.nombre} (${c.telefono})`}
                             />
                             <Button
                               size="sm"

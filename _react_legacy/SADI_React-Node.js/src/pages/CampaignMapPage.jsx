@@ -25,6 +25,7 @@ import {
   fetchHospitalPopulationGeoData,
   fetchMunicipalityBoundary,
   geolocateClustersInsideMunicipality,
+  summarizeTopPopulationAreas,
   buildCampaignMapBoardModel,
   exportCampaignMapBoardExcel,
 } from '@/services/campaignMapService';
@@ -118,7 +119,10 @@ export default function CampaignMapPage() {
     [campaigns, year, cutoffIso]
   );
 
-  const topHotspots = useMemo(() => heatPoints.slice(0, 5), [heatPoints]);
+  const topHotspots = useMemo(
+    () => summarizeTopPopulationAreas(geoData?.clusters || []).slice(0, 5),
+    [geoData]
+  );
 
   const handleExportBoardExcel = async () => {
     setExporting(true);
@@ -164,7 +168,7 @@ export default function CampaignMapPage() {
               Mapa de Campañas
             </h1>
             <p className="text-xs sm:text-sm text-slate-100/90 max-w-3xl">
-              Visualización georreferenciada fija al municipio de la población atendida con zonas de calor reactivas al zoom (+Zoom / -Zoom) y tablero maestro de campañas obligatorias y adicionales.
+              Visualización georreferenciada fija al municipio con sectores poblacionales interactivos (tabla de cursos de vida y comunas al pasar el cursor) y tablero maestro de campañas obligatorias y adicionales.
             </p>
           </div>
 
@@ -283,7 +287,7 @@ export default function CampaignMapPage() {
                 Detección automática multi-hospital
               </div>
               <p className="leading-snug text-[10.5px]">
-                El perímetro se ajusta y fija automáticamente al municipio predominante de los pacientes del hospital activo. Usa <strong>+Zoom</strong> o <strong>-Zoom</strong> para variar la resolución de las zonas de calor.
+                El perímetro se ajusta automáticamente al municipio del hospital activo. Usa <strong>+Zoom</strong> (hasta nivel 22) para separar los sectores por calle y posa el cursor sobre cada círculo para ver su tabla de cursos de vida y comunas.
               </p>
             </div>
           </div>

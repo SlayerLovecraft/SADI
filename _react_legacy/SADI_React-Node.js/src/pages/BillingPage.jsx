@@ -130,8 +130,8 @@ const BillingPage = () => {
     if (!monthData) return;
     const hospitalInfo = {
       nombre: user?.hospital_name || 'HOSPITAL CENTRAL SADI',
-      nit: '890102030-4',
-      codHabilitacion: '170010012301'
+      nit: user?.nit || '890102030-4',
+      codHabilitacion: user?.reps_code || '170010012301'
     };
     const ripsJson = billingService.generateMonthlyRipsJSON(monthData, hospitalInfo);
     const filename = `RIPS_SADI_${selectedYear}_M${String(selectedMonth).padStart(2, '0')}_${monthData.mesAbrev}_Consolidado.json`;
@@ -143,8 +143,8 @@ const BillingPage = () => {
     if (!monthData) return;
     const hospitalInfo = {
       nombre: user?.hospital_name || 'HOSPITAL CENTRAL SADI',
-      nit: '890102030-4',
-      codHabilitacion: '170010012301'
+      nit: user?.nit || '890102030-4',
+      codHabilitacion: user?.reps_code || '170010012301'
     };
     const ripsJson = billingService.generateIndividualPatientRipsJSON(patient, monthData, hospitalInfo);
     const filename = `RIPS_SADI_${selectedYear}_M${String(selectedMonth).padStart(2, '0')}_PAC_${patient.documento}.json`;
@@ -348,7 +348,7 @@ const BillingPage = () => {
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <PhoneCall className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Llamadas IA (Vapi + GSM)</span>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Llamadas Motor de Asistentes IA</span>
                 </div>
                 <span className="text-[11px] font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded">
                   {monthData.desgloseCanales.llamadas.tarifa}
@@ -883,7 +883,7 @@ const BillingPage = () => {
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         <tr>
-                          <td className="py-2.5 px-3 font-medium">Llamada IA Vapi + OpenVox GSM</td>
+                          <td className="py-2.5 px-3 font-medium">Llamada Motor de Asistentes IA</td>
                           <td className="py-2.5 px-3">
                             {selectedPatientModal.estadoLlamadaPrincipal === 'contesto_y_colgo' ? (
                               <span className="text-amber-700 dark:text-amber-400 font-bold">

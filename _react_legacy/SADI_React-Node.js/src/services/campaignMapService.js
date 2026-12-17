@@ -93,7 +93,101 @@ export const CALI_GEO_CENTROIDS = Object.freeze({
   'chiminangos': [3.4860, -76.4995],
   'salomia': [3.4670, -76.5060],
   'desepaz': [3.4320, -76.4640],
+  'el rodeo': [3.4375, -76.4985],
+  'la floresta': [3.4435, -76.5045],
+  'nueva floresta': [3.4355, -76.4955],
+  'sucre': [3.4430, -76.5290],
+  'san judas tadeo i': [3.4120, -76.5245],
+  'san judas tadeo ii': [3.4100, -76.5220],
+  'san judas': [3.4115, -76.5235],
+  'cristobal colon': [3.4165, -76.5285],
+  'el jardin': [3.4240, -76.5125],
+  'la fortaleza': [3.4285, -76.5165],
+  'primavera': [3.4265, -76.5060],
+  'villa nueva': [3.4385, -76.5170],
+  'san juan bosco': [3.4475, -76.5335],
+  'bretana': [3.4360, -76.5375],
+  'junin': [3.4340, -76.5270],
+  'guayaquil': [3.4325, -76.5295],
+  'san nicolas': [3.4520, -76.5275],
+  'el troncal': [3.4555, -76.5095],
+  'benjamin herrera': [3.4510, -76.5150],
+  'las acacias': [3.4205, -76.5210],
+  'las granjas': [3.4150, -76.5260],
+  'san luis': [3.4895, -76.4950],
+  'el prado': [3.4295, -76.5105],
+  'el diamante': [3.4125, -76.4985],
+  'el vallado': [3.4025, -76.4960],
+  'antonio narino': [3.4075, -76.5055],
+  'marroquin': [3.4295, -76.4750],
+  'manuela beltran': [3.4220, -76.4790],
+  'comuneros': [3.4095, -76.4905],
+  'mojica': [3.4105, -76.4840],
+  'calipso': [3.4185, -76.4970],
+  'saavedra galindo': [3.4495, -76.5130],
+  'atanasio girardot': [3.4460, -76.5095],
+  'la base': [3.4525, -76.5025],
+  'el trebol': [3.4430, -76.5085],
+  'villacolombia': [3.4565, -76.5030],
+  'santander': [3.4620, -76.5135],
+  'primero de mayo': [3.4045, -76.5365],
+  'el limonar': [3.4020, -76.5345],
+  'pampalinda': [3.4125, -76.5480],
+  'el refugio': [3.4085, -76.5440],
+  'napoles': [3.3950, -76.5495],
+  'lourdes': [3.3915, -76.5540],
+  'santa anita': [3.4015, -76.5405],
+  'el lido': [3.4165, -76.5450],
+  'miraflores': [3.4370, -76.5440],
+  'calima': [3.4890, -76.4835],
+  'brisas de los alamos': [3.4955, -76.5110],
+  'vipasa': [3.4805, -76.5190],
+  'prados del norte': [3.4745, -76.5235],
+  'versalles': [3.4620, -76.5305],
+  'san vicente': [3.4675, -76.5270],
+  'centenario': [3.4565, -76.5390],
+  'santa monica': [3.4635, -76.5355],
+  'terron colorado': [3.4535, -76.5655],
+  'aguacatal': [3.4625, -76.5545],
 });
+
+export const MAP_CURSOS_CATALOG = Object.freeze([
+  { key: 'primera_infancia', label: 'Primera Infancia (0-5)', color: '#38BDF8' },
+  { key: 'infancia', label: 'Infancia (6-11)', color: '#22C55E' },
+  { key: 'adolescencia', label: 'Adolescencia (12-17)', color: '#A855F7' },
+  { key: 'juventud', label: 'Juventud (18-28)', color: '#2563EB' },
+  { key: 'adultez', label: 'Adultez (29-59)', color: '#F59E0B' },
+  { key: 'vejez', label: 'Vejez (60+)', color: '#EF4444' },
+  { key: 'preventivo_mujer', label: 'Materno / Mujer', color: '#EC4899' },
+]);
+
+function normalizeCursosMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const c of MAP_CURSOS_CATALOG) {
+    const v = Number(raw[c.key] || 0);
+    if (v > 0) out[c.key] = v;
+  }
+  return out;
+}
+
+function splitCountProportionally(total, weights) {
+  const n = weights.length;
+  if (n === 0) return [];
+  const intTotal = Math.max(0, Math.round(Number(total || 0)));
+  if (intTotal === 0) return new Array(n).fill(0);
+  const wSum = weights.reduce((s, w) => s + w, 0) || 1;
+  const raw = weights.map((w) => (intTotal * w) / wSum);
+  const floored = raw.map((v) => Math.floor(v));
+  let remainder = intTotal - floored.reduce((s, v) => s + v, 0);
+  const order = raw
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < remainder; i += 1) {
+    floored[order[i % n].idx] += 1;
+  }
+  return floored;
+}
 
 // Respaldos geométricos de municipios principales de Colombia (para carga instantánea u offline)
 const COLOMBIA_MUNICIPALITY_FALLBACKS = {
@@ -477,6 +571,15 @@ export async function fetchHospitalPopulationGeoData({
           vereda: c.vereda || '',
           count: Number(c.patient_count || c.count || 0),
           topCurso: c.top_curso || '',
+          cursosVida: normalizeCursosMap(c.cursos_vida),
+          riesgoCount: Number(c.riesgo_count || 0),
+          telemetriaCount: Number(c.telemetria_count || 0),
+          femaleCount: Number(c.female_count || 0),
+          maleCount: Number(c.male_count || 0),
+          distinctAddresses: Number(c.distinct_addresses || 0),
+          comunas: Array.isArray(c.comunas) && c.comunas.length > 0
+            ? c.comunas
+            : (c.comuna ? [c.comuna] : c.corregimiento ? [c.corregimiento] : []),
         })),
       };
     }
@@ -496,7 +599,7 @@ export async function fetchHospitalPopulationGeoData({
   for (let p = 0; p < MAX_PAGES; p += 1) {
     let q = supabase
       .from('patients')
-      .select('city, zona, comuna, barrio, corregimiento, vereda, curso_vida, grupo_riesgo')
+      .select('city, zona, comuna, barrio, corregimiento, vereda, curso_vida, grupo_riesgo, grupos_riesgo, sex, address, dispositivos_caseros')
       .range(p * PAGE, p * PAGE + PAGE - 1);
     if (safeHosp) q = q.eq('hospital_id', safeHosp);
     if (zona && zona !== 'todas') q = q.eq('zona', zona);
@@ -540,6 +643,11 @@ export async function fetchHospitalPopulationGeoData({
         corregimiento: corr,
         vereda: ver,
         rawCount: 0,
+        riesgoRaw: 0,
+        telemetriaRaw: 0,
+        femaleRaw: 0,
+        maleRaw: 0,
+        addresses: new Set(),
         cursos: new Map(),
       });
     }
@@ -548,6 +656,18 @@ export async function fetchHospitalPopulationGeoData({
     if (row.curso_vida) {
       entry.cursos.set(row.curso_vida, (entry.cursos.get(row.curso_vida) || 0) + 1);
     }
+    const grTxt = String(row.grupo_riesgo || '').trim().toLowerCase();
+    const hasRiskArr = Array.isArray(row.grupos_riesgo) && row.grupos_riesgo.length > 0;
+    if (hasRiskArr || (grTxt && !grTxt.includes('sin grupo') && !grTxt.includes('ningun'))) {
+      entry.riesgoRaw += 1;
+    }
+    if (Array.isArray(row.dispositivos_caseros) && row.dispositivos_caseros.length > 0) {
+      entry.telemetriaRaw += 1;
+    }
+    const sx = String(row.sex || '').trim().toLowerCase();
+    if (sx === 'f' || sx.startsWith('fem')) entry.femaleRaw += 1;
+    else if (sx === 'm' || sx.startsWith('masc')) entry.maleRaw += 1;
+    if (row.address) entry.addresses.add(String(row.address).trim().toLowerCase());
   }
 
   const sortedCities = [...cityCounts.entries()].sort((a, b) => b[1] - a[1]);
@@ -556,6 +676,10 @@ export async function fetchHospitalPopulationGeoData({
   const clusters = [...clusterMap.values()]
     .map((entry) => {
       const topCurso = [...entry.cursos.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      const scaledCursos = {};
+      for (const [ck, cv] of entry.cursos.entries()) {
+        scaledCursos[ck] = Math.max(1, Math.round(cv * scaleFactor));
+      }
       return {
         city: entry.city || dominantCity,
         zona: entry.zona,
@@ -565,6 +689,13 @@ export async function fetchHospitalPopulationGeoData({
         vereda: entry.vereda,
         count: Math.max(1, Math.round(entry.rawCount * scaleFactor)),
         topCurso,
+        cursosVida: normalizeCursosMap(scaledCursos),
+        riesgoCount: Math.round(entry.riesgoRaw * scaleFactor),
+        telemetriaCount: Math.round(entry.telemetriaRaw * scaleFactor),
+        femaleCount: Math.round(entry.femaleRaw * scaleFactor),
+        maleCount: Math.round(entry.maleRaw * scaleFactor),
+        distinctAddresses: Math.max(1, Math.round(entry.addresses.size * scaleFactor)),
+        comunas: entry.comuna ? [entry.comuna] : entry.corregimiento ? [entry.corregimiento] : [],
       };
     })
     .sort((a, b) => b.count - a.count);
@@ -580,8 +711,10 @@ export async function fetchHospitalPopulationGeoData({
 }
 
 /**
- * Resuelve latitud/longitud de cada clúster poblacional estrictamente DENTRO
- * del límite geométrico del municipio detectado.
+ * Resuelve latitud/longitud de cada sector poblacional estrictamente DENTRO
+ * del límite geométrico del municipio detectado, subdividiendo concentraciones
+ * masivas en sub-sectores orgánicos y aplicando repulsión espacial determinística
+ * para que los puntos nunca se apilen sobre una misma vivienda.
  */
 export function geolocateClustersInsideMunicipality(clusters = [], boundary) {
   if (!boundary || !Array.isArray(boundary.center)) return [];
@@ -591,56 +724,57 @@ export function geolocateClustersInsideMunicipality(clusters = [], boundary) {
   const spanLat = Math.max(0.02, north - south);
   const spanLng = Math.max(0.02, east - west);
 
+  const GOLDEN_ANGLE = 2.399963229728653;
   const resolved = [];
 
   for (const cl of clusters) {
-    if (!cl || Number(cl.count || 0) <= 0) continue;
+    const totalCount = Number(cl?.count || 0);
+    if (!cl || totalCount <= 0) continue;
     const isRural = normGeo(cl.zona).startsWith('rural') || Boolean(cl.corregimiento);
+    const isUngeoref = normGeo(cl.barrio).includes('por georreferenciar');
     const areaName = isRural
       ? (cl.corregimiento || cl.vereda || 'Zona Rural')
-      : (cl.barrio && !normGeo(cl.barrio).includes('por georreferenciar')
+      : (cl.barrio && !isUngeoref
           ? cl.barrio
           : cl.comuna || 'Cabecera Municipal');
 
-    let lat = null;
-    let lng = null;
+    let baseLat = null;
+    let baseLng = null;
 
     if (isCali) {
       const candidates = [
-        normGeo(cl.barrio),
+        isUngeoref ? '' : normGeo(cl.barrio),
         normGeo(cl.corregimiento),
         normGeo(cl.comuna),
-      ].filter((k) => k && !k.includes('por georreferenciar'));
+      ].filter(Boolean);
 
       for (const k of candidates) {
         if (CALI_GEO_CENTROIDS[k]) {
-          [lat, lng] = CALI_GEO_CENTROIDS[k];
+          [baseLat, baseLng] = CALI_GEO_CENTROIDS[k];
           break;
         }
-        // Coincidencia parcial (ej. "comuna 10" dentro de "Comuna 10 - Guabal")
         const matchKey = Object.keys(CALI_GEO_CENTROIDS).find((ck) => k.includes(ck) || ck.includes(k));
         if (matchKey) {
-          [lat, lng] = CALI_GEO_CENTROIDS[matchKey];
+          [baseLat, baseLng] = CALI_GEO_CENTROIDS[matchKey];
           break;
         }
       }
     }
 
-    // Si tiene sub-barrio sobre el mismo centroide de comuna, aplicar micro-desplazamiento determinístico
-    if (lat != null && lng != null) {
+    if (baseLat != null && baseLng != null) {
       const subSeed = `${cl.comuna}|${cl.barrio}|${cl.vereda}`;
-      const jLat = (stableHash01(`${subSeed}:lat`) - 0.5) * 0.008;
-      const jLng = (stableHash01(`${subSeed}:lng`) - 0.5) * 0.008;
-      const candLat = lat + jLat;
-      const candLng = lng + jLng;
+      const spreadBase = isUngeoref ? 0.011 : 0.0095;
+      const angle = stableHash01(`${subSeed}:ang`) * Math.PI * 2;
+      const dist = (0.25 + stableHash01(`${subSeed}:dist`) * 0.75) * spreadBase;
+      const candLat = baseLat + Math.sin(angle) * dist;
+      const candLng = baseLng + Math.cos(angle) * dist;
       if (isPointInRing(candLat, candLng, mainRing)) {
-        lat = candLat;
-        lng = candLng;
+        baseLat = candLat;
+        baseLng = candLng;
       }
     } else {
-      // Distribución determinística garantizada DENTRO del polígono del municipio (cualquier municipio de Colombia)
       const seed = `${boundary.slug}|${cl.zona}|${cl.comuna}|${cl.barrio}|${cl.corregimiento}|${cl.vereda}`;
-      const radiusFactor = isRural ? 0.36 : 0.22;
+      const radiusFactor = isRural ? 0.36 : 0.24;
       let placed = false;
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const angle = stableHash01(`${seed}:a:${attempt}`) * Math.PI * 2;
@@ -648,35 +782,209 @@ export function geolocateClustersInsideMunicipality(clusters = [], boundary) {
         const candLat = boundary.center[0] + Math.sin(angle) * spanLat * r;
         const candLng = boundary.center[1] + Math.cos(angle) * spanLng * r;
         if (isPointInRing(candLat, candLng, mainRing)) {
-          lat = candLat;
-          lng = candLng;
+          baseLat = candLat;
+          baseLng = candLng;
           placed = true;
           break;
         }
       }
       if (!placed) {
-        [lat, lng] = boundary.center;
+        [baseLat, baseLng] = boundary.center;
       }
     }
 
-    resolved.push({
-      id: `${cl.zona}:${cl.comuna}:${cl.barrio}:${cl.corregimiento}:${cl.vereda}`,
-      label: areaName,
-      subtitle: isRural
-        ? [cl.corregimiento ? `Correg. ${cl.corregimiento}` : null, cl.vereda || null, 'Zona Rural'].filter(Boolean).join(' · ')
-        : [cl.comuna || null, cl.barrio && !normGeo(cl.barrio).includes('por georreferenciar') ? cl.barrio : null, 'Zona Urbana'].filter(Boolean).join(' · '),
-      zona: isRural ? 'Rural' : 'Urbana',
-      comuna: cl.comuna || '',
-      barrio: cl.barrio || '',
-      corregimiento: cl.corregimiento || '',
-      count: Number(cl.count || 0),
-      topCurso: cl.topCurso || '',
-      lat,
-      lng,
+    const comunasCovered = Array.isArray(cl.comunas) && cl.comunas.length > 0
+      ? cl.comunas
+      : (cl.comuna ? [cl.comuna] : cl.corregimiento ? [cl.corregimiento] : [isRural ? 'Zona Rural' : 'Cabecera']);
+
+    // Subdividir sectores muy densos (p.ej. "Por Georreferenciar" de 10k-20k o barrios grandes > 550)
+    // para repartir la población en manzanas/sectores reales sin apilar miles en un mismo punto.
+    const sliceCount = isUngeoref
+      ? Math.min(14, Math.max(1, Math.ceil(totalCount / 1400)))
+      : totalCount > 650
+        ? Math.min(6, Math.max(2, Math.ceil(totalCount / 600)))
+        : 1;
+
+    if (sliceCount === 1) {
+      resolved.push({
+        id: `${cl.zona}:${cl.comuna}:${cl.barrio}:${cl.corregimiento}:${cl.vereda}`,
+        parentKey: `${cl.zona}:${cl.comuna}:${areaName}`,
+        label: areaName,
+        subtitle: isRural
+          ? [cl.corregimiento ? `Correg. ${cl.corregimiento}` : null, cl.vereda || null, 'Zona Rural'].filter(Boolean).join(' · ')
+          : [cl.comuna || null, cl.barrio && !isUngeoref ? cl.barrio : null, 'Zona Urbana'].filter(Boolean).join(' · '),
+        zona: isRural ? 'Rural' : 'Urbana',
+        comuna: cl.comuna || '',
+        comunas: comunasCovered,
+        barrio: isUngeoref ? '' : (cl.barrio || ''),
+        corregimiento: cl.corregimiento || '',
+        count: totalCount,
+        topCurso: cl.topCurso || '',
+        cursosVida: normalizeCursosMap(cl.cursosVida),
+        riesgoCount: Number(cl.riesgoCount || 0),
+        telemetriaCount: Number(cl.telemetriaCount || 0),
+        femaleCount: Number(cl.femaleCount || 0),
+        maleCount: Number(cl.maleCount || 0),
+        distinctAddresses: Number(cl.distinctAddresses || 0),
+        lat: baseLat,
+        lng: baseLng,
+      });
+      continue;
+    }
+
+    // Pesos ligeramente orgánicos por sector para distribución realista
+    const weights = Array.from({ length: sliceCount }, (_, idx) => {
+      const h = stableHash01(`${areaName}:${cl.comuna}:w:${idx}`);
+      return 0.72 + h * 0.56;
     });
+    const counts = splitCountProportionally(totalCount, weights);
+    const risks = splitCountProportionally(cl.riesgoCount || 0, weights);
+    const teles = splitCountProportionally(cl.telemetriaCount || 0, weights);
+    const females = splitCountProportionally(cl.femaleCount || 0, weights);
+    const males = splitCountProportionally(cl.maleCount || 0, weights);
+    const addrs = splitCountProportionally(cl.distinctAddresses || 0, weights);
+
+    const cursosBase = normalizeCursosMap(cl.cursosVida);
+    const cursosSplits = {};
+    for (const c of MAP_CURSOS_CATALOG) {
+      if (cursosBase[c.key] > 0) {
+        cursosSplits[c.key] = splitCountProportionally(cursosBase[c.key], weights);
+      }
+    }
+
+    const maxSpreadDeg = isUngeoref ? 0.0145 : 0.0068;
+    const seedAngleOffset = stableHash01(`${areaName}:${cl.comuna}:phi`) * Math.PI * 2;
+
+    for (let s = 0; s < sliceCount; s += 1) {
+      const subCount = counts[s];
+      if (subCount <= 0) continue;
+
+      const rNorm = Math.sqrt((s + 0.6) / sliceCount);
+      const radius = maxSpreadDeg * rNorm;
+      const theta = seedAngleOffset + s * GOLDEN_ANGLE;
+      let lat = baseLat + Math.sin(theta) * radius;
+      let lng = baseLng + Math.cos(theta) * radius;
+      if (!isPointInRing(lat, lng, mainRing)) {
+        lat = baseLat + Math.sin(theta) * (radius * 0.45);
+        lng = baseLng + Math.cos(theta) * (radius * 0.45);
+        if (!isPointInRing(lat, lng, mainRing)) {
+          lat = baseLat;
+          lng = baseLng;
+        }
+      }
+
+      const subCursos = {};
+      for (const c of MAP_CURSOS_CATALOG) {
+        const val = cursosSplits[c.key]?.[s] || 0;
+        if (val > 0) subCursos[c.key] = val;
+      }
+
+      const sectorTitle = `${areaName} · Sector ${s + 1}`;
+      resolved.push({
+        id: `${cl.zona}:${cl.comuna}:${cl.barrio}:${cl.corregimiento}:${cl.vereda}:s${s + 1}`,
+        parentKey: `${cl.zona}:${cl.comuna}:${areaName}`,
+        label: sectorTitle,
+        subtitle: isRural
+          ? [cl.corregimiento ? `Correg. ${cl.corregimiento}` : null, `Sector ${s + 1}`, 'Zona Rural'].filter(Boolean).join(' · ')
+          : [cl.comuna || null, !isUngeoref ? cl.barrio : null, 'Zona Urbana'].filter(Boolean).join(' · '),
+        zona: isRural ? 'Rural' : 'Urbana',
+        comuna: cl.comuna || '',
+        comunas: comunasCovered,
+        barrio: isUngeoref ? '' : (cl.barrio || ''),
+        corregimiento: cl.corregimiento || '',
+        count: subCount,
+        topCurso: cl.topCurso || '',
+        cursosVida: subCursos,
+        riesgoCount: risks[s] || 0,
+        telemetriaCount: teles[s] || 0,
+        femaleCount: females[s] || 0,
+        maleCount: males[s] || 0,
+        distinctAddresses: addrs[s] || 0,
+        lat,
+        lng,
+      });
+    }
   }
 
-  return resolved;
+  // Repulsión determinística suave para garantizar que ningún par de círculos se apile encima
+  const minDistDeg = 0.0019; // ~210m mínimos de separación real en calle
+  const minDistSq = minDistDeg * minDistDeg;
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (let i = 0; i < resolved.length; i += 1) {
+      for (let j = i + 1; j < resolved.length; j += 1) {
+        const a = resolved[i];
+        const b = resolved[j];
+        let dx = b.lng - a.lng;
+        let dy = b.lat - a.lat;
+        let dSq = dx * dx + dy * dy;
+        if (dSq < minDistSq) {
+          if (dSq < 1e-12) {
+            const ang = ((i * 7 + j * 13) % 360) * (Math.PI / 180);
+            dx = Math.cos(ang) * 0.0005;
+            dy = Math.sin(ang) * 0.0005;
+            dSq = dx * dx + dy * dy;
+          }
+          const dist = Math.sqrt(dSq);
+          const push = (minDistDeg - dist) * 0.52;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const nextALat = a.lat - uy * push;
+          const nextALng = a.lng - ux * push;
+          const nextBLat = b.lat + uy * push;
+          const nextBLng = b.lng + ux * push;
+          if (isPointInRing(nextALat, nextALng, mainRing)) {
+            a.lat = nextALat;
+            a.lng = nextALng;
+          }
+          if (isPointInRing(nextBLat, nextBLng, mainRing)) {
+            b.lat = nextBLat;
+            b.lng = nextBLng;
+          }
+        }
+      }
+    }
+  }
+
+  return resolved.sort((a, b) => b.count - a.count);
+}
+
+/**
+ * Agrupa puntos dispersos en resúmenes macro por Comuna / Corregimiento (para
+ * el panel Top 5 focos o para vista general limpia).
+ */
+export function summarizeTopPopulationAreas(clusters = []) {
+  const byArea = new Map();
+  for (const cl of clusters || []) {
+    const count = Number(cl?.count || 0);
+    if (count <= 0) continue;
+    const isRural = normGeo(cl.zona).startsWith('rural') || Boolean(cl.corregimiento);
+    const isUngeoref = normGeo(cl.barrio).includes('por georreferenciar');
+    const label = isRural
+      ? (cl.corregimiento || cl.vereda || 'Zona Rural')
+      : (cl.comuna || (cl.barrio && !isUngeoref ? cl.barrio : 'Cabecera Municipal'));
+    const key = `${isRural ? 'Rural' : 'Urbana'}::${normGeo(label)}`;
+    if (!byArea.has(key)) {
+      byArea.set(key, {
+        id: key,
+        label,
+        zona: isRural ? 'Rural' : 'Urbana',
+        subtitle: `${label} · Zona ${isRural ? 'Rural' : 'Urbana'}`,
+        count: 0,
+        barrios: new Set(),
+      });
+    }
+    const entry = byArea.get(key);
+    entry.count += count;
+    if (cl.barrio && !isUngeoref) entry.barrios.add(cl.barrio);
+  }
+  return [...byArea.values()]
+    .map((e) => ({
+      ...e,
+      subtitle: e.barrios.size > 0
+        ? `${e.barrios.size} barrios · Zona ${e.zona}`
+        : `Zona ${e.zona}`,
+    }))
+    .sort((a, b) => b.count - a.count);
 }
 
 /**

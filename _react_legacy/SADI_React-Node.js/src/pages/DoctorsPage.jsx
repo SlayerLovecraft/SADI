@@ -59,7 +59,6 @@ export default function DoctorsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('todos');
   const [loading, setLoading] = useState(true);
-  const [autoAssigning, setAutoAssigning] = useState(false);
 
   // Modales
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -191,24 +190,6 @@ export default function DoctorsPage() {
     return () => { cancelled = true; };
   }, [viewingPatientsStaff, modalPage, modalMode, debouncedPatientSearch, user?.hospitalId]);
 
-  const handleRunAutoAssign = async () => {
-    setAutoAssigning(true);
-    try {
-      const res = await patientService.autoAssignDoctors(false, user?.hospitalId);
-      if (res.success) {
-        toast({
-          title: "✅ Asignación Automática 3280 Actualizada",
-          description: `Población balanceada entre profesionales activos (cambios aplicados: ${(res.updated ?? 0).toLocaleString('es-CO')}).`
-        });
-        await loadData(false);
-      } else {
-        toast({ title: "Error en asignación automática", description: res.error, variant: "destructive" });
-      }
-    } finally {
-      setAutoAssigning(false);
-    }
-  };
-
   // Manejador: Crear Nuevo Personal
   const handleCreateStaff = async (e) => {
     e.preventDefault();
@@ -236,7 +217,10 @@ export default function DoctorsPage() {
       });
 
       if (res.success) {
-        toast({ title: "✅ Personal registrado", description: `${newStaff.nombre} fue añadida al equipo asistencial.` });
+        if ((newStaff.cursos_vida_asignados || []).length > 0) {
+          patientService.autoAssignDoctors(false, user?.hospitalId).catch(() => {});
+        }
+        toast({ title: "Personal registrado", description: `${newStaff.nombre} fue añadida al equipo asistencial.` });
         setShowAddDialog(false);
         setNewStaff({
           nombre: '',
@@ -572,16 +556,6 @@ export default function DoctorsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={handleRunAutoAssign}
-              disabled={autoAssigning}
-              className="bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 font-semibold flex items-center gap-2"
-              title="Clasificar por edad Res. 3280 y balancear asignación 1:1 en todos los pacientes"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>{autoAssigning ? 'Re-asignando...' : 'Auto-Asignar 3280'}</span>
-            </Button>
             <Button
               onClick={() => setShowAddDialog(true)}
               className="bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-md shadow-blue-600/20 flex items-center gap-2"
@@ -1314,7 +1288,7 @@ export default function DoctorsPage() {
                       <PhoneCall className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Llamadas en Vivo (GSM Puerto 13)</span>
+                      <span className="font-bold text-xs text-slate-900 dark:text-white block">Permitir Llamadas en Vivo con Agente IA</span>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal block leading-tight mt-0.5">
                         Habilita el botón de llamada individual y enlace con el Agente IA para sus pacientes.
                       </span>

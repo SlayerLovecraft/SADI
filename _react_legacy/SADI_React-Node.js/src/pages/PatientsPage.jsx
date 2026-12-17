@@ -55,7 +55,6 @@ const PatientsPage = () => {
   const [loading, setLoading] = useState(true);
   const [tableLoading, setTableLoading] = useState(false);
   const [creatingPatient, setCreatingPatient] = useState(false);
-  const [autoAssigning, setAutoAssigning] = useState(false);
   const [selectedPatientIds, setSelectedPatientIds] = useState([]);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [showBulkAssignDialog, setShowBulkAssignDialog] = useState(false);
@@ -186,7 +185,7 @@ const PatientsPage = () => {
           nombre: patient.nombre,
           documento: patient.cc || patient.documento || '',
           programa3280: patient.programa || patient.program || 'Valoración Preventiva Res. 3280',
-          motivoLlamada: `Llamada Individual Puerto 13 · ${patient.curso_vida || 'Atención Preventiva'}`,
+          motivoLlamada: `Llamada Individual · ${patient.curso_vida || 'Atención Preventiva'}`,
           cursoVida: patient.curso_vida || patient.grupo_vida || '',
           curso_vida: patient.curso_vida || patient.grupo_vida || '',
           curso_vida_key: patient.curso_vida_key || null,
@@ -197,7 +196,7 @@ const PatientsPage = () => {
         antiVoicemailConfig: ivrScheduleService.getConfig(),
         onSuccess: (res) => {
           toast({
-            title: "🟢 Llamada exitosa registrada (Puerto 13)",
+            title: "Llamada exitosa registrada",
             description: `${patient.nombre} atendido (${res.durationSeconds}s). Cupo diario restante: ${res.quota?.remainingToday ?? dailyQuota.remainingToday} / ${res.quota?.dailyCap ?? 500}.`,
           });
           loadPatients(false);
@@ -212,28 +211,6 @@ const PatientsPage = () => {
       });
     } finally {
       setCallingPatientId(null);
-    }
-  };
-
-  const handleAutoAssignAll = async () => {
-    setAutoAssigning(true);
-    try {
-      const res = await patientService.autoAssignDoctors(false);
-      if (res.success) {
-        toast({
-          title: "✅ Clasificación y Asignación Automática 3280",
-          description: `Pacientes clasificados y sincronizados con profesionales de staff (actualizados: ${(res.updated ?? 0).toLocaleString('es-CO')}).`,
-        });
-        await loadPatients(false);
-      } else {
-        toast({
-          title: "No se pudo ejecutar asignación automática",
-          description: res.error || "Verifica el esquema SQL en PostgreSQL SADI",
-          variant: "destructive",
-        });
-      }
-    } finally {
-      setAutoAssigning(false);
     }
   };
 
@@ -654,18 +631,6 @@ const PatientsPage = () => {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {(user.role === 'hospital_admin' || user.role === 'operator') && (
-              <Button
-                variant="outline"
-                onClick={handleAutoAssignAll}
-                disabled={autoAssigning}
-                className="bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 font-semibold flex items-center gap-2"
-                title="Clasifica por edad Res. 3280 y asigna automáticamente un médico/enfermero por paciente"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>{autoAssigning ? 'Asignando...' : 'Auto-Asignar 3280'}</span>
-              </Button>
-            )}
             {(user.role === 'hospital_admin' || user.role === 'operator') && (
               <CSVUploadDialog 
                 hospitalId={user.hospitalId}

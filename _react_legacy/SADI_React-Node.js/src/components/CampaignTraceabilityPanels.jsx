@@ -24,7 +24,7 @@ const PANEL_CONFIGS = [
   {
     key: 'sms',
     title: 'Trazabilidad SMS',
-    subtitle: 'OpenVox GSM Puerto 13 · Respuestas entrantes reales',
+    subtitle: 'Envíos y respuestas entrantes en tiempo real',
     icon: Send,
     available: CHANNEL_AVAILABILITY.sms,
     accentBorder: 'border-emerald-200 dark:border-emerald-900/70',
@@ -35,7 +35,7 @@ const PANEL_CONFIGS = [
   {
     key: 'call',
     title: 'Trazabilidad Llamadas IA',
-    subtitle: 'Vapi · Puerto 13 · Confirmación por voz / teclado',
+    subtitle: 'Motor de Asistentes IA · Confirmación por voz',
     icon: PhoneCall,
     available: CHANNEL_AVAILABILITY.call,
     accentBorder: 'border-indigo-200 dark:border-indigo-900/70',
@@ -85,8 +85,8 @@ export default function CampaignTraceabilityPanels({ campaigns = [], hospitalId 
       setLastSyncAt(new Date());
       if (showToast) {
         toast({
-          title: '🔄 Trazabilidad Sincronizada en Vivo',
-          description: `Registros: ${res.records?.length || 0} | Respuestas SMS leídas de OpenVox P.13: ${res.syncedSmsReplies || 0} | Llamadas actualizadas: ${res.syncedCalls || 0}.`,
+          title: 'Trazabilidad Sincronizada en Vivo',
+          description: `Registros: ${res.records?.length || 0} | Respuestas SMS recibidas: ${res.syncedSmsReplies || 0} | Llamadas actualizadas: ${res.syncedCalls || 0}.`,
         });
       }
     } catch (e) {

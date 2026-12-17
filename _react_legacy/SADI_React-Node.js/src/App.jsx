@@ -92,8 +92,7 @@ function App() {
                 <Route path="/doctor/login" element={<LoginPage initialMode="doctor" />} />
                 {/* Acceso de pacientes disponible únicamente en la aplicación móvil */}
                 <Route path="/patient/*" element={<Navigate to="/login" replace />} />
-                {/* Registro público deshabilitado: redirige a login */}
-                <Route path="/register-hospital" element={<Navigate to="/login" replace />} />
+                <Route path="/register-hospital" element={<LoginPage initialMode="hospital" initialRegister />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/auth/callback" element={<AuthCallbackPage />} />
                 <Route path="/confirmar-asistencia" element={<ConfirmAttendancePage />} />

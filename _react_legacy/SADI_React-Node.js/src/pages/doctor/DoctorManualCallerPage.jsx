@@ -578,7 +578,7 @@ export default function DoctorManualCallerPage() {
   return (
     <Layout>
       <Helmet>
-        <title>Softphone Virtual SIM 29–32 - SADI</title>
+        <title>Teléfono Virtual desde PC - SADI</title>
       </Helmet>
 
       <div className="space-y-6">
@@ -621,10 +621,10 @@ export default function DoctorManualCallerPage() {
                 </span>
               </div>
               <h1 className="text-2xl font-black tracking-tight">
-                Softphone de Auxiliares de Enfermería (SIM 29–32)
+                Teléfono de Auxiliares de Enfermería
               </h1>
               <p className="text-xs sm:text-sm text-sky-100/90 max-w-2xl">
-                Habla directamente con tus pacientes desde el <strong>micrófono y parlantes de tu computador</strong> usando el Gateway OpenVox GSM 3032 (puertos SIM 29, 30, 31 y 32) como canal de salida.
+                Habla directamente con tus pacientes desde el <strong>micrófono y parlantes de tu computador</strong> a través del sistema de telefonía integrada SADI.
               </p>
             </div>
 
@@ -811,7 +811,7 @@ export default function DoctorManualCallerPage() {
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-1.5">
                     <p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                      {activeCallMeta.isEchoTest ? 'Prueba de Audio WebRTC' : `Salida por OpenVox SIM ${activeCallMeta.simPort}`}
+                      {activeCallMeta.isEchoTest ? 'Prueba de Audio' : `Línea Directa #${activeCallMeta.simPort - 28}`}
                     </p>
                     <h3 className="text-lg font-black text-slate-900 dark:text-white">
                       {activeCallMeta.patientName}
@@ -1039,11 +1039,11 @@ export default function DoctorManualCallerPage() {
                     className="w-full py-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md gap-2"
                   >
                     <PhoneCall className="w-5 h-5" />
-                    Llamar desde mi PC (SIM {activeSimPort})
+                    Llamar desde mi PC
                   </Button>
 
                   <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-                    Salida directa: Micrófono PC → WebRTC WSS → Issabel PBX → OpenVox SIM {activeSimPort} (prefijo <code>9{activeSimPort}</code>).
+                    Conexión de voz directa cifrada desde el micrófono de tu computador a través de SADI.
                   </p>
                 </div>
               )}
@@ -1289,10 +1289,10 @@ export default function DoctorManualCallerPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Puertos SIM del Softphone Virtual (29–32)
+                  Líneas de Salida del Teléfono Virtual
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Registra el número celular de las SIM insertadas en los puertos 29, 30, 31 y 32 del Gateway OpenVox GSM 3032.
+                  Administra los números de salida asignados a las líneas de atención de enfermería.
                 </p>
               </div>
               <button

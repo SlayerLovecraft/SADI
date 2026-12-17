@@ -50,7 +50,7 @@ export default function CampaignMessageComposer({
             }`}
           >
             <PhoneCall className="w-3.5 h-3.5" />
-            Llamada IA (P. 13): {channels.call ? 'ACTIVA' : 'INACTIVA'}
+            Llamada IA: {channels.call ? 'ACTIVA' : 'INACTIVA'}
           </button>
           <button
             type="button"
@@ -62,7 +62,7 @@ export default function CampaignMessageComposer({
             }`}
           >
             <Send className="w-3.5 h-3.5" />
-            SMS (OpenVox P. 13): {channels.sms ? 'ACTIVO' : 'INACTIVO'}
+            SMS: {channels.sms ? 'ACTIVO' : 'INACTIVO'}
           </button>
           <button
             type="button"
@@ -96,7 +96,7 @@ export default function CampaignMessageComposer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-extrabold text-indigo-900 dark:text-indigo-200 uppercase tracking-wider flex items-center gap-1.5">
               <PhoneCall className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Propósito y Detalles para la Llamada IA (Diálogo Vapi · Puerto 13)
+              Propósito y Detalles para la Llamada IA
             </label>
             <span className="text-[10.5px] font-semibold text-indigo-700 dark:text-indigo-300">
               Se inyecta al agente de voz para conversar sobre esta campaña
@@ -120,7 +120,7 @@ export default function CampaignMessageComposer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200 uppercase tracking-wider flex items-center gap-1.5">
               <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              Contenido Exacto del Mensaje SMS (OpenVox Puerto 13)
+              Contenido Exacto del Mensaje SMS
             </label>
             <span
               className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border ${

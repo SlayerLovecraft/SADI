@@ -537,7 +537,7 @@ const ReportsPage = () => {
                   {(matrixData?.recentCommunications || []).map((ev) => {
                     const canalLabel =
                       ev.canal === 'call'
-                        ? 'Llamada (Puerto 13)'
+                        ? 'Llamada IA'
                         : ev.canal === 'whatsapp'
                         ? 'WhatsApp'
                         : ev.canal === 'email'
@@ -716,7 +716,7 @@ const ReportsPage = () => {
                   Interacciones Multicanal
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Logs de llamadas (Puerto 13), mensajes SMS, WhatsApp y correos emitidos.
+                  Logs de llamadas IA, mensajes SMS, WhatsApp y correos emitidos.
                 </p>
               </div>
 

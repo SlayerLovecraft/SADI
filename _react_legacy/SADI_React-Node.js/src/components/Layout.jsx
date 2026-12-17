@@ -31,11 +31,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 class PageErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, retryCount: 0 };
   }
 
   static getDerivedStateFromError(error) {
     return { hasError: true, error };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   componentDidCatch(error, errorInfo) {
@@ -51,7 +57,7 @@ class PageErrorBoundary extends React.Component {
               <Shield className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-slate-900">
-              Se detectó una discrepancia en los datos clínicos
+              Se detectó una discrepancia en la visualización
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed">
               El sistema protegió la interfaz para evitar visualizaciones incompletas. Puedes recargar la sección de forma segura.
@@ -64,8 +70,7 @@ class PageErrorBoundary extends React.Component {
             <div className="pt-2 flex justify-center gap-3">
               <Button
                 onClick={() => {
-                  this.setState({ hasError: false, error: null });
-                  window.location.reload();
+                  this.setState((prev) => ({ hasError: false, error: null, retryCount: prev.retryCount + 1 }));
                 }}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs"
               >
@@ -76,7 +81,7 @@ class PageErrorBoundary extends React.Component {
         </div>
       );
     }
-    return this.props.children;
+    return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
   }
 }
 
@@ -117,7 +122,7 @@ const Layout = ({ children }) => {
 
   const allNavigation = [
     { name: isStaffRole ? 'Dashboard Clínico' : 'Dashboard Hospital', path: isStaffRole ? '/doctor/dashboard' : '/dashboard', icon: LayoutDashboard },
-    { name: 'Softphone SIM 29–32', path: '/doctor/callers', icon: PhoneCall, staffOnly: true },
+    { name: 'Llamadas desde PC', path: '/doctor/callers', icon: PhoneCall, staffOnly: true },
     { name: 'Demanda Res. 3280', path: '/demanda-resolucion', icon: Shield },
     { name: 'Cronograma Res. 3280', path: '/cronograma', icon: Calendar },
     { name: 'Histograma', path: '/histograma', icon: CalendarRange },
@@ -391,7 +396,7 @@ const Layout = ({ children }) => {
       <main className="w-full min-h-screen min-w-0 flex flex-col pt-14">
         {/* CONTENIDO DE LA PÁGINA: Ocupa todo el ancho disponible */}
         <div className="flex-1 w-full min-w-0 p-2 sm:p-4 lg:p-6">
-          <PageErrorBoundary>
+          <PageErrorBoundary resetKey={location.pathname}>
             {children}
           </PageErrorBoundary>
         </div>

@@ -464,12 +464,12 @@ export const billingService = {
           timestamp: ts.dateTime,
           paciente: nombreCompleto,
           documento: docNum,
-          canal: 'SMS OpenVox GSM',
-          estado: ok ? 'Entregado SIM' : 'Sin Señal (Purgado $0 COP)',
+          canal: 'SMS',
+          estado: ok ? 'Entregado' : 'Sin Entrega ($0 COP)',
           exito: ok,
           detalle: ok
-            ? (s.winning_port ? `Enviado vía Puerto SIM ${s.winning_port}` : 'Confirmación SIM Gateway OpenVox')
-            : (s.error_reason || 'Puertos SIM sin señal — intento eliminado'),
+            ? 'SMS entregado por plataforma SADI'
+            : (s.error_reason || 'Sin entrega — intento no facturable'),
           facturable: ok,
           valorCobrado: ok ? PRICING_CONSTANTS.PRICE_SMS : 0,
         });

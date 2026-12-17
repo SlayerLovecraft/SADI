@@ -13,6 +13,7 @@ import {
   EXCEL_PALETTE,
   EXCEL_CHANNELS,
   formatExcelDateSlash,
+  formatChannelUiLabel,
 } from '@/services/sadiExcelTemplateConfig';
 import { FileSpreadsheet, Search, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -95,7 +96,10 @@ export default function CampaignMapBoardTable({
               onChange={(e) => onYearChange?.(Number(e.target.value))}
               className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100"
             >
-              {[2025, 2026, 2027, 2028].map((y) => (
+              {(() => {
+                const curY = new Date().getFullYear();
+                return [curY - 1, curY, curY + 1, curY + 2];
+              })().map((y) => (
                 <option key={y} value={y}>
                   Año {y}
                 </option>
@@ -176,7 +180,7 @@ export default function CampaignMapBoardTable({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-bold text-white shadow-xs"
                 style={{ backgroundColor: ch.color }}
               >
-                {ch.label}
+                {formatChannelUiLabel(ch.label)}
               </span>
             ))}
             <span
@@ -350,8 +354,8 @@ export default function CampaignMapBoardTable({
                               className="w-2.5 h-2.5 rounded-xs shrink-0"
                               style={{ backgroundColor: row.channelColor }}
                             />
-                            <span className="truncate max-w-[115px]" title={row.canal}>
-                              {row.canal}
+                            <span className="truncate max-w-[115px]" title={formatChannelUiLabel(row.canal)}>
+                              {formatChannelUiLabel(row.canal)}
                             </span>
                           </span>
                         </td>
@@ -389,7 +393,7 @@ export default function CampaignMapBoardTable({
                               }}
                               title={
                                 isActive
-                                  ? `${row.nombre} · ${row.canal} · ${weeks[wi]?.code} (${weeks[wi]?.ddMmm})`
+                                  ? `${row.nombre} · ${formatChannelUiLabel(row.canal)} · ${weeks[wi]?.code} (${weeks[wi]?.ddMmm})`
                                   : undefined
                               }
                             >

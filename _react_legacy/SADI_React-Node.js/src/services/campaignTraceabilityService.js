@@ -21,13 +21,13 @@ export { normalizeSpanishText, formatColombiaDateTime, CHANNEL_AVAILABILITY };
 export const CHANNEL_META = {
   sms: {
     key: 'sms',
-    label: 'SMS (OpenVox Puerto 13)',
+    label: 'SMS',
     shortLabel: 'SMS',
     excelFilePrefix: 'Trazabilidad_SMS_Campanas',
   },
   call: {
     key: 'call',
-    label: 'Llamadas IA (Vapi · Puerto 13)',
+    label: 'Llamadas IA',
     shortLabel: 'Llamada IA',
     excelFilePrefix: 'Trazabilidad_Llamadas_Campanas',
   },

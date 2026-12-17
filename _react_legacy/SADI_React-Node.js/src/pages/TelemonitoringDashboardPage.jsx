@@ -534,8 +534,8 @@ const TelemonitoringDashboardPage = () => {
               return;
             }
             toast({
-              title: '📞 Iniciando llamada real (Puerto 13)',
-              description: `Conectando con ${p.nombre} (${p.telefono}) vía Vapi Puerto 13...`,
+              title: 'Iniciando llamada',
+              description: `Conectando con ${p.nombre} (${p.telefono}) mediante el Motor de Asistentes IA...`,
             });
             await liveCallLifecycleService.executeLiveCall({
               callKey: p.patient_id || p.id,

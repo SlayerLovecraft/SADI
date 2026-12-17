@@ -111,8 +111,20 @@ export const authService = {
         nombre: hospital.name || 'Hospital Administrador SADI',
         hospitalId: hospital.hospital_id,
         hospital_name: hospital.name,
+        nit: hospital.nit || null,
+        reps_code: hospital.reps_code || null,
+        institution_type: hospital.institution_type || null,
+        complexity_level: hospital.complexity_level || null,
+        pais: hospital.country || 'Colombia',
+        departamento: hospital.department || null,
         ciudad: hospital.city,
-        direccion: hospital.address
+        direccion: hospital.address,
+        telefono: hospital.phone || null,
+        contact_name: hospital.contact_name || null,
+        offers_home_care: Boolean(hospital.offers_home_care),
+        offers_whatsapp: Boolean(hospital.offers_whatsapp),
+        wants_whatsapp_addon: hospital.wants_whatsapp_addon ?? null,
+        whatsapp_number: hospital.whatsapp_number || null,
       };
 
       return {
@@ -571,94 +583,86 @@ export const authService = {
   },
 
   /**
-   * Registrar NUEVO HOSPITAL
+   * Registrar NUEVO HOSPITAL (flujo transaccional completo en Núcleo SADI)
    */
   async registerHospital(hospitalData) {
     try {
-      console.log('📝 Registrando nuevo hospital:', hospitalData.email);
-      
-      const password = hospitalData.password || 'sadisalud2025!';
-      
-      // 1. Verificar que el correo no esté ya registrado
-      const { data: existingHospital } = await supabase
-        .from('hospitals')
-        .select('hospital_id')
-        .eq('email', hospitalData.email)
-        .maybeSingle();
-      
-      if (existingHospital) {
-        console.error('❌ Hospital ya existe');
-        return { 
-          success: false, 
-          error: 'Ya existe un hospital registrado con este correo' 
-        };
+      const normalizedEmail = String(hospitalData?.email || '').trim().toLowerCase();
+      if (!normalizedEmail || !normalizedEmail.includes('@')) {
+        return { success: false, error: 'Debe ingresar un correo electrónico institucional válido.' };
       }
-      
-      // 2. Crear usuario en Auth SADI
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: hospitalData.email,
-        password: password,
-        options: {
-          data: {
-            hospital_name: hospitalData.name,
-            role: 'hospital_admin' // ✅ ROL CORRECTO
-          }
-        }
-      });
-      
-      if (authError) {
-        console.error('❌ Error en registro auth:', authError);
-        if (authError.message.includes('already registered')) {
-          return { 
-            success: false, 
-            error: 'Este correo ya está registrado' 
-          };
-        }
-        return { success: false, error: authError.message };
+      if (!hospitalData?.password || String(hospitalData.password).length < 6) {
+        return { success: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
       }
-      
-      console.log('✅ Usuario auth creado, registrando hospital en BD...');
-      
-      // 3. Usar el UUID del usuario de Auth como hospital_id
-      const hospitalId = authData.user.id;
-      
-      // 4. Crear registro en tabla 'hospitals'
-      const { data: hospitalRecord, error: hospitalError } = await supabase
-        .from('hospitals')
-        .insert([{
-          hospital_id: hospitalId,
-          email: hospitalData.email,
-          name: hospitalData.name,
-          city: hospitalData.city || 'No especificado',
-          address: hospitalData.address || 'No especificado'
-        }])
-        .select()
-        .single();
-      
-      if (hospitalError) {
-        console.error('❌ Error creando hospital:', hospitalError);
-        try {
-          await supabase.auth.admin.deleteUser(authData.user.id);
-        } catch (cleanupError) {
-          console.error('⚠️ No se pudo limpiar usuario de Auth:', cleanupError);
-        }
-        return { 
-          success: false, 
-          error: hospitalError.message || 'Error al crear registro del hospital' 
-        };
-      }
-      
-      console.log('✅ Hospital registrado exitosamente:', hospitalRecord);
-      
-      return { 
-        success: true, 
-        message: `Hospital registrado. Se ha enviado un correo de verificación a ${hospitalData.email}`,
-        data: hospitalRecord
+
+      const payload = {
+        name: String(hospitalData.name || '').trim(),
+        nit: String(hospitalData.nit || '').trim(),
+        reps_code: String(hospitalData.reps_code || '').trim() || null,
+        institution_type: String(hospitalData.institution_type || 'ESE Municipal').trim(),
+        complexity_level: String(hospitalData.complexity_level || '').trim() || null,
+        country: String(hospitalData.country || 'Colombia').trim(),
+        department: String(hospitalData.department || '').trim(),
+        city: String(hospitalData.city || '').trim(),
+        address: String(hospitalData.address || '').trim(),
+        phone: String(hospitalData.phone || '').trim() || null,
+        contact_name: String(hospitalData.contact_name || '').trim() || null,
+        estimated_population: hospitalData.estimated_population ? Number(hospitalData.estimated_population) : null,
+        offers_home_care: Boolean(hospitalData.offers_home_care),
+        offers_whatsapp: Boolean(hospitalData.offers_whatsapp),
+        wants_whatsapp_addon: hospitalData.offers_whatsapp ? null : Boolean(hospitalData.wants_whatsapp_addon),
+        whatsapp_number: hospitalData.offers_whatsapp ? (String(hospitalData.whatsapp_number || '').trim() || null) : null,
+        email: normalizedEmail,
+        password: String(hospitalData.password),
       };
-      
+
+      const { data, error } = await supabase.auth.registerHospital(payload);
+      if (error || !data?.hospital) {
+        return {
+          success: false,
+          error: error?.message || 'No se pudo completar el registro del hospital.',
+        };
+      }
+
+      if (data.session?.access_token) {
+        try {
+          localStorage.setItem('authToken', data.session.access_token);
+        } catch { /* ignore */ }
+      }
+
+      const hosp = data.hospital;
+      const userData = {
+        id: data.user?.id || hosp.hospital_id,
+        email: hosp.email,
+        role: 'hospital_admin',
+        nombre: hosp.name,
+        hospitalId: hosp.hospital_id,
+        hospital_name: hosp.name,
+        nit: hosp.nit || null,
+        reps_code: hosp.reps_code || null,
+        institution_type: hosp.institution_type || null,
+        complexity_level: hosp.complexity_level || null,
+        pais: hosp.country || 'Colombia',
+        departamento: hosp.department || null,
+        ciudad: hosp.city,
+        direccion: hosp.address,
+        telefono: hosp.phone || null,
+        contact_name: hosp.contact_name || null,
+        offers_home_care: Boolean(hosp.offers_home_care),
+        offers_whatsapp: Boolean(hosp.offers_whatsapp),
+        wants_whatsapp_addon: hosp.wants_whatsapp_addon ?? null,
+        whatsapp_number: hosp.whatsapp_number || null,
+      };
+
+      return {
+        success: true,
+        message: `Institución "${hosp.name}" registrada correctamente. Bienvenido a SADI.`,
+        data: hosp,
+        user: userData,
+      };
     } catch (error) {
-      console.error('❌ Error en registerHospital:', error);
-      return { success: false, error: error.message };
+      console.error('Error en registerHospital:', error);
+      return { success: false, error: error?.message || 'Error inesperado registrando la institución.' };
     }
   },
 

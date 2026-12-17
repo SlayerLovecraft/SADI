@@ -123,14 +123,14 @@ function ResolutionAnnualMatrix({
         const rem = res?.quota?.remaining_today ?? res?.quota?.remainingToday ?? dailyQuota.remainingToday;
         const cap = res?.quota?.daily_cap ?? res?.quota?.dailyCap ?? dailyQuota.dailyCap;
         toast({
-          title: '🟢 Llamada Exitosa y Registrada (Puerto 13)',
+          title: 'Llamada Exitosa y Registrada',
           description: `${cItem.nombre} contactado correctamente. Cupo diario restante: ${rem} / ${cap}.`,
         });
       },
       onFailure: (res) => {
         toast({
           title: 'Fallo al Contactar',
-          description: res?.message || `No se logró contactar a ${cItem.nombre} por Puerto 13.`,
+          description: res?.message || `No se logró contactar a ${cItem.nombre}.`,
           variant: 'destructive',
         });
       },
@@ -2077,9 +2077,9 @@ function ResolutionAnnualMatrix({
                       </label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {[
-                          { key: 'call', label: 'Llamada IA Vapi', sub: `Máx ${DAILY_CALL_CAPACITY}/día (P1-P5)`, icon: Phone, available: CHANNEL_AVAILABILITY.call },
-                          { key: 'sms', label: 'Mensaje SMS', sub: 'OpenVox Puerto 13', icon: Send, available: CHANNEL_AVAILABILITY.sms },
-                          { key: 'email', label: 'Correo E-mail', sub: 'SMTP Corporativo SADI', icon: Mail, available: CHANNEL_AVAILABILITY.email },
+                          { key: 'call', label: 'Llamada IA', sub: `Máx ${DAILY_CALL_CAPACITY}/día (P1-P5)`, icon: Phone, available: CHANNEL_AVAILABILITY.call },
+                          { key: 'sms', label: 'Mensaje SMS', sub: 'Mensajería SMS SADI', icon: Send, available: CHANNEL_AVAILABILITY.sms },
+                          { key: 'email', label: 'Correo E-mail', sub: 'Correo Corporativo SADI', icon: Mail, available: CHANNEL_AVAILABILITY.email },
                           { key: 'whatsapp', label: 'WhatsApp', sub: 'No disponible aún', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp },
                         ].map((c) => {
                           const isAct = c.available && selectedChannels[c.key];
@@ -2840,7 +2840,7 @@ function ResolutionAnnualMatrix({
                                   className="text-[11px] h-8 px-2.5 gap-1 rounded-xl font-bold shrink-0"
                                   idleClassName="bg-emerald-600 hover:bg-emerald-700 text-white"
                                   iconClassName="w-3.5 h-3.5 shrink-0"
-                                  title={`Llamar a ${cItem.nombre} (${cItem.telefono}) por Puerto 13`}
+                                  title={`Llamar a ${cItem.nombre} (${cItem.telefono})`}
                                 />
                                 <Button
                                   size="sm"

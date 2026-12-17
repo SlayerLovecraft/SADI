@@ -29,7 +29,7 @@ import {
   buildConsolidatedCourseCronogramaRows,
   exportThreeCronogramasExcel,
 } from '@/services/cronogramaBuilderService';
-import { EXCEL_CHANNELS, EXCEL_PALETTE, formatCopCompactMillions } from '@/services/sadiExcelTemplateConfig';
+import { EXCEL_CHANNELS, EXCEL_PALETTE, formatCopCompactMillions, formatChannelUiLabel } from '@/services/sadiExcelTemplateConfig';
 import {
   CalendarRange,
   RefreshCw,
@@ -172,8 +172,8 @@ export default function HistogramPage() {
         year: selectedYear,
       });
       toast({
-        title: '📥 Cronogramas exportados a Excel',
-        description: `Se descargó "${fileName}" con formato idéntico a la hoja Cronograma (Campañas, Res. 3280 y Consolidado).`,
+        title: 'Cronogramas exportados a Excel',
+        description: `Se descargó "${fileName}" con el consolidado semanal de Campañas, Res. 3280 y Cursos de Vida.`,
       });
     } catch (err) {
       toast({
@@ -189,8 +189,12 @@ export default function HistogramPage() {
   const handleCellEnter = (e, payload) => {
     setHoverInfo({ ...payload, clientX: e.clientX, clientY: e.clientY });
   };
-  const handleCellMove = (e) => {
-    setHoverInfo((prev) => (prev ? { ...prev, clientX: e.clientX, clientY: e.clientY } : null));
+  const handleCellMove = (e, payload) => {
+    if (payload) {
+      setHoverInfo({ ...payload, clientX: e.clientX, clientY: e.clientY });
+    } else {
+      setHoverInfo((prev) => (prev ? { ...prev, clientX: e.clientX, clientY: e.clientY } : null));
+    }
   };
   const handleCellLeave = () => setHoverInfo(null);
 
@@ -241,7 +245,7 @@ export default function HistogramPage() {
             <div className="space-y-1">
               <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-bold">
                 <CalendarRange className="w-3.5 h-3.5" />
-                Estructura idéntica a la hoja &ldquo;Cronograma&rdquo; · S1–S{weekCount} ({selectedYear})
+                Cronograma Semanal · S1–S{weekCount} ({selectedYear})
               </div>
               <h1 className="text-xl sm:text-2xl font-black tracking-tight">
                 Histograma y Cronograma Semanal SADI
@@ -289,7 +293,7 @@ export default function HistogramPage() {
                 className="bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold gap-1.5 shadow-xs"
               >
                 {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
-                Descargar Excel (3 Cronogramas)
+                Descargar Excel
               </Button>
             </div>
           </div>
@@ -407,8 +411,8 @@ export default function HistogramPage() {
               className="text-xs px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200"
               aria-label="Cantidad de semanas"
             >
-              <option value={51}>51 semanas (Excel S1–S51)</option>
-              <option value={26}>26 semanas (Semestral)</option>
+              <option value={51}>51 semanas</option>
+              <option value={26}>26 semanas</option>
               <option value={20}>20 semanas</option>
             </select>
 
@@ -422,7 +426,7 @@ export default function HistogramPage() {
               >
                 <option value="todos">Todos los canales</option>
                 {EXCEL_CHANNELS.map((ch) => (
-                  <option key={ch.key} value={ch.key}>{ch.label}</option>
+                  <option key={ch.key} value={ch.key}>{formatChannelUiLabel(ch.label)}</option>
                 ))}
               </select>
             </div>
@@ -474,7 +478,7 @@ export default function HistogramPage() {
           <ExcelCronogramaTable
             id="cronograma-resolucion"
             title="2. Cronograma de Resolución 3280 (actividades obligatorias RPMS / RIAMP)"
-            subtitle="Actividades de la Resolución 3280 diferenciadas estrictamente de las campañas: llamadas IA VAPI, llamadas manuales de enfermería (SIM 29–32), SMS y correo."
+            subtitle="Actividades obligatorias de la Resolución 3280 diferenciadas de las campañas: llamadas con asistente IA, llamadas de enfermería, SMS y correo electrónico."
             itemColumnLabel="Actividad Res. 3280"
             secondaryColumnLabel="Curso de vida"
             mode="standard"
@@ -494,7 +498,7 @@ export default function HistogramPage() {
           <ExcelCronogramaTable
             id="cronograma-consolidado"
             title="3. Cronograma consolidado (Campañas + Resolución 3280 por Curso de Vida)"
-            subtitle="Unifica los dos cronogramas anteriores en una sola matriz con la estructura del Excel: los ítems son los Cursos de Vida (A–G) y cada semana diferencia los canales por color. Haz clic en cualquier curso para desplegar canales y grupos de riesgo."
+            subtitle="Unifica campañas y Resolución 3280 en una sola matriz por Curso de Vida (A–G) diferenciando cada canal por color. Haz clic en cualquier curso para desplegar canales y grupos de riesgo."
             itemColumnLabel="Curso de vida (Ítem)"
             secondaryColumnLabel="Pac. únicos / Int."
             mode="consolidated"
@@ -528,7 +532,7 @@ export default function HistogramPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400">
                     <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: hoverInfo.row.channelColor }} />
-                    <span>{hoverInfo.row.channel}</span>
+                    <span>{formatChannelUiLabel(hoverInfo.row.channel)}</span>
                   </div>
                   <div className="font-extrabold text-white text-xs mt-0.5 leading-snug">
                     {hoverInfo.row.id} · {hoverInfo.row.name}
@@ -579,6 +583,9 @@ export default function HistogramPage() {
                   <div className="font-extrabold text-white text-xs leading-snug">
                     {hoverInfo.course.letra}. {hoverInfo.course.name}
                   </div>
+                  {hoverInfo.subLabel && (
+                    <div className="text-[10px] text-cyan-300 font-semibold">{hoverInfo.subLabel}</div>
+                  )}
                   <div className="text-[10px] text-slate-400">{hoverInfo.week.rangeLabel}</div>
                 </div>
                 <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-black text-[10px] shrink-0">
@@ -594,7 +601,7 @@ export default function HistogramPage() {
                     <div key={ch.key} className="flex items-center justify-between gap-2 text-[10.5px]">
                       <span className="flex items-center gap-1.5 truncate">
                         <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: ch.color }} />
-                        <span className="truncate">{ch.label}</span>
+                        <span className="truncate">{formatChannelUiLabel(ch.label)}</span>
                       </span>
                       <span className="font-bold text-white whitespace-nowrap">
                         {ch.interventions > 0

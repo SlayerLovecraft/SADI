@@ -506,8 +506,8 @@ export const liveCallLifecycleService = {
         triggerRes?.data?.message ||
         triggerRes?.data?.error ||
         (triggerRes?.status === 401
-          ? 'Llave VAPI_PRIVATE_KEY no autorizada (401) en Núcleo SADI.'
-          : 'No se pudo conectar la llamada por Puerto 13.');
+          ? 'Credenciales del servicio de voz no autorizadas (401).'
+          : 'No se pudo conectar la llamada en este momento.');
 
       callTraceLoggerService.logEvent(traceId, {
         level: 'ERROR',
@@ -910,7 +910,7 @@ export const liveCallLifecycleService = {
       endedReason: rawEndedReason,
       reason: rawEndedReason,
       message: isTrunkFailure
-        ? 'No se logró conectar la troncal telefónica (SIP/OpenVox sin conexión).'
+        ? 'No se logró enlazar la llamada con la red telefónica en este momento.'
         : 'No se logró contactar al paciente (sin respuesta o buzón de voz).',
       quota: this.getQuotaSnapshot(),
     };

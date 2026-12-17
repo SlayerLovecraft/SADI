@@ -301,6 +301,30 @@ export function createSadiApiClient(apiUrl = getSadiApiUrl()) {
       }
     },
 
+    async registerHospital(hospitalPayload) {
+      try {
+        const res = await fetchWithTimeout(`${apiBase}/auth/register-hospital`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(hospitalPayload || {}),
+        });
+        const payload = await res.json().catch(() => ({
+          data: { user: null, session: null, hospital: null },
+          error: { message: `HTTP ${res.status}` },
+        }));
+        if (!payload.error && payload.data?.session) {
+          writeStoredSession(payload.data.session);
+          notifyAuth('SIGNED_IN', payload.data.session);
+        }
+        return payload;
+      } catch (err) {
+        return {
+          data: { user: null, session: null, hospital: null },
+          error: { message: err?.message || 'Error registrando hospital en Núcleo SADI' },
+        };
+      }
+    },
+
     async getSession() {
       const recovery = parseRecoveryHashSession();
       if (recovery) {
