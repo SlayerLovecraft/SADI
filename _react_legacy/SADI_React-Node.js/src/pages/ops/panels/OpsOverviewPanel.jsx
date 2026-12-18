@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Cpu,
   Database,
@@ -216,6 +217,40 @@ export default function OpsOverviewPanel({
             </span>
           </p>
         </div>
+      </div>
+
+      {/* Acceso rápido a Gestión de Hospitales (APROPIATIC) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-gradient-to-r from-slate-900 via-[#0d192b] to-slate-900 p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
+            <Building2 className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-100">
+                Gestión Centralizada de Hospitales / Clientes (APROPIATIC)
+              </h3>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                {db?.activeHospitals ?? 0}/{db?.totalHospitals ?? 0} activos
+              </span>
+              {Number(db?.whatsappAddonRequests || 0) > 0 && (
+                <span className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                  {db.whatsappAddonRequests} solicitud(es) WhatsApp
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              Edita datos institucionales, NIT, localidad, servicios domiciliarios/WhatsApp, contraseñas, sesiones y personal de cada hospital.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigateTab('hospitals')}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+        >
+          <Building2 className="h-4 w-4" /> Administrar Hospitales
+        </button>
       </div>
 
       {/* Diagnóstico Completo 360° */}

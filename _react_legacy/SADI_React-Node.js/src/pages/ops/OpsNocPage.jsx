@@ -10,6 +10,7 @@ import { Helmet } from 'react-helmet';
 import {
   Activity,
   AlertCircle,
+  Building2,
   CheckCircle2,
   ClipboardList,
   Eye,
@@ -33,6 +34,7 @@ import {
   readStoredOpsSession,
 } from '@/services/opsNocService';
 import OpsOverviewPanel from './panels/OpsOverviewPanel';
+import OpsHospitalsPanel from './panels/OpsHospitalsPanel';
 import OpsTelephonyPanel from './panels/OpsTelephonyPanel';
 import OpsLogsPanel from './panels/OpsLogsPanel';
 import OpsServicesDbPanel from './panels/OpsServicesDbPanel';
@@ -43,6 +45,7 @@ import OpsSecurityPanel from './panels/OpsSecurityPanel';
 
 const NAV_TABS = [
   { id: 'overview', label: 'Resumen & 360°', icon: Activity },
+  { id: 'hospitals', label: 'Hospitales / Clientes', icon: Building2 },
   { id: 'telephony', label: 'Puertos SIM & PBX', icon: Radio },
   { id: 'logs', label: 'Logs en Vivo', icon: Terminal },
   { id: 'services', label: 'Servicios & BD', icon: Server },
@@ -185,6 +188,7 @@ export default function OpsNocPage() {
 
   // Estados de datos por módulo
   const [overview, setOverview] = useState(null);
+  const [hospitalsData, setHospitalsData] = useState(null);
   const [diagnostics, setDiagnostics] = useState(null);
   const [runningDiag, setRunningDiag] = useState(false);
   const [telephonyData, setTelephonyData] = useState(null);
@@ -246,6 +250,9 @@ export default function OpsNocPage() {
         if (tabId === 'overview') {
           const res = await opsNocService.getOverview();
           setOverview(res);
+        } else if (tabId === 'hospitals') {
+          const res = await opsNocService.getHospitals();
+          setHospitalsData(res);
         } else if (tabId === 'telephony') {
           const res = await opsNocService.getTelephonyOverview();
           setTelephonyData(res);
@@ -500,6 +507,16 @@ export default function OpsNocPage() {
               runningDiagnostics={runningDiag}
               onRunDiagnostics={handleRunDiagnostics}
               onNavigateTab={setActiveTab}
+            />
+          )}
+
+          {activeTab === 'hospitals' && (
+            <OpsHospitalsPanel
+              data={hospitalsData}
+              loading={loadingTab}
+              canOperate={canOperate}
+              onRefresh={() => loadTabData('hospitals')}
+              notify={notify}
             />
           )}
 

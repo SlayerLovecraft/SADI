@@ -9,6 +9,7 @@ const SENSITIVE_COLUMNS = new Set([
   "password_hash",
   "encrypted_password",
   "doctor_password",
+  "support_notes",
 ]);
 
 const MAX_CLIENT_SELECT_LIMIT = 5000;

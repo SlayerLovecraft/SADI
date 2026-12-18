@@ -37,6 +37,10 @@ import {
   createRateLimiter,
   generateTraceId,
 } from "../security/securityMiddleware.ts";
+import { invalidateSessionCache } from "../auth/authRouter.ts";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DEFAULT_HOSPITAL_ID = "def18888-4d62-4ba8-ac78-19b9f5f2a6a8";
 const MAX_FAILED_LOGINS = 5;
@@ -257,6 +261,9 @@ export function createOpsRouter(engine: PgEngine): Router {
             (SELECT count(*)::int FROM pg_stat_activity) AS active_connections,
             (SELECT count(*)::bigint FROM public.patients) AS total_patients,
             (SELECT count(*)::bigint FROM public.staff) AS total_staff,
+            (SELECT count(*)::int FROM public.hospitals) AS total_hospitals,
+            (SELECT count(*)::int FROM public.hospitals WHERE COALESCE(is_active, true) = true) AS active_hospitals,
+            (SELECT count(*)::int FROM public.hospitals WHERE COALESCE(wants_whatsapp_addon, false) = true) AS whatsapp_addon_requests,
             (SELECT count(*)::bigint FROM public.appointments WHERE created_at >= now() - interval '24 hours') AS appointments_24h,
             (SELECT count(*)::bigint FROM public.vapi_agent_sessions WHERE created_at >= now() - interval '24 hours') AS vapi_calls_24h,
             (SELECT count(*)::bigint FROM public.openvox_sms_dispatches WHERE created_at >= now() - interval '24 hours') AS sms_24h,
@@ -309,6 +316,9 @@ export function createOpsRouter(engine: PgEngine): Router {
           activeConnections: Number(dbRow.active_connections || 0),
           totalPatients: Number(dbRow.total_patients || 0),
           totalStaff: Number(dbRow.total_staff || 0),
+          totalHospitals: Number(dbRow.total_hospitals || 0),
+          activeHospitals: Number(dbRow.active_hospitals || 0),
+          whatsappAddonRequests: Number(dbRow.whatsapp_addon_requests || 0),
           catalogTables: catalog.tablesCount,
           catalogRpcs: catalog.rpcsCount,
           latestBackup: backups[0] || null,
@@ -1512,6 +1522,728 @@ export function createOpsRouter(engine: PgEngine): Router {
       return res.json({ ok: true, operator: rows[0] });
     } catch (err: any) {
       return res.status(500).json({ ok: false, error: err?.message || "Error actualizando operador" });
+    }
+  });
+
+  // ============================================================================
+  // 9. GESTIÓN DE HOSPITALES Y CLIENTES (EXCLUSIVO APROPIATIC NOC)
+  // ============================================================================
+  async function revokeAllHospitalAuthSessions(hospitalId: string, onlyUserId?: string | null): Promise<number> {
+    const query = onlyUserId
+      ? `UPDATE auth.sessions
+         SET revoked_at = now()
+         WHERE hospital_id = $1::uuid AND user_id = $2::uuid AND revoked_at IS NULL
+         RETURNING id`
+      : `UPDATE auth.sessions
+         SET revoked_at = now()
+         WHERE hospital_id = $1::uuid AND revoked_at IS NULL
+         RETURNING id`;
+    const params = onlyUserId ? [hospitalId, onlyUserId] : [hospitalId];
+    const { rows } = await engine.pool.query(query, params);
+    for (const r of rows) {
+      if (r?.id) invalidateSessionCache(String(r.id));
+    }
+    return rows.length;
+  }
+
+  router.get("/hospitals", auth, async (_req: Request, res: Response) => {
+    try {
+      const { rows } = await engine.pool.query(`
+        WITH pat_stats AS (
+          SELECT hospital_id, count(*)::bigint AS patients_count
+          FROM public.patients
+          GROUP BY hospital_id
+        ),
+        staff_stats AS (
+          SELECT
+            hospital_id,
+            count(*)::bigint AS staff_count,
+            count(*) FILTER (WHERE COALESCE(is_active, true))::bigint AS active_staff_count
+          FROM public.staff
+          GROUP BY hospital_id
+        ),
+        camp_stats AS (
+          SELECT hospital_id, count(*)::bigint AS campaigns_count
+          FROM public.campaigns
+          GROUP BY hospital_id
+        ),
+        call_stats AS (
+          SELECT
+            hospital_id,
+            count(*)::bigint AS calls_total,
+            count(*) FILTER (WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota')::bigint AS calls_today
+          FROM public.vapi_agent_sessions
+          GROUP BY hospital_id
+        ),
+        sess_stats AS (
+          SELECT
+            hospital_id,
+            count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > now())::int AS active_sessions_count,
+            max(last_seen_at) AS last_session_at
+          FROM auth.sessions
+          GROUP BY hospital_id
+        )
+        SELECT
+          h.hospital_id,
+          h.name,
+          h.email,
+          h.nit,
+          h.reps_code,
+          h.institution_type,
+          h.complexity_level,
+          h.country,
+          h.department,
+          h.city,
+          h.address,
+          h.phone,
+          h.contact_name,
+          h.estimated_population,
+          COALESCE(h.offers_home_care, false) AS offers_home_care,
+          COALESCE(h.offers_whatsapp, false) AS offers_whatsapp,
+          h.wants_whatsapp_addon,
+          h.whatsapp_number,
+          COALESCE(h.is_active, true) AS is_active,
+          h.support_notes,
+          h.created_at,
+          h.updated_at,
+          (au.id IS NOT NULL) AS auth_user_linked,
+          au.id AS auth_user_id,
+          COALESCE(ps.patients_count, 0)::bigint AS patients_count,
+          COALESCE(ss.staff_count, 0)::bigint AS staff_count,
+          COALESCE(ss.active_staff_count, 0)::bigint AS active_staff_count,
+          COALESCE(cs.campaigns_count, 0)::bigint AS campaigns_count,
+          COALESCE(cls.calls_total, 0)::bigint AS calls_total,
+          COALESCE(cls.calls_today, 0)::bigint AS calls_today,
+          COALESCE(ses.active_sessions_count, 0)::int AS active_sessions_count,
+          ses.last_session_at
+        FROM public.hospitals h
+        LEFT JOIN auth.users au ON au.id = h.hospital_id OR lower(au.email) = lower(h.email)
+        LEFT JOIN pat_stats ps ON ps.hospital_id = h.hospital_id
+        LEFT JOIN staff_stats ss ON ss.hospital_id = h.hospital_id
+        LEFT JOIN camp_stats cs ON cs.hospital_id = h.hospital_id
+        LEFT JOIN call_stats cls ON cls.hospital_id = h.hospital_id
+        LEFT JOIN sess_stats ses ON ses.hospital_id = h.hospital_id
+        ORDER BY h.created_at ASC
+      `);
+
+      // Deduplicar si un hospital coincidió con más de un registro en auth.users
+      const seen = new Set<string>();
+      const hospitals = [];
+      for (const r of rows) {
+        const key = String(r.hospital_id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hospitals.push({
+          ...r,
+          patients_count: Number(r.patients_count || 0),
+          staff_count: Number(r.staff_count || 0),
+          active_staff_count: Number(r.active_staff_count || 0),
+          campaigns_count: Number(r.campaigns_count || 0),
+          calls_total: Number(r.calls_total || 0),
+          calls_today: Number(r.calls_today || 0),
+          active_sessions_count: Number(r.active_sessions_count || 0),
+          estimated_population: r.estimated_population !== null && r.estimated_population !== undefined
+            ? Number(r.estimated_population)
+            : null,
+        });
+      }
+
+      const summary = {
+        total: hospitals.length,
+        active: hospitals.filter((h) => h.is_active !== false).length,
+        suspended: hospitals.filter((h) => h.is_active === false).length,
+        withHomeCare: hospitals.filter((h) => h.offers_home_care).length,
+        withWhatsapp: hospitals.filter((h) => h.offers_whatsapp).length,
+        wantsWhatsappAddon: hospitals.filter((h) => !h.offers_whatsapp && h.wants_whatsapp_addon === true).length,
+        totalPatients: hospitals.reduce((acc, h) => acc + h.patients_count, 0),
+        totalStaff: hospitals.reduce((acc, h) => acc + h.staff_count, 0),
+      };
+
+      return res.json({ ok: true, hospitals, summary });
+    } catch (err: any) {
+      const traceId = generateTraceId("OPS-HOSP");
+      console.error(`[${traceId}] GET /ops/hospitals error:`, err);
+      return res.status(500).json({ ok: false, error: `Error cargando hospitales (${traceId})` });
+    }
+  });
+
+  router.post("/hospitals", auth, canOperate, async (req: Request, res: Response) => {
+    const client = await engine.pool.connect();
+    try {
+      const body = req.body || {};
+      const name = String(body.name || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const nit = String(body.nit || "").trim() || null;
+      const repsCode = String(body.reps_code || "").trim() || null;
+      const institutionType = String(body.institution_type || "ESE Municipal").trim();
+      const complexityLevel = String(body.complexity_level || "").trim() || null;
+      const country = String(body.country || "Colombia").trim();
+      const department = String(body.department || "").trim() || null;
+      const city = String(body.city || "").trim() || null;
+      const address = String(body.address || "").trim() || null;
+      const phone = String(body.phone || "").trim() || null;
+      const contactName = String(body.contact_name || "").trim() || null;
+      const estPopRaw = body.estimated_population;
+      const estimatedPopulation =
+        estPopRaw !== null && estPopRaw !== undefined && String(estPopRaw).trim() !== ""
+          ? Math.max(0, Math.round(Number(estPopRaw)))
+          : null;
+      const offersHomeCare = Boolean(body.offers_home_care);
+      const offersWhatsapp = Boolean(body.offers_whatsapp);
+      const wantsWhatsappAddon = offersWhatsapp
+        ? null
+        : body.wants_whatsapp_addon === null || body.wants_whatsapp_addon === undefined || body.wants_whatsapp_addon === ""
+          ? null
+          : Boolean(body.wants_whatsapp_addon);
+      const whatsappNumber = offersWhatsapp ? (String(body.whatsapp_number || "").trim() || null) : null;
+      const supportNotes = String(body.support_notes || "").trim() || null;
+
+      if (!name || name.length < 2) {
+        return res.status(400).json({ ok: false, error: "El nombre del hospital es obligatorio." });
+      }
+      if (!email || !EMAIL_RE.test(email)) {
+        return res.status(400).json({ ok: false, error: "Ingresa un correo institucional válido." });
+      }
+      if (password.length < 8) {
+        return res.status(400).json({ ok: false, error: "La contraseña inicial debe tener al menos 8 caracteres." });
+      }
+
+      const [dupHosp, dupAuth, dupStaff] = await Promise.all([
+        client.query("SELECT hospital_id FROM public.hospitals WHERE lower(email) = $1 LIMIT 1", [email]),
+        client.query("SELECT id FROM auth.users WHERE lower(email) = $1 LIMIT 1", [email]),
+        client.query("SELECT doctor_id FROM public.staff WHERE lower(doctor_email) = $1 LIMIT 1", [email]),
+      ]);
+      if (dupHosp.rows.length > 0 || dupAuth.rows.length > 0 || dupStaff.rows.length > 0) {
+        return res.status(409).json({ ok: false, error: "Ese correo ya está registrado en otra institución o cuenta de personal." });
+      }
+
+      const hospitalId = crypto.randomUUID();
+      const hash = await bcrypt.hash(password, 12);
+      const userMeta = {
+        sub: hospitalId,
+        email,
+        role: "hospital_admin",
+        hospital_id: hospitalId,
+        hospital_name: name,
+        nit,
+        country,
+        department,
+        city,
+        email_verified: true,
+      };
+      const appMeta = {
+        provider: "email",
+        providers: ["email"],
+        role: "hospital_admin",
+        hospital_id: hospitalId,
+      };
+
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO auth.users (
+           id, aud, role, email, encrypted_password, email_confirmed_at,
+           raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+         )
+         VALUES ($1, 'authenticated', 'authenticated', $2, $3, now(), $4::jsonb, $5::jsonb, now(), now())`,
+        [hospitalId, email, hash, JSON.stringify(appMeta), JSON.stringify(userMeta)],
+      );
+      const { rows } = await client.query(
+        `INSERT INTO public.hospitals (
+           hospital_id, name, email, password_hash, nit, reps_code,
+           institution_type, complexity_level, country, department, city, address,
+           phone, contact_name, estimated_population,
+           offers_home_care, offers_whatsapp, wants_whatsapp_addon, whatsapp_number,
+           is_active, support_notes, created_at, updated_at
+         )
+         VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11, $12,
+           $13, $14, $15,
+           $16, $17, $18, $19,
+           true, $20, now(), now()
+         )
+         RETURNING hospital_id, name, email, nit, reps_code, institution_type, complexity_level,
+                   country, department, city, address, phone, contact_name, estimated_population,
+                   offers_home_care, offers_whatsapp, wants_whatsapp_addon, whatsapp_number,
+                   is_active, support_notes, created_at, updated_at`,
+        [
+          hospitalId, name, email, hash, nit, repsCode,
+          institutionType, complexityLevel, country, department, city, address,
+          phone, contactName, estimatedPopulation,
+          offersHomeCare, offersWhatsapp, wantsWhatsappAddon, whatsappNumber,
+          supportNotes,
+        ],
+      );
+      await client.query("COMMIT");
+
+      await recordOpsAudit(engine, req, {
+        action: "hospitals.created",
+        target: `${name} (${hospitalId})`,
+        severity: "warning",
+        details: { hospitalId, name, email, nit, city, department, institutionType },
+      });
+
+      return res.status(201).json({ ok: true, hospital: rows[0] });
+    } catch (err: any) {
+      await client.query("ROLLBACK").catch(() => null);
+      const traceId = generateTraceId("OPS-HOSP");
+      console.error(`[${traceId}] POST /ops/hospitals error:`, err);
+      return res.status(500).json({ ok: false, error: `Error creando hospital (${traceId})` });
+    } finally {
+      client.release();
+    }
+  });
+
+  router.patch("/hospitals/:hospitalId", auth, canOperate, async (req: Request, res: Response) => {
+    const hospitalId = String(req.params.hospitalId || "").trim();
+    if (!UUID_RE.test(hospitalId)) {
+      return res.status(400).json({ ok: false, error: "Identificador de hospital inválido." });
+    }
+
+    const client = await engine.pool.connect();
+    try {
+      const existingRes = await client.query(
+        `SELECT hospital_id, name, email, nit, reps_code, institution_type, complexity_level,
+                country, department, city, address, phone, contact_name, estimated_population,
+                offers_home_care, offers_whatsapp, wants_whatsapp_addon, whatsapp_number,
+                COALESCE(is_active, true) AS is_active, support_notes
+         FROM public.hospitals
+         WHERE hospital_id = $1::uuid
+         LIMIT 1`,
+        [hospitalId],
+      );
+      const current = existingRes.rows[0];
+      if (!current) {
+        return res.status(404).json({ ok: false, error: "Hospital no encontrado." });
+      }
+
+      const body = req.body || {};
+      const nextName = body.name !== undefined ? String(body.name || "").trim() : current.name;
+      const nextEmail = body.email !== undefined ? String(body.email || "").trim().toLowerCase() : String(current.email || "").trim().toLowerCase();
+      if (!nextName || nextName.length < 2) {
+        return res.status(400).json({ ok: false, error: "El nombre del hospital no puede estar vacío." });
+      }
+      if (!nextEmail || !EMAIL_RE.test(nextEmail)) {
+        return res.status(400).json({ ok: false, error: "El correo electrónico institucional no es válido." });
+      }
+
+      const oldEmail = String(current.email || "").trim().toLowerCase();
+      const emailChanged = nextEmail !== oldEmail;
+
+      // Localizar fila vinculada en auth.users
+      const linkedAuthRes = await client.query(
+        `SELECT id, email, raw_user_meta_data
+         FROM auth.users
+         WHERE id = $1::uuid OR lower(email) = lower($2)
+         ORDER BY CASE WHEN id = $1::uuid THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [hospitalId, oldEmail],
+      );
+      const linkedAuth = linkedAuthRes.rows[0] || null;
+
+      if (emailChanged) {
+        const [dupHosp, dupAuth, dupStaff] = await Promise.all([
+          client.query("SELECT hospital_id FROM public.hospitals WHERE lower(email) = $1 AND hospital_id <> $2::uuid LIMIT 1", [nextEmail, hospitalId]),
+          client.query("SELECT id FROM auth.users WHERE lower(email) = $1 AND ($2::uuid IS NULL OR id <> $2::uuid) LIMIT 1", [nextEmail, linkedAuth?.id || null]),
+          client.query("SELECT doctor_id FROM public.staff WHERE lower(doctor_email) = $1 LIMIT 1", [nextEmail]),
+        ]);
+        if (dupHosp.rows.length > 0 || dupAuth.rows.length > 0 || dupStaff.rows.length > 0) {
+          return res.status(409).json({ ok: false, error: "El nuevo correo electrónico ya está en uso por otra cuenta." });
+        }
+      }
+
+      const cleanOptStr = (val: unknown, fallback: string | null) => {
+        if (val === undefined) return fallback;
+        const s = String(val ?? "").trim();
+        return s === "" ? null : s;
+      };
+
+      const nextNit = cleanOptStr(body.nit, current.nit);
+      const nextReps = cleanOptStr(body.reps_code, current.reps_code);
+      const nextInstType = body.institution_type !== undefined ? (String(body.institution_type || "").trim() || "ESE Municipal") : current.institution_type;
+      const nextComplexity = cleanOptStr(body.complexity_level, current.complexity_level);
+      const nextCountry = body.country !== undefined ? (String(body.country || "").trim() || "Colombia") : current.country;
+      const nextDepartment = cleanOptStr(body.department, current.department);
+      const nextCity = cleanOptStr(body.city, current.city);
+      const nextAddress = cleanOptStr(body.address, current.address);
+      const nextPhone = cleanOptStr(body.phone, current.phone);
+      const nextContactName = cleanOptStr(body.contact_name, current.contact_name);
+
+      let nextEstPop: number | null = current.estimated_population;
+      if (body.estimated_population !== undefined) {
+        const rawPop = String(body.estimated_population ?? "").trim();
+        if (rawPop === "") {
+          nextEstPop = null;
+        } else {
+          const parsedPop = Number(rawPop);
+          if (!Number.isFinite(parsedPop) || parsedPop < 0) {
+            return res.status(400).json({ ok: false, error: "La población estimada debe ser un número válido mayor o igual a 0." });
+          }
+          nextEstPop = Math.round(parsedPop);
+        }
+      }
+
+      const nextOffersHomeCare =
+        body.offers_home_care !== undefined ? Boolean(body.offers_home_care) : Boolean(current.offers_home_care);
+      const nextOffersWhatsapp =
+        body.offers_whatsapp !== undefined ? Boolean(body.offers_whatsapp) : Boolean(current.offers_whatsapp);
+
+      let nextWantsWhatsappAddon: boolean | null = current.wants_whatsapp_addon;
+      if (nextOffersWhatsapp) {
+        nextWantsWhatsappAddon = null;
+      } else if (body.wants_whatsapp_addon !== undefined) {
+        nextWantsWhatsappAddon =
+          body.wants_whatsapp_addon === null || body.wants_whatsapp_addon === ""
+            ? null
+            : Boolean(body.wants_whatsapp_addon);
+      }
+
+      const nextWhatsappNumber = nextOffersWhatsapp
+        ? cleanOptStr(body.whatsapp_number, current.whatsapp_number)
+        : null;
+
+      const nextIsActive = body.is_active !== undefined ? Boolean(body.is_active) : Boolean(current.is_active);
+      const nextSupportNotes = cleanOptStr(body.support_notes, current.support_notes);
+
+      await client.query("BEGIN");
+
+      const updatedRes = await client.query(
+        `UPDATE public.hospitals
+         SET name = $1,
+             email = $2,
+             nit = $3,
+             reps_code = $4,
+             institution_type = $5,
+             complexity_level = $6,
+             country = $7,
+             department = $8,
+             city = $9,
+             address = $10,
+             phone = $11,
+             contact_name = $12,
+             estimated_population = $13,
+             offers_home_care = $14,
+             offers_whatsapp = $15,
+             wants_whatsapp_addon = $16,
+             whatsapp_number = $17,
+             is_active = $18,
+             support_notes = $19,
+             updated_at = now()
+         WHERE hospital_id = $20::uuid
+         RETURNING hospital_id, name, email, nit, reps_code, institution_type, complexity_level,
+                   country, department, city, address, phone, contact_name, estimated_population,
+                   offers_home_care, offers_whatsapp, wants_whatsapp_addon, whatsapp_number,
+                   is_active, support_notes, created_at, updated_at`,
+        [
+          nextName, nextEmail, nextNit, nextReps, nextInstType, nextComplexity,
+          nextCountry, nextDepartment, nextCity, nextAddress, nextPhone, nextContactName,
+          nextEstPop, nextOffersHomeCare, nextOffersWhatsapp, nextWantsWhatsappAddon,
+          nextWhatsappNumber, nextIsActive, nextSupportNotes, hospitalId,
+        ],
+      );
+
+      // Sincronizar cuenta vinculada en auth.users si existe
+      if (linkedAuth?.id) {
+        const mergedMeta = {
+          ...(linkedAuth.raw_user_meta_data || {}),
+          email: nextEmail,
+          hospital_id: hospitalId,
+          hospital_name: nextName,
+          nit: nextNit,
+          country: nextCountry,
+          department: nextDepartment,
+          city: nextCity,
+        };
+        await client.query(
+          `UPDATE auth.users
+           SET email = $1,
+               raw_user_meta_data = $2::jsonb,
+               updated_at = now()
+           WHERE id = $3::uuid`,
+          [nextEmail, JSON.stringify(mergedMeta), linkedAuth.id],
+        );
+      }
+
+      await client.query("COMMIT");
+
+      // Si se suspendió el hospital o cambió su correo de acceso, revocar sesiones activas
+      let revokedSessions = 0;
+      if (!nextIsActive || emailChanged) {
+        revokedSessions = await revokeAllHospitalAuthSessions(hospitalId);
+      }
+
+      // Calcular diff limpio para auditoría
+      const updated = updatedRes.rows[0];
+      const changedFields: Record<string, { before: unknown; after: unknown }> = {};
+      const trackedCols = [
+        "name", "email", "nit", "reps_code", "institution_type", "complexity_level",
+        "country", "department", "city", "address", "phone", "contact_name",
+        "estimated_population", "offers_home_care", "offers_whatsapp",
+        "wants_whatsapp_addon", "whatsapp_number", "is_active", "support_notes",
+      ];
+      for (const col of trackedCols) {
+        if (JSON.stringify(current[col] ?? null) !== JSON.stringify(updated[col] ?? null)) {
+          changedFields[col] = { before: current[col] ?? null, after: updated[col] ?? null };
+        }
+      }
+
+      await recordOpsAudit(engine, req, {
+        action: "hospitals.updated",
+        target: `${updated.name} (${hospitalId})`,
+        severity: !nextIsActive || emailChanged ? "warning" : "info",
+        details: {
+          hospitalId,
+          changedFields,
+          revokedSessions,
+          authUserSynced: Boolean(linkedAuth?.id),
+        },
+      });
+
+      return res.json({
+        ok: true,
+        hospital: updated,
+        changedFieldsCount: Object.keys(changedFields).length,
+        revokedSessions,
+      });
+    } catch (err: any) {
+      await client.query("ROLLBACK").catch(() => null);
+      if (err?.code === "23505") {
+        return res.status(409).json({ ok: false, error: "Conflicto de correo electrónico duplicado." });
+      }
+      const traceId = generateTraceId("OPS-HOSP");
+      console.error(`[${traceId}] PATCH /ops/hospitals/:hospitalId error:`, err);
+      return res.status(500).json({ ok: false, error: `Error actualizando hospital (${traceId})` });
+    } finally {
+      client.release();
+    }
+  });
+
+  router.post("/hospitals/:hospitalId/reset-password", auth, canOperate, async (req: Request, res: Response) => {
+    const hospitalId = String(req.params.hospitalId || "").trim();
+    if (!UUID_RE.test(hospitalId)) {
+      return res.status(400).json({ ok: false, error: "Identificador de hospital inválido." });
+    }
+    const newPassword = String(req.body?.newPassword || "");
+    const revokeSessions = req.body?.revokeSessions !== false;
+    if (newPassword.length < 8) {
+      return res.status(400).json({ ok: false, error: "La nueva contraseña debe tener mínimo 8 caracteres." });
+    }
+
+    const client = await engine.pool.connect();
+    try {
+      const hospRes = await client.query(
+        `SELECT hospital_id, name, email FROM public.hospitals WHERE hospital_id = $1::uuid LIMIT 1`,
+        [hospitalId],
+      );
+      const hosp = hospRes.rows[0];
+      if (!hosp) return res.status(404).json({ ok: false, error: "Hospital no encontrado." });
+
+      const hash = await bcrypt.hash(newPassword, 12);
+      const email = String(hosp.email || "").trim().toLowerCase();
+
+      await client.query("BEGIN");
+      await client.query(
+        `UPDATE public.hospitals SET password_hash = $1, updated_at = now() WHERE hospital_id = $2::uuid`,
+        [hash, hospitalId],
+      );
+
+      const authMatch = await client.query(
+        `SELECT id FROM auth.users WHERE id = $1::uuid OR lower(email) = lower($2) LIMIT 1`,
+        [hospitalId, email],
+      );
+      if (authMatch.rows[0]?.id) {
+        await client.query(
+          `UPDATE auth.users SET encrypted_password = $1, updated_at = now() WHERE id = $2::uuid`,
+          [hash, authMatch.rows[0].id],
+        );
+      } else if (email) {
+        await client.query(
+          `INSERT INTO auth.users
+             (id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+           VALUES ($1::uuid, 'authenticated', 'authenticated', $2, $3, now(), $4::jsonb, $5::jsonb, now(), now())`,
+          [
+            hospitalId,
+            email,
+            hash,
+            JSON.stringify({ provider: "email", providers: ["email"], role: "hospital_admin", hospital_id: hospitalId }),
+            JSON.stringify({ sub: hospitalId, email, role: "hospital_admin", hospital_id: hospitalId, hospital_name: hosp.name }),
+          ],
+        );
+      }
+      await client.query("COMMIT");
+
+      const revokedCount = revokeSessions ? await revokeAllHospitalAuthSessions(hospitalId) : 0;
+
+      await recordOpsAudit(engine, req, {
+        action: "hospitals.password_reset",
+        target: `${hosp.name} (${hospitalId})`,
+        severity: "warning",
+        details: { hospitalId, email, revokedSessions: revokedCount },
+      });
+
+      return res.json({ ok: true, revokedSessions: revokedCount });
+    } catch (err: any) {
+      await client.query("ROLLBACK").catch(() => null);
+      const traceId = generateTraceId("OPS-HOSP");
+      console.error(`[${traceId}] POST /ops/hospitals/:hospitalId/reset-password error:`, err);
+      return res.status(500).json({ ok: false, error: `Error restableciendo contraseña (${traceId})` });
+    } finally {
+      client.release();
+    }
+  });
+
+  router.post("/hospitals/:hospitalId/revoke-sessions", auth, canOperate, async (req: Request, res: Response) => {
+    const hospitalId = String(req.params.hospitalId || "").trim();
+    if (!UUID_RE.test(hospitalId)) {
+      return res.status(400).json({ ok: false, error: "Identificador de hospital inválido." });
+    }
+    try {
+      const hospRes = await engine.pool.query(
+        `SELECT hospital_id, name FROM public.hospitals WHERE hospital_id = $1::uuid LIMIT 1`,
+        [hospitalId],
+      );
+      if (!hospRes.rows[0]) return res.status(404).json({ ok: false, error: "Hospital no encontrado." });
+
+      const revokedCount = await revokeAllHospitalAuthSessions(hospitalId);
+      await recordOpsAudit(engine, req, {
+        action: "hospitals.sessions_revoked",
+        target: `${hospRes.rows[0].name} (${hospitalId})`,
+        severity: "warning",
+        details: { hospitalId, revokedCount },
+      });
+      return res.json({ ok: true, revokedCount });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || "Error revocando sesiones del hospital" });
+    }
+  });
+
+  router.get("/hospitals/:hospitalId/staff", auth, async (req: Request, res: Response) => {
+    const hospitalId = String(req.params.hospitalId || "").trim();
+    if (!UUID_RE.test(hospitalId)) {
+      return res.status(400).json({ ok: false, error: "Identificador de hospital inválido." });
+    }
+    try {
+      const { rows } = await engine.pool.query(
+        `SELECT doctor_id, doctor_name, doctor_email, doctor_specialty, rol,
+                cursos_vida_asignados, solo_lectura, puede_lanzar_llamadas,
+                puede_enviar_mensajes, puede_crear_campanas, puede_editar_pacientes,
+                hospital_id, is_active, last_login_at, created_at, updated_at
+         FROM public.staff
+         WHERE hospital_id = $1::uuid
+         ORDER BY COALESCE(is_active, true) DESC, doctor_name ASC NULLS LAST
+         LIMIT 500`,
+        [hospitalId],
+      );
+      const totalRes = await engine.pool.query(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE COALESCE(is_active, true))::int AS active
+         FROM public.staff WHERE hospital_id = $1::uuid`,
+        [hospitalId],
+      );
+      return res.json({
+        ok: true,
+        staff: rows,
+        total: Number(totalRes.rows[0]?.total || 0),
+        active: Number(totalRes.rows[0]?.active || 0),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || "Error consultando personal del hospital" });
+    }
+  });
+
+  router.patch("/hospitals/:hospitalId/staff/:doctorId", auth, canOperate, async (req: Request, res: Response) => {
+    const hospitalId = String(req.params.hospitalId || "").trim();
+    const doctorId = String(req.params.doctorId || "").trim();
+    if (!UUID_RE.test(hospitalId) || !UUID_RE.test(doctorId)) {
+      return res.status(400).json({ ok: false, error: "Identificador inválido." });
+    }
+    try {
+      const existingRes = await engine.pool.query(
+        `SELECT doctor_id, doctor_name, doctor_email, doctor_specialty, rol, is_active
+         FROM public.staff
+         WHERE hospital_id = $1::uuid AND doctor_id = $2::uuid
+         LIMIT 1`,
+        [hospitalId, doctorId],
+      );
+      const current = existingRes.rows[0];
+      if (!current) {
+        return res.status(404).json({ ok: false, error: "Profesional no encontrado en este hospital." });
+      }
+
+      const body = req.body || {};
+      const sets: string[] = ["updated_at = now()"];
+      const vals: any[] = [];
+      let idx = 1;
+
+      if (body.doctor_name !== undefined) {
+        const nm = String(body.doctor_name || "").trim();
+        if (!nm) return res.status(400).json({ ok: false, error: "El nombre del profesional es obligatorio." });
+        sets.push(`doctor_name = $${idx++}`);
+        vals.push(nm);
+      }
+      if (body.doctor_email !== undefined) {
+        const em = String(body.doctor_email || "").trim().toLowerCase();
+        if (!EMAIL_RE.test(em)) return res.status(400).json({ ok: false, error: "Correo electrónico inválido." });
+        sets.push(`doctor_email = $${idx++}`);
+        vals.push(em);
+      }
+      if (body.doctor_specialty !== undefined) {
+        sets.push(`doctor_specialty = $${idx++}`);
+        vals.push(String(body.doctor_specialty || "").trim() || "Atención Primaria");
+      }
+      if (body.rol !== undefined) {
+        sets.push(`rol = $${idx++}`);
+        vals.push(String(body.rol || "Enfermera").trim());
+      }
+      if (typeof body.is_active === "boolean") {
+        sets.push(`is_active = $${idx++}`);
+        vals.push(body.is_active);
+      }
+      let passwordReset = false;
+      if (typeof body.resetPassword === "string" && body.resetPassword.trim().length > 0) {
+        if (body.resetPassword.length < 8) {
+          return res.status(400).json({ ok: false, error: "La contraseña debe tener al menos 8 caracteres." });
+        }
+        const hash = await bcrypt.hash(body.resetPassword, 12);
+        sets.push(`doctor_password = $${idx++}`);
+        vals.push(hash);
+        passwordReset = true;
+      }
+
+      vals.push(hospitalId, doctorId);
+      const { rows } = await engine.pool.query(
+        `UPDATE public.staff
+         SET ${sets.join(", ")}
+         WHERE hospital_id = $${idx++}::uuid AND doctor_id = $${idx}::uuid
+         RETURNING doctor_id, doctor_name, doctor_email, doctor_specialty, rol, is_active, updated_at`,
+        vals,
+      );
+
+      let revokedSessions = 0;
+      if (body.is_active === false || passwordReset) {
+        revokedSessions = await revokeAllHospitalAuthSessions(hospitalId, doctorId);
+      }
+
+      await recordOpsAudit(engine, req, {
+        action: "hospitals.staff_updated",
+        target: `${rows[0].doctor_name} (${doctorId})`,
+        severity: passwordReset || body.is_active === false ? "warning" : "info",
+        details: {
+          hospitalId,
+          doctorId,
+          is_active: body.is_active,
+          rol: body.rol,
+          passwordReset,
+          revokedSessions,
+        },
+      });
+
+      return res.json({ ok: true, staff: rows[0], revokedSessions });
+    } catch (err: any) {
+      if (err?.code === "23505") {
+        return res.status(409).json({ ok: false, error: "Ese correo ya está asignado a otro profesional." });
+      }
+      return res.status(500).json({ ok: false, error: err?.message || "Error actualizando personal del hospital" });
     }
   });
 

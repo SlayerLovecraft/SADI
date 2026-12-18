@@ -126,6 +126,7 @@ function stripHospitalSecrets(hospRow: any) {
   const copy = { ...hospRow };
   delete copy.password_hash;
   delete copy.password;
+  delete copy.support_notes;
   return copy;
 }
 
@@ -324,6 +325,20 @@ export function createAuthRouter(engine: PgEngine): Router {
         });
       }
 
+      if (hospitalRow && hospitalRow.is_active === false) {
+        console.warn("[auth.login_hospital_suspended]", {
+          email: maskEmail(email),
+          hospitalId: hospitalRow.hospital_id,
+          ip: extractRequestIp(req),
+        });
+        return res.status(403).json({
+          data: { user: null, session: null, hospital: null },
+          error: {
+            message: "La cuenta de este hospital se encuentra suspendida temporalmente. Contacta a soporte técnico de APROPIATIC.",
+          },
+        });
+      }
+
       // Asegurar existencia de fila en auth.users si solo existía hash bcrypt en public.hospitals
       let effectiveUser = userRow;
       if (!effectiveUser && hospitalRow) {
@@ -407,7 +422,8 @@ export function createAuthRouter(engine: PgEngine): Router {
                 s.doctor_specialty, s.rol, s.cursos_vida_asignados, s.grupos_riesgo_asignados,
                 s.solo_lectura, s.puede_lanzar_llamadas, s.puede_enviar_mensajes,
                 s.puede_crear_campanas, s.puede_editar_pacientes, s.hospital_id, s.is_active,
-                h.name AS hospital_name
+                h.name AS hospital_name,
+                COALESCE(h.is_active, true) AS hospital_is_active
          FROM public.staff s
          LEFT JOIN public.hospitals h ON h.hospital_id = s.hospital_id
          WHERE lower(s.doctor_email) = $1
@@ -429,6 +445,20 @@ export function createAuthRouter(engine: PgEngine): Router {
         return res.status(401).json({
           data: { user: null, session: null, staff: null },
           error: { message: "Credenciales inválidas" },
+        });
+      }
+
+      if (staff.hospital_is_active === false) {
+        console.warn("[auth.doctor_login_hospital_suspended]", {
+          email: maskEmail(email),
+          hospitalId: staff.hospital_id,
+          ip: extractRequestIp(req),
+        });
+        return res.status(403).json({
+          data: { user: null, session: null, staff: null },
+          error: {
+            message: "El portal del hospital al que perteneces se encuentra suspendido temporalmente. Contacta a soporte técnico de APROPIATIC.",
+          },
         });
       }
 
@@ -813,14 +843,15 @@ export function createAuthRouter(engine: PgEngine): Router {
           `SELECT s.doctor_id, s.doctor_name, s.doctor_email, s.doctor_specialty, s.rol,
                   s.cursos_vida_asignados, s.grupos_riesgo_asignados, s.solo_lectura,
                   s.puede_lanzar_llamadas, s.puede_enviar_mensajes, s.puede_crear_campanas,
-                  s.puede_editar_pacientes, s.hospital_id, s.is_active, h.name AS hospital_name
+                  s.puede_editar_pacientes, s.hospital_id, s.is_active, h.name AS hospital_name,
+                  COALESCE(h.is_active, true) AS hospital_is_active
            FROM public.staff s
            LEFT JOIN public.hospitals h ON h.hospital_id = s.hospital_id
            WHERE s.doctor_id = $1 LIMIT 1`,
           [claims.doctor_id || claims.sub],
         );
         const st = rows[0];
-        if (!st || st.is_active === false) {
+        if (!st || st.is_active === false || st.hospital_is_active === false) {
           return res.status(401).json({ data: { user: null }, error: { message: "Sesión inválida o expirada", status: 401 } });
         }
         return res.json({
@@ -889,6 +920,9 @@ export function createAuthRouter(engine: PgEngine): Router {
         [claims.hospital_id || r.id, r.email],
       );
       const hosp = stripHospitalSecrets(hospRes.rows[0] || null);
+      if (hosp && hosp.is_active === false) {
+        return res.status(401).json({ data: { user: null }, error: { message: "Cuenta institucional suspendida", status: 401 } });
+      }
       const appRole = resolveAuthoritativeHospitalRole(r, hosp);
 
       return res.json({

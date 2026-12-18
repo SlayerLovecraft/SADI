@@ -210,6 +210,26 @@ export const opsNocService = {
   createOperator: (payload) => opsFetch('/operators', { method: 'POST', body: payload }),
   updateOperator: (id, payload) =>
     opsFetch(`/operators/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload }),
+
+  // Gestión de Hospitales y Clientes (APROPIATIC NOC)
+  getHospitals: () => opsFetch('/hospitals'),
+  createHospital: (payload) => opsFetch('/hospitals', { method: 'POST', body: payload }),
+  updateHospital: (hospitalId, payload) =>
+    opsFetch(`/hospitals/${encodeURIComponent(hospitalId)}`, { method: 'PATCH', body: payload }),
+  resetHospitalPassword: (hospitalId, newPassword, revokeSessions = true) =>
+    opsFetch(`/hospitals/${encodeURIComponent(hospitalId)}/reset-password`, {
+      method: 'POST',
+      body: { newPassword, revokeSessions },
+    }),
+  revokeHospitalSessions: (hospitalId) =>
+    opsFetch(`/hospitals/${encodeURIComponent(hospitalId)}/revoke-sessions`, { method: 'POST', body: {} }),
+  getHospitalStaff: (hospitalId) =>
+    opsFetch(`/hospitals/${encodeURIComponent(hospitalId)}/staff`),
+  updateHospitalStaff: (hospitalId, doctorId, payload) =>
+    opsFetch(`/hospitals/${encodeURIComponent(hospitalId)}/staff/${encodeURIComponent(doctorId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
 };
 
 export function formatBytes(bytes) {
