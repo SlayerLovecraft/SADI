@@ -382,21 +382,33 @@ export class SadiWebRtcSoftphone {
     const sdh = session?.sessionDescriptionHandler;
     const pc = sdh?.peerConnection;
     if (!pc) return;
-    const remoteStream = new MediaStream();
-    pc.getReceivers().forEach((receiver) => {
-      if (receiver.track && receiver.track.kind === 'audio') {
-        remoteStream.addTrack(receiver.track);
+
+    const attachReceivers = () => {
+      const remoteStream = new MediaStream();
+      pc.getReceivers().forEach((receiver) => {
+        if (receiver.track && receiver.track.kind === 'audio') {
+          remoteStream.addTrack(receiver.track);
+        }
+      });
+      const el = this._ensureRemoteAudioElement();
+      if (el && remoteStream.getAudioTracks().length > 0) {
+        el.muted = false;
+        el.volume = 1.0;
+        el.srcObject = remoteStream;
+        el.play().catch(() => null);
+        if (typeof el.setSinkId === 'function' && this.selectedOutputId) {
+          el.setSinkId(this.selectedOutputId).catch(() => null);
+        }
       }
-    });
-    const el = this._ensureRemoteAudioElement();
-    if (el && remoteStream.getAudioTracks().length > 0) {
-      el.srcObject = remoteStream;
-      el.volume = 1.0;
-      el.play().catch(() => null);
-      if (typeof el.setSinkId === 'function' && this.selectedOutputId) {
-        el.setSinkId(this.selectedOutputId).catch(() => null);
-      }
+    };
+
+    if (!pc._sadiTrackListenerAttached) {
+      pc._sadiTrackListenerAttached = true;
+      pc.addEventListener('track', () => {
+        attachReceivers();
+      });
     }
+    attachReceivers();
 
     // Conectar micrófono real de la sesión al VU meter
     const localStream = new MediaStream();
