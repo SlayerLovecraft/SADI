@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { createClient } from "../lib/runtimeCompat.ts";
 import {
   corsHeaders,
@@ -63,6 +64,54 @@ const requireEnv = (key: string) => {
   if (!v) throw new Error(`Missing env: ${key}`);
   return v;
 };
+
+/**
+ * Genera credenciales TURN/TURNS efímeras HMAC-SHA1 compatibles con coturn `use-auth-secret`
+ * (sin exponer jamás el secreto estático al navegador).
+ */
+function buildWebRtcIceServers(identityLabel: string) {
+  const turnSecret = (Deno.env.get("SADI_TURN_SECRET") || "").trim();
+  const turnHost = (Deno.env.get("SADI_TURN_HOST") || "openvox.apropiatic.com.co").trim();
+  const turnPort = Number(Deno.env.get("SADI_TURN_PORT") || "3478") || 3478;
+  const turnsPort = Number(Deno.env.get("SADI_TURNS_PORT") || "5349") || 5349;
+  const ttlSec = Math.max(600, Math.min(86400, Number(Deno.env.get("SADI_TURN_TTL_SECONDS") || "43200") || 43200));
+
+  const stunServers = [
+    ...(turnSecret ? [`stun:${turnHost}:${turnPort}`] : []),
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+  ];
+
+  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = stunServers.map(
+    (u) => ({ urls: u }),
+  );
+
+  let turnExpiresAt: string | null = null;
+  if (turnSecret && turnHost) {
+    const expiresUnix = Math.floor(Date.now() / 1000) + ttlSec;
+    const safeTag = String(identityLabel || "sadi-caller").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 32) || "sadi-caller";
+    const username = `${expiresUnix}:${safeTag}`;
+    const credential = crypto.createHmac("sha1", turnSecret).update(username).digest("base64");
+    turnExpiresAt = new Date(expiresUnix * 1000).toISOString();
+
+    iceServers.push({
+      urls: [
+        `turn:${turnHost}:${turnPort}?transport=udp`,
+        `turn:${turnHost}:${turnPort}?transport=tcp`,
+        `turns:${turnHost}:${turnsPort}?transport=tcp`,
+      ],
+      username,
+      credential,
+    });
+  }
+
+  return {
+    turnEnabled: Boolean(turnSecret && turnHost),
+    turnExpiresAt,
+    stunServers,
+    iceServers,
+  };
+}
 
 async function loadManualPorts(supabaseAdmin: ReturnType<typeof createClient>) {
   const portMap = new Map<number, Record<string, unknown>>();
@@ -293,6 +342,7 @@ export const handler = async (req: Request): Promise<Response> => {
 
       if (!chosen) chosen = info.ports[0];
       const portNum = Number(chosen.port_number);
+      const iceBundle = buildWebRtcIceServers(`caller${portNum}-${String(claims.sub).slice(0, 8)}`);
 
       return jsonResponse(req, 200, {
         ok: true,
@@ -305,10 +355,10 @@ export const handler = async (req: Request): Promise<Response> => {
         dialPrefix: `9${portNum}`,
         callerNumber: chosen.caller_number || null,
         displayName: String(body.doctorName || `Auxiliar SADI (SIM ${portNum})`).trim(),
-        stunServers: [
-          "stun:stun.l.google.com:19302",
-          "stun:stun1.l.google.com:19302",
-        ],
+        turnEnabled: iceBundle.turnEnabled,
+        turnExpiresAt: iceBundle.turnExpiresAt,
+        stunServers: iceBundle.stunServers,
+        iceServers: iceBundle.iceServers,
         ports: info.ports,
         bridgeReachable: info.bridgeReachable,
       });

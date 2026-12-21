@@ -9,6 +9,7 @@ export const MANAGED_SERVICES = [
   { name: "sadi-core-api", label: "Núcleo API SADI (:8095)", restartable: true, critical: true },
   { name: "sadi-openvox-bridge", label: "Puente OpenVox AMD/SMS/SMTP (:8090)", restartable: true, critical: true },
   { name: "asterisk", label: "Asterisk 20 WebRTC PJSIP (:8088)", restartable: true, critical: true },
+  { name: "coturn", label: "Servidor TURN/TURNS WebRTC (:3478/:5349)", restartable: true, critical: true },
   { name: "nginx", label: "Proxy TLS & WebSocket Nginx (:443)", restartable: true, critical: true },
   { name: "postgresql@17-main", label: "PostgreSQL 17 Clúster Principal (:5432)", restartable: false, critical: true },
 ] as const;
@@ -19,6 +20,7 @@ export const LOG_SOURCES = [
   { id: "sadi-core-api", label: "Núcleo API (sadi-core-api)", node: "VPS" },
   { id: "sadi-openvox-bridge", label: "Puente OpenVox / SMS / Correo", node: "VPS" },
   { id: "asterisk-vps", label: "Asterisk 20 WebRTC (VPS)", node: "VPS" },
+  { id: "coturn", label: "Servidor TURN/TURNS (coturn)", node: "VPS" },
   { id: "issabel-asterisk", label: "Asterisk 11 / SIP (Issabel PBX)", node: "Issabel" },
   { id: "nginx-error", label: "Nginx Errores HTTP/WSS", node: "VPS" },
   { id: "nginx-access", label: "Nginx Accesos Recientes", node: "VPS" },
@@ -538,7 +540,7 @@ export async function readServiceLogs(
   let rawOutput = "";
   let error: string | null = null;
 
-  if (source === "sadi-core-api" || source === "sadi-openvox-bridge" || source === "postgresql") {
+  if (source === "sadi-core-api" || source === "sadi-openvox-bridge" || source === "postgresql" || source === "coturn") {
     const unit = source === "postgresql" ? "postgresql@17-main" : source;
     const res = await execFileSafe("journalctl", ["-u", unit, "-n", String(safeLines), "--no-pager", "-o", "short-iso"], {
       timeoutMs: 8000,
@@ -549,10 +551,10 @@ export async function readServiceLogs(
     const res = await execFileSafe("journalctl", ["-u", "asterisk", "-n", String(safeLines), "--no-pager", "-o", "short-iso"], {
       timeoutMs: 8000,
     });
-    const fileTail = await execFileSafe("tail", ["-n", String(Math.min(safeLines, 300)), "/var/log/asterisk/messages"], {
+    const fileTail = await execFileSafe("tail", ["-n", String(Math.min(safeLines, 300)), "/var/log/asterisk/messages.log"], {
       timeoutMs: 5000,
     });
-    rawOutput = [res.stdout.trim(), fileTail.ok && fileTail.stdout.trim() ? "--- /var/log/asterisk/messages ---\n" + fileTail.stdout.trim() : ""]
+    rawOutput = [res.stdout.trim(), fileTail.ok && fileTail.stdout.trim() ? "--- /var/log/asterisk/messages.log ---\n" + fileTail.stdout.trim() : ""]
       .filter(Boolean)
       .join("\n");
     if (!rawOutput) error = res.stderr.trim() || fileTail.stderr.trim();

@@ -69,6 +69,31 @@ export function translateSipRejectReason(statusCode, reasonPhrase = '') {
 }
 
 /**
+ * Normaliza la lista de servidores ICE (STUN + TURN/TURNS con credenciales efímeras)
+ * recibidos desde el backend para RTCPeerConnection.
+ */
+export function normalizeIceServers(cfg = {}) {
+  const rawIce = Array.isArray(cfg?.iceServers) ? cfg.iceServers : null;
+  if (rawIce && rawIce.length > 0) {
+    const cleaned = rawIce
+      .filter((entry) => entry && (typeof entry === 'string' || entry.urls))
+      .map((entry) => {
+        if (typeof entry === 'string') return { urls: entry };
+        const out = { urls: entry.urls };
+        if (entry.username) out.username = String(entry.username);
+        if (entry.credential) out.credential = String(entry.credential);
+        return out;
+      });
+    if (cleaned.length > 0) return cleaned;
+  }
+
+  const rawStun = Array.isArray(cfg?.stunServers) && cfg.stunServers.length > 0
+    ? cfg.stunServers
+    : ['stun:stun.l.google.com:19302'];
+  return rawStun.filter(Boolean).map((u) => ({ urls: String(u) }));
+}
+
+/**
  * Enumera micrófonos y salidas de audio del computador del usuario.
  */
 export async function listComputerAudioDevices() {
@@ -280,7 +305,6 @@ export class SadiWebRtcSoftphone {
       username,
       password,
       displayName,
-      stunServers = ['stun:stun.l.google.com:19302'],
       portNumber,
     } = cfg;
 
@@ -291,9 +315,7 @@ export class SadiWebRtcSoftphone {
 
     this._emit('registration', { state: 'registering', portNumber, username });
 
-    const iceServers = (Array.isArray(stunServers) ? stunServers : ['stun:stun.l.google.com:19302'])
-      .filter(Boolean)
-      .map((u) => ({ urls: u }));
+    const iceServers = normalizeIceServers(cfg);
 
     const ua = new UserAgent({
       uri,

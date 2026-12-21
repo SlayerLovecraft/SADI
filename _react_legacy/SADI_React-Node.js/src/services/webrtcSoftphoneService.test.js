@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildSimDialExtension,
+  normalizeIceServers,
   translateSipRejectReason,
 } from './webrtcSoftphoneService';
 import { hasHomeTelemetryDevice } from '../components/PatientTelemetryTable';
@@ -19,6 +20,28 @@ describe('WebRTC Virtual Softphone & Patient Telemetry helpers', () => {
     expect(translateSipRejectReason(486)).toContain('ocupada');
     expect(translateSipRejectReason(503)).toContain('OpenVox');
     expect(translateSipRejectReason(408)).toContain('no contestó');
+  });
+
+  it('preserves ephemeral TURN/TURNS credentials and falls back to STUN servers', () => {
+    const withTurn = normalizeIceServers({
+      iceServers: [
+        { urls: 'stun:openvox.apropiatic.com.co:3478' },
+        {
+          urls: [
+            'turn:openvox.apropiatic.com.co:3478?transport=udp',
+            'turns:openvox.apropiatic.com.co:5349?transport=tcp',
+          ],
+          username: '1798000000:caller13',
+          credential: 'hmac-token-base64',
+        },
+      ],
+    });
+    expect(withTurn).toHaveLength(2);
+    expect(withTurn[1].username).toBe('1798000000:caller13');
+    expect(withTurn[1].credential).toBe('hmac-token-base64');
+
+    const fallback = normalizeIceServers({ stunServers: ['stun:stun.l.google.com:19302'] });
+    expect(fallback).toEqual([{ urls: 'stun:stun.l.google.com:19302' }]);
   });
 
   it('reports strictly boolean home telemetry presence (Sí / No)', () => {
