@@ -247,7 +247,7 @@ export const manualCallerService = {
       const escaped = cleanQ.replace(/[,()]/g, ' ').trim();
       q = q.or(`name.ilike.%${escaped}%,document.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
     } else {
-      q = q.order('updated_at', { ascending: false });
+      q = q.order('created_at', { ascending: false });
     }
 
     const { data, error } = await q;
@@ -346,6 +346,10 @@ export const manualCallerService = {
     });
     if (error) return parseInvokeError(error);
     return data || { ok: true };
+  },
+
+  async finishManualCall(params) {
+    return this.finishCall(params);
   },
 
   async fetchRecentManualCalls({ hospitalId = null, doctorId = null, limit = 30 } = {}) {

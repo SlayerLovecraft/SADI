@@ -345,6 +345,14 @@ export const handler = async (req: Request): Promise<Response> => {
         });
       }
 
+      const ownPortCaller = DEFAULT_PORT_CONFIG[portNum]?.callerNumber || null;
+      if (ownPortCaller && normalizedE164 === ownPortCaller) {
+        return jsonResponse(req, 400, {
+          ok: false,
+          error: `No puedes llamar al mismo número de la SIM del Puerto ${portNum} (${ownPortCaller}) desde ese mismo puerto. Marca el número del paciente o cambia de puerto SIM.`,
+        });
+      }
+
       const localDigits = normalizedE164.replace(/^\+57/, "").replace(/\D/g, "");
       const dialTarget = `9${portNum}${localDigits}`;
       const nowIso = new Date().toISOString();

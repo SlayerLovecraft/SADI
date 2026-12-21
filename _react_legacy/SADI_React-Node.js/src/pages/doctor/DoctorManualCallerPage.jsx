@@ -404,6 +404,22 @@ export default function DoctorManualCallerPage() {
       return;
     }
 
+    if (!isEchoTest) {
+      const activePortObj = ports.find((p) => Number(p.port_number) === Number(activeSimPort));
+      const ownSimDigits = String(activePortObj?.caller_number || webrtcCfg?.callerNumber || '')
+        .replace(/\D/g, '')
+        .slice(-10);
+      const targetDigits = String(dialExt || '').slice(3).replace(/\D/g, '').slice(-10);
+      if (ownSimDigits && targetDigits && ownSimDigits === targetDigits) {
+        toast({
+          title: `No puedes llamar a la misma SIM del Puerto ${activeSimPort}`,
+          description: `El número ${activePortObj?.caller_number || webrtcCfg?.callerNumber} pertenece al propio Puerto SIM ${activeSimPort}. Marca un teléfono distinto o cambia de puerto SIM.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+    }
+
     setLiveSeconds(0);
     setFinishOutcome('contactado');
     setFinishNotes('');
@@ -508,7 +524,7 @@ export default function DoctorManualCallerPage() {
       return;
     }
     setSavingFinish(true);
-    const res = await manualCallerService.finishManualCall({
+    const res = await manualCallerService.finishCall({
       callRecordId: activeCallMeta.manualCallId,
       sourceEscalationId: activeCallMeta.sourceEscalationId,
       simPort: activeCallMeta.simPort,
@@ -811,7 +827,7 @@ export default function DoctorManualCallerPage() {
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-1.5">
                     <p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                      {activeCallMeta.isEchoTest ? 'Prueba de Audio' : `Línea Directa #${activeCallMeta.simPort - 28}`}
+                      {activeCallMeta.isEchoTest ? 'Prueba de Audio' : `Línea Directa · Puerto SIM ${activeCallMeta.simPort}`}
                     </p>
                     <h3 className="text-lg font-black text-slate-900 dark:text-white">
                       {activeCallMeta.patientName}
