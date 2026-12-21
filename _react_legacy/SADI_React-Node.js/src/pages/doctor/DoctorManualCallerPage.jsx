@@ -17,7 +17,7 @@ import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { DEFAULT_HOSPITAL_ID, sanitizeUuid } from '@/lib/sadiCore';
+import { DEFAULT_HOSPITAL_ID, OPENVOX_MANUAL_CALLER_PORTS, sanitizeUuid } from '@/lib/sadiCore';
 import { manualCallerService } from '@/services/manualCallerService';
 import {
   SadiWebRtcSoftphone,
@@ -107,10 +107,10 @@ export default function DoctorManualCallerPage() {
     [user]
   );
 
-  // Estado de los 4 puertos SIM (29, 30, 31, 32)
+  // Estado de los 4 puertos SIM Softphone (13, 30, 31, 32)
   const [ports, setPorts] = useState([]);
   const [loadingPorts, setLoadingPorts] = useState(true);
-  const [activeSimPort, setActiveSimPort] = useState(29);
+  const [activeSimPort, setActiveSimPort] = useState(13);
 
   // Estado del Softphone Virtual WebRTC
   const softphoneRef = useRef(null);
@@ -156,9 +156,9 @@ export default function DoctorManualCallerPage() {
   const [finishNotes, setFinishNotes] = useState('');
   const [savingFinish, setSavingFinish] = useState(false);
 
-  // Modal de configuración de número SIM para puertos 29-32
+  // Modal de configuración de número SIM para puertos 13, 30-32
   const [showPortConfig, setShowPortConfig] = useState(false);
-  const [portNumbersDraft, setPortNumbersDraft] = useState({ 29: '', 30: '', 31: '', 32: '' });
+  const [portNumbersDraft, setPortNumbersDraft] = useState({ 13: '', 30: '', 31: '', 32: '' });
   const [savingPortNum, setSavingPortNum] = useState(null);
 
   const activeCallMetaRef = useRef(null);
@@ -244,7 +244,7 @@ export default function DoctorManualCallerPage() {
   }, []);
 
   // Inicializar controlador WebRTC Softphone
-  const connectSoftphonePort = useCallback(async (portNumber = 29, { silent = false } = {}) => {
+  const connectSoftphonePort = useCallback(async (portNumber = 13, { silent = false } = {}) => {
     if (callState === 'dialing' || callState === 'ringing' || callState === 'connected') {
       toast({
         title: 'Llamada en curso',
@@ -355,7 +355,7 @@ export default function DoctorManualCallerPage() {
     loadEscalations();
     loadHistory();
     refreshAudioDevices();
-    connectSoftphonePort(29, { silent: true });
+    connectSoftphonePort(13, { silent: true });
 
     return () => {
       if (clockTimerRef.current) clearInterval(clockTimerRef.current);
@@ -658,7 +658,7 @@ export default function DoctorManualCallerPage() {
                 className="bg-white/10 hover:bg-white/20 text-white border-white/25 rounded-xl text-xs font-bold gap-1.5"
               >
                 <Settings className="w-3.5 h-3.5" />
-                SIMs 29–32
+                SIMs 13, 30–32
               </Button>
               <Button
                 type="button"
@@ -732,10 +732,10 @@ export default function DoctorManualCallerPage() {
         </div>
 
         {/* ================================================================= */}
-        {/* SELECTOR DE LOS 4 PUERTOS SIM VIRTUALES (29, 30, 31, 32)          */}
+        {/* SELECTOR DE LOS 4 PUERTOS SIM VIRTUALES (13, 30, 31, 32)          */}
         {/* ================================================================= */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {(ports.length > 0 ? ports : [29, 30, 31, 32].map((n) => ({ port_number: n, label: `Puerto ${n}`, busy: false }))).map((p) => {
+          {(ports.length > 0 ? ports : OPENVOX_MANUAL_CALLER_PORTS.map((n) => ({ port_number: n, label: `Puerto ${n}`, busy: false }))).map((p) => {
             const pNum = Number(p.port_number);
             const isSelected = activeSimPort === pNum;
             const isBusyOther = Boolean(p.busy) && !(isSelected && isInCall);
@@ -1276,7 +1276,7 @@ export default function DoctorManualCallerPage() {
         </div>
       </div>
 
-      {/* MODAL CONFIGURACIÓN DE NÚMEROS SIM 29–32 */}
+      {/* MODAL CONFIGURACIÓN DE NÚMEROS SIM 13, 30–32 */}
       {showPortConfig && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
@@ -1305,7 +1305,7 @@ export default function DoctorManualCallerPage() {
             </div>
 
             <div className="space-y-3">
-              {[29, 30, 31, 32].map((pNum) => (
+              {OPENVOX_MANUAL_CALLER_PORTS.map((pNum) => (
                 <div key={pNum} className="flex items-center gap-2">
                   <span className="w-24 text-xs font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
                     Puerto {pNum}

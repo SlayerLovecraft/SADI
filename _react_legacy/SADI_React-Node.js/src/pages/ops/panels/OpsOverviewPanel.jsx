@@ -376,7 +376,7 @@ export default function OpsOverviewPanel({
             </div>
             <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
               <span className="flex items-center gap-2 text-xs text-slate-300">
-                <Radio className="h-3.5 w-3.5 text-cyan-400" /> Llamadas Softphone PC (29-32)
+                <Radio className="h-3.5 w-3.5 text-cyan-400" /> Llamadas Softphone PC (13, 30-32)
               </span>
               <span className="font-mono text-sm font-bold text-slate-100 tabular-nums">
                 {activity.softphoneCalls ?? 0}

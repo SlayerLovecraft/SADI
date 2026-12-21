@@ -185,14 +185,14 @@ describe('SADI Tablero Excel, 3 Cronogramas, Mapa de Campañas y Callers SIM 29-
     }
   });
 
-  it('reserva SIM 29-32 como Callers manuales y filtra estrictamente SOLO llamadas no atendidas de Res. 3280', () => {
-    expect([...OPENVOX_MANUAL_CALLER_PORTS]).toEqual([29, 30, 31, 32]);
+  it('configura SIM 13, 30-32 como Callers manuales y filtra estrictamente SOLO llamadas no atendidas de Res. 3280', () => {
+    expect([...OPENVOX_MANUAL_CALLER_PORTS]).toEqual([13, 30, 31, 32]);
     expect(OPENVOX_AUTOMATED_PORTS).not.toContain(29);
     expect(OPENVOX_AUTOMATED_PORTS).not.toContain(30);
     expect(OPENVOX_AUTOMATED_PORTS).not.toContain(31);
     expect(OPENVOX_AUTOMATED_PORTS).not.toContain(32);
-    expect(isManualCallerPort(29)).toBe(true);
-    expect(isManualCallerPort(13)).toBe(false);
+    expect(isManualCallerPort(13)).toBe(true);
+    expect(isManualCallerPort(29)).toBe(false);
 
     // Solo llamadas de Resolución 3280 deben escalarse
     expect(

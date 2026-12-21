@@ -26,15 +26,15 @@ import {
  *        la conversación en vivo (hablar/dictar mensaje, transferir a su celular o colgar).
  */
 
-const MANUAL_CALLER_PORTS = [29, 30, 31, 32] as const;
+const MANUAL_CALLER_PORTS = [13, 30, 31, 32] as const;
 const DEFAULT_VAPI_CREDENTIAL_ID = "bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DEFAULT_PORT_CONFIG: Record<number, { label: string; callerNumber: string | null; vapiPhoneNumberId: string | null }> = {
-  29: {
-    label: "Puerto 29 · Caller Enfermería 1",
-    callerNumber: "+573206130033",
-    vapiPhoneNumberId: "24a0d3fe-05a2-47e4-8fed-500af7e95af5",
+  13: {
+    label: "Puerto 13 · Caller Enfermería 1",
+    callerNumber: "+573106783338",
+    vapiPhoneNumberId: "3e836f48-6110-410d-a340-fd625598b324",
   },
   30: {
     label: "Puerto 30 · Caller Enfermería 2",
@@ -119,7 +119,7 @@ async function loadManualPorts(supabaseAdmin: ReturnType<typeof createClient>) {
         const list = (await resp.json().catch(() => [])) as Array<Record<string, unknown>>;
         for (const item of list) {
           const name = String(item?.name || "");
-          const match = name.match(/puerto\s*(29|30|31|32)\b/i);
+          const match = name.match(/puerto\s*(13|30|31|32)\b/i);
           if (!match) continue;
           const pNum = Number(match[1]);
           const cur = portMap.get(pNum);
@@ -318,11 +318,11 @@ export const handler = async (req: Request): Promise<Response> => {
     // 1C. REGISTRAR INICIO DE LLAMADA WEBRTC DESDE PC (BLOQUEAR PUERTO SIM)
     // =========================================================================
     if (action === "webrtc_start_call") {
-      const portNum = Number(body.port || body.simPort || 29);
+      const portNum = Number(body.port || body.simPort || 13);
       if (!MANUAL_CALLER_PORTS.includes(portNum as any)) {
         return jsonResponse(req, 400, {
           ok: false,
-          error: `Puerto ${portNum} no autorizado. Solo puertos SIM 29, 30, 31 y 32.`,
+          error: `Puerto ${portNum} no autorizado. Solo puertos SIM 13, 30, 31 y 32.`,
         });
       }
       const rawPhone = String(body.patientPhone || body.phoneNumber || "").trim();
@@ -389,8 +389,8 @@ export const handler = async (req: Request): Promise<Response> => {
             sim_port: portNum,
             caller_number: DEFAULT_PORT_CONFIG[portNum].callerNumber,
             nurse_phone: "WebRTC Softphone PC",
-            mode: "webrtc_softphone",
-            status: "in-progress",
+            route_used: "webrtc_softphone",
+            status: "in_call",
             source_escalation_id: sourceEscalationId,
             started_at: nowIso,
             updated_at: nowIso,
@@ -452,12 +452,12 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     // =========================================================================
-    // 2. CONFIGURAR / REGISTRAR NÚMERO SIM PARA PUERTO 29, 30, 31 O 32
+    // 2. CONFIGURAR / REGISTRAR NÚMERO SIM PARA PUERTO 13, 30, 31 O 32
     // =========================================================================
     if (action === "configure_port") {
       const portNum = Number(body.portNumber || body.port);
       if (!MANUAL_CALLER_PORTS.includes(portNum as any)) {
-        return jsonResponse(req, 400, { ok: false, error: "Solo se permiten los puertos Caller manuales 29, 30, 31 y 32." });
+        return jsonResponse(req, 400, { ok: false, error: "Solo se permiten los puertos Caller manuales 13, 30, 31 y 32." });
       }
       const callerPhone = normalizePhoneE164Co(String(body.callerNumber || ""));
       if (!callerPhone) {
@@ -542,13 +542,13 @@ export const handler = async (req: Request): Promise<Response> => {
       if (requestedPort !== null && !MANUAL_CALLER_PORTS.includes(requestedPort as any)) {
         return jsonResponse(req, 400, {
           ok: false,
-          error: `Puerto ${requestedPort} no autorizado. Las llamadas manuales de enfermería solo usan los puertos SIM 29, 30, 31 y 32.`,
+          error: `Puerto ${requestedPort} no autorizado. Las llamadas manuales de enfermería solo usan los puertos SIM 13, 30, 31 y 32.`,
         });
       }
 
       const { ports, bridgeReachable } = await loadManualPorts(supabaseAdmin);
 
-      // Seleccionar puerto (el pedido o el primer libre listo en 29..32)
+      // Seleccionar puerto (el pedido o el primer libre listo en 13, 30..32)
       let chosen = requestedPort
         ? ports.find((p: any) => Number(p.port_number) === requestedPort)
         : ports.find((p: any) => !p.busy && p.ready) || ports.find((p: any) => p.ready);
@@ -556,14 +556,14 @@ export const handler = async (req: Request): Promise<Response> => {
       if (!chosen) {
         return jsonResponse(req, 409, {
           ok: false,
-          error: "No hay ningún puerto Caller disponible en el rango SIM 29–32.",
+          error: "No hay ningún puerto Caller disponible en los puertos SIM 13, 30–32.",
         });
       }
 
       if (chosen.busy && requestedPort) {
         return jsonResponse(req, 409, {
           ok: false,
-          error: `El Puerto ${chosen.port_number} está actualmente en llamada (${chosen.active_doctor_name || "otra enfermera"}). Elige otro puerto entre 29 y 32 o espera a que finalice.`,
+          error: `El Puerto ${chosen.port_number} está actualmente en llamada (${chosen.active_doctor_name || "otra enfermera"}). Elige otro puerto (13, 30, 31 o 32) o espera a que finalice.`,
         });
       }
 
@@ -619,7 +619,7 @@ export const handler = async (req: Request): Promise<Response> => {
             ok: false,
             code: "PORT_NOT_REGISTERED_IN_VAPI",
             portNumber: portNum,
-            error: `El Puerto ${portNum} aún no tiene su número SIM registrado en Vapi (y el puente Asterisk directo no respondió: ${bridgeAttempt.reason || "sin endpoint"}). Registra el número de la SIM del Puerto ${portNum} en el panel "Configurar SIM 29–32" o selecciona Puerto 29 (+573206130033) o Puerto 30 (+573202815056).`,
+            error: `El Puerto ${portNum} aún no tiene su número SIM registrado en Vapi (y el puente Asterisk directo no respondió: ${bridgeAttempt.reason || "sin endpoint"}). Registra el número de la SIM del Puerto ${portNum} o selecciona Puerto 13 (+573106783338) o Puerto 30 (+573202815056).`,
           });
         }
 

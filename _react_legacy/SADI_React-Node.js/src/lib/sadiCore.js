@@ -104,22 +104,21 @@ export const OPENVOX_VOICE_FAILOVER_POOL = Object.freeze([
 ]);
 
 /**
- * Puertos SIM 29, 30, 31 y 32 RESERVADOS EXCLUSIVAMENTE como Callers manuales
- * para que enfermeras/enfermeros realicen llamadas guiadas libremente desde
- * el Panel de Doctores (excluidos de SMS masivo y del pool automático IA).
+ * Puertos SIM 13, 30, 31 y 32 activos como Callers manuales Softphone PC
+ * (Puerto 13 reemplaza temporalmente al 29 para pruebas).
  */
-export const OPENVOX_MANUAL_CALLER_PORTS = Object.freeze([29, 30, 31, 32]);
+export const OPENVOX_MANUAL_CALLER_PORTS = Object.freeze([13, 30, 31, 32]);
 export const OPENVOX_AUTOMATED_PORTS = Object.freeze(
   Array.from({ length: 28 }, (_, i) => i + 1)
 );
 
 export const OPENVOX_MANUAL_CALLER_POOL = Object.freeze([
   Object.freeze({
-    port: 29,
-    label: 'Puerto 29 · Caller 1',
+    port: 13,
+    label: 'Puerto 13 · Caller 1',
     role: 'manual_caller',
-    callerNumber: '+573206130033',
-    vapiPhoneNumberId: '24a0d3fe-05a2-47e4-8fed-500af7e95af5',
+    callerNumber: '+573106783338',
+    vapiPhoneNumberId: '3e836f48-6110-410d-a340-fd625598b324',
     vapiCredentialId: 'bd4a91b1-fa96-4729-9c2a-fe9bbdc8d4ae',
     trunkName: 'Issabel PBX - OpenVox GSM (Caller Manual)',
   }),

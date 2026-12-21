@@ -43,6 +43,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DEFAULT_HOSPITAL_ID = "def18888-4d62-4ba8-ac78-19b9f5f2a6a8";
+const SOFTPHONE_PORTS = new Set([13, 30, 31, 32]);
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
 
@@ -390,16 +391,17 @@ export function createOpsRouter(engine: PgEngine): Router {
         const portNum = Number(p.port_number);
         const live = openvox.ports?.[String(portNum)] || null;
         const soft = softMap.get(portNum) || null;
-        const pjsipEndpoint = portNum >= 29 && portNum <= 32
+        const isSoftphone = SOFTPHONE_PORTS.has(portNum);
+        const pjsipEndpoint = isSoftphone
           ? vpsAst.endpoints.find((e) => e.name === `caller${portNum}`) || null
           : null;
-        const pjsipContact = portNum >= 29 && portNum <= 32
+        const pjsipContact = isSoftphone
           ? vpsAst.contacts.find((c) => c.endpoint === `caller${portNum}`) || null
           : null;
         return {
           ...p,
           port_number: portNum,
-          pool: portNum >= 29 ? "softphone_pc" : "automated_ai_sms",
+          pool: isSoftphone ? "softphone_pc" : "automated_ai_sms",
           liveHardware: live,
           softphone: soft,
           pjsipEndpoint,
@@ -438,10 +440,10 @@ export function createOpsRouter(engine: PgEngine): Router {
         [DEFAULT_HOSPITAL_ID, port],
       );
 
-      // 2. Si es puerto Softphone (29-32), liberar lock y colgar canal huérfano si existe
+      // 2. Si es puerto Softphone (13, 30-32), liberar lock y colgar canal huérfano si existe
       let softphoneReleased = false;
       const hungupChannels: string[] = [];
-      if (port >= 29 && port <= 32) {
+      if (SOFTPHONE_PORTS.has(port)) {
         await engine.pool.query(
           `UPDATE public.manual_caller_ports
            SET is_active = true, busy = false, active_call_id = NULL,
@@ -509,7 +511,7 @@ export function createOpsRouter(engine: PgEngine): Router {
         `UPDATE public.openvox_gsm_ports SET ${sets.join(", ")} WHERE hospital_id = $${idx++} AND port_number = $${idx}`,
         vals,
       );
-      if (port >= 29 && port <= 32 && isActive !== undefined) {
+      if (SOFTPHONE_PORTS.has(port) && isActive !== undefined) {
         await engine.pool.query(
           "UPDATE public.manual_caller_ports SET is_active = $1, updated_at = now() WHERE port_number = $2",
           [isActive, port],

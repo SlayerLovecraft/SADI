@@ -12,19 +12,20 @@ import {
   Inviter,
   SessionState,
 } from 'sip.js';
+import { OPENVOX_MANUAL_CALLER_PORTS } from '@/lib/sadiCore';
 
 /**
  * Normaliza un destino telefónico colombiano al prefijo de puerto SIM OpenVox.
  * - '*43' -> '*43' (prueba de eco y micrófono WebRTC en Asterisk)
- * - '+573232052148' o '3232052148' en puerto 29 -> '9293232052148'
- * - Fijo Cali 7 dígitos '4851717' o '6024851717' en puerto 29 -> '9296024851717'
+ * - '+573232052148' o '3232052148' en puerto 13 -> '9133232052148'
+ * - Fijo Cali 7 dígitos '4851717' o '6024851717' en puerto 13 -> '9136024851717'
  */
-export function buildSimDialExtension(rawNumber, simPort = 29) {
+export function buildSimDialExtension(rawNumber, simPort = 13) {
   const clean = String(rawNumber || '').trim();
   if (clean === '*43') return '*43';
   const port = Number(simPort);
-  if (![29, 30, 31, 32].includes(port)) {
-    throw new Error(`Puerto SIM no autorizado (${simPort}). Usa 29, 30, 31 o 32.`);
+  if (!OPENVOX_MANUAL_CALLER_PORTS.includes(port)) {
+    throw new Error(`Puerto SIM no autorizado (${simPort}). Usa ${OPENVOX_MANUAL_CALLER_PORTS.join(', ')}.`);
   }
   const digits = clean.replace(/\D/g, '');
   if (!digits) {

@@ -58,7 +58,7 @@ export default function OpsTelephonyPanel({ data, loading, canOperate, onRefresh
               Gestión de Gateway OpenVox (32 SIMs), Asterisk WebRTC e Issabel PBX
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Repara puertos caídos/bloqueados, libera líneas Softphone trabadas (SIM 29–32), purga colas SMS y recarga troncales SIP.
+              Repara puertos caídos/bloqueados, libera líneas Softphone trabadas (SIM 13, 30–32), purga colas SMS y recarga troncales SIP.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -305,15 +305,15 @@ export default function OpsTelephonyPanel({ data, loading, canOperate, onRefresh
         </div>
       </div>
 
-      {/* Pool Softphone PC Auxiliares (SIM 29-32) */}
+      {/* Pool Softphone PC Auxiliares (SIM 13, 30-32) */}
       <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-5">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-100">
             <Headphones className="h-4 w-4 text-cyan-400" />
-            Puertos Reservados Softphone PC — Auxiliares de Enfermería (SIM 29–32)
+            Puertos Softphone PC — Auxiliares de Enfermería (SIM 13, 30–32)
           </h3>
           <span className="text-[11px] text-slate-400">
-            Prefijos Issabel: 929 · 930 · 931 · 932
+            Prefijos Issabel: 913 · 930 · 931 · 932
           </span>
         </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">

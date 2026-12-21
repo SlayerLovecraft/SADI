@@ -722,7 +722,7 @@ export const manualCallerService = {
    * Registra el inicio de una llamada WebRTC desde PC y reserva el puerto SIM en PostgreSQL.
    */
   async startWebRtcCall({
-    port = 29,
+    port = 13,
     patientPhone = '',
     patientName = 'Paciente',
     patientDocument = '',
