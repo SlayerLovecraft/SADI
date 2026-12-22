@@ -505,6 +505,11 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
               <div className="mt-2 font-mono text-[11px] text-slate-400">
                 Hoy: {llm.usedToday || 0}/{llm.dailyBudget || 400} llamadas IA · Cola: {overview?.queue?.queued || 0}
               </div>
+              {llm.geminiConfigured && (
+                <div className="mt-1 truncate font-mono text-[10px] text-violet-300/90" title={`${llm.auditModel} · ${llm.optimizerModel}`}>
+                  {llm.auditModel} · {llm.optimizerModel}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1172,7 +1177,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
               <input
                 type="text"
                 disabled={!canOperate}
-                value={configDraft.audit_model || 'gemini-2.5-flash'}
+                value={configDraft.audit_model || 'gemini-3.5-flash-lite'}
                 onChange={(e) => setConfigDraft((p) => ({ ...p, audit_model: e.target.value }))}
                 className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-100"
               />
@@ -1185,7 +1190,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
               <input
                 type="text"
                 disabled={!canOperate}
-                value={configDraft.optimizer_model || 'gemini-2.5-pro'}
+                value={configDraft.optimizer_model || 'gemini-3-flash-preview'}
                 onChange={(e) => setConfigDraft((p) => ({ ...p, optimizer_model: e.target.value }))}
                 className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-100"
               />

@@ -66,7 +66,7 @@ export function enqueuePostEventQaJob(params: {
 }
 
 // ==============================================================================
-// 1. AUDITORÍA HEURÍSTICA + GEMINI 2.5 FLASH POST-LLAMADA
+// 1. AUDITORÍA HEURÍSTICA + GEMINI POST-LLAMADA
 // ==============================================================================
 function runDeterministicCallAnalysis(params: {
   transcript: string;
@@ -291,11 +291,11 @@ async function evaluateCallWithGemini(
     defects?: QaDefect[];
     suggestedFixes?: string[];
   }>(engine, cfg.daily_llm_budget_calls, {
-    model: cfg.audit_model || "gemini-2.5-flash",
+    model: cfg.audit_model || "gemini-3.5-flash-lite",
     systemInstruction,
     userPrompt,
     temperature: 0.15,
-    maxOutputTokens: 900,
+    maxOutputTokens: 1600,
   });
 
   if (!gem.ok || !gem.data) {
@@ -552,7 +552,7 @@ function evaluateEmailBatch(params: {
 }
 
 // ==============================================================================
-// 3. GENERADOR DE PROPUESTAS DE MEJORA DE GUIONES (GEMINI 2.5 PRO + GUARDRAILS)
+// 3. GENERADOR DE PROPUESTAS DE MEJORA DE GUIONES (GEMINI + GUARDRAILS)
 // ==============================================================================
 export async function generateOptimizedScriptProposal(
   engine: PgEngine,
@@ -596,6 +596,7 @@ export async function generateOptimizedScriptProposal(
     "REGLAS INVIOLABLES:",
     `- Límite duro absoluto de llamada: ${hardLimit} segundos. Meta recomendada: <= ${targetDur} segundos.`,
     `- PROHIBIDO usar cualquiera de estas frases como texto activo: ${cfg.forbidden_phrases.join(", ")}.`,
+    '- Mantener la identidad institucional "SADI" (siempre llana, jamás con tilde "Sadí"), evitando mencionar resoluciones, normativas o términos técnicos internos.',
     "- Si es ámbito de voz (`voice_res3280` o `voice_campaign`), DEBE conservar la instrucción de ejecutar `endCall` inmediatamente al despedirse y NO alargar el texto frente a la versión actual.",
     "- Si es ámbito SMS, DEBE caber en <= 160 caracteres (idealmente sin tildes para mantener GSM-7 en 1 segmento) y conservar los marcadores {nombre}, {campana}, etc.",
     "- Si es ámbito Correo/WhatsApp, conservar sus marcadores {campana}, {nombre}, {fecha}, {sede}.",
@@ -615,11 +616,11 @@ export async function generateOptimizedScriptProposal(
     engine,
     cfg.daily_llm_budget_calls,
     {
-      model: cfg.optimizer_model || "gemini-2.5-pro",
+      model: cfg.optimizer_model || "gemini-3-flash-preview",
       systemInstruction,
       userPrompt,
       temperature: 0.25,
-      maxOutputTokens: 1600,
+      maxOutputTokens: 2600,
     },
   );
 
@@ -631,7 +632,7 @@ export async function generateOptimizedScriptProposal(
   if (gem.ok && gem.data?.content) {
     nextTitle = String(gem.data.title || nextTitle).slice(0, 180);
     nextContent = String(gem.data.content).trim();
-    rationale = String(gem.data.rationale || "Guión optimizado con Gemini 2.5 Pro para reducir duración y corregir hallazgos QA.").trim();
+    rationale = String(gem.data.rationale || `Guión optimizado con Gemini (${gem.model}) para reducir duración y corregir hallazgos QA.`).trim();
     engineUsed = `gemini:${gem.model}`;
   } else {
     // Fallback determinístico útil si GEMINI_API_KEY aún no está configurada
@@ -652,7 +653,7 @@ export async function generateOptimizedScriptProposal(
     } else {
       return {
         ok: false,
-        error: gem.error || "Configura GEMINI_API_KEY en el VPS para generar borradores avanzados con Gemini 2.5 Pro.",
+        error: gem.error || "Configura GEMINI_API_KEY en el VPS para generar borradores avanzados con Gemini.",
       };
     }
   }

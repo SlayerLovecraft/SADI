@@ -4,7 +4,7 @@
 -- ==============================================================================
 -- Regla de oro: 100% post-evento / asíncrono (cero interferencia en llamadas en vivo).
 -- Configuración inicial aprobada:
---   * Proveedor LLM: Gemini (gemini-2.5-flash auditoría + gemini-2.5-pro guiones)
+--   * Proveedor LLM: Gemini (gemini-3.5-flash-lite auditoría + gemini-3-flash-preview guiones)
 --   * Modo inicial: supervisado (aprobación en 1 clic desde el NOC)
 --   * Tope duro absoluto de llamada: 180 segundos (de ninguna manera superable)
 --   * Auto-remediaciones seguras pre-aprobadas: habilitadas con cooldown y auditoría
@@ -17,8 +17,8 @@ CREATE TABLE IF NOT EXISTS sadi_ops.coordinator_config (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled BOOLEAN NOT NULL DEFAULT true,
   llm_provider TEXT NOT NULL DEFAULT 'gemini' CHECK (llm_provider IN ('gemini', 'openai')),
-  audit_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
-  optimizer_model TEXT NOT NULL DEFAULT 'gemini-2.5-pro',
+  audit_model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+  optimizer_model TEXT NOT NULL DEFAULT 'gemini-3-flash-preview',
   mode_voice TEXT NOT NULL DEFAULT 'supervisado' CHECK (mode_voice IN ('observador', 'supervisado', 'autonomo_con_guardrails')),
   mode_sms TEXT NOT NULL DEFAULT 'supervisado' CHECK (mode_sms IN ('observador', 'supervisado', 'autonomo_con_guardrails')),
   mode_email TEXT NOT NULL DEFAULT 'supervisado' CHECK (mode_email IN ('observador', 'supervisado', 'autonomo_con_guardrails')),

@@ -7,6 +7,7 @@ import {
   evaluateAutoRollbackDecision,
   validateScriptGuardrails,
 } from "./guardrails.ts";
+import { extractGeminiJsonText } from "./llmClient.ts";
 
 test("[COORD-001] clampHardMaxCallDuration impone tope duro infranqueable de 180 segundos", () => {
   assert.equal(clampHardMaxCallDuration(180), 180);
@@ -107,4 +108,23 @@ test("[COORD-005] evaluateAutoRollbackDecision revierte automáticamente si dura
   const diff = buildLineDiffSummary("Linea A\nLinea B", "Linea A\nLinea C");
   assert.equal(diff.added.length, 1);
   assert.equal(diff.removed.length, 1);
+});
+
+test("[COORD-006] extractGeminiJsonText ignora bloques thought de Gemini 3.x y limpia cercas markdown", () => {
+  const payload = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            { thought: true, text: "Analizando brevedad de la llamada paso a paso..." },
+            { thought: false, text: '```json\n{"qualityScore": 94, "summary": "OK"}\n```' },
+          ],
+        },
+      },
+    ],
+  };
+  const extracted = extractGeminiJsonText(payload);
+  const parsed = JSON.parse(extracted);
+  assert.equal(parsed.qualityScore, 94);
+  assert.equal(parsed.summary, "OK");
 });

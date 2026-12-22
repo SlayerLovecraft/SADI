@@ -44,44 +44,43 @@ export async function getTodayLlmCallCount(engine: PgEngine): Promise<number> {
   }
 }
 
+export const DEFAULT_GEMINI_AUDIT_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_OPTIMIZER_MODEL = "gemini-3-flash-preview";
+
+const GEMINI_FALLBACK_CHAIN = [
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
+
 /**
- * Llama a Google Gemini API en modo JSON estricto sin dependencias externas.
- * Respeta presupuesto diario y timeout para jamás bloquear el proceso.
+ * Extrae el texto JSON final de la respuesta de Gemini ignorando partes internas
+ * de razonamiento (`thought: true`) que emiten los modelos Gemini 3.x.
  */
-export async function callGeminiJson<T>(
-  engine: PgEngine,
-  dailyBudget: number,
+export function extractGeminiJsonText(parsedOuter: any): string {
+  const parts = Array.isArray(parsedOuter?.candidates?.[0]?.content?.parts)
+    ? parsedOuter.candidates[0].content.parts
+    : [];
+  const nonThought = parts.filter((p: any) => !p?.thought && typeof p?.text === "string");
+  const raw = (nonThought.length > 0 ? nonThought : parts)
+    .map((p: any) => (typeof p?.text === "string" ? p.text : ""))
+    .join("")
+    .trim();
+
+  return raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+}
+
+async function invokeSingleGeminiModel<T>(
+  apiKey: string,
+  model: string,
   opts: GeminiCallOptions,
-): Promise<GeminiJsonResult<T>> {
-  const apiKey = getGeminiApiKey();
-  const model = String(opts.model || "gemini-2.5-flash").trim();
-  const started = Date.now();
-
-  if (!apiKey) {
-    return {
-      ok: false,
-      data: null,
-      model,
-      latencyMs: 0,
-      error: "GEMINI_API_KEY no configurada en /opt/sadi/sadi-core-api/.env (operando con motor heurístico determinístico).",
-      skippedReason: "missing_api_key",
-    };
-  }
-
-  const usedToday = await getTodayLlmCallCount(engine);
-  if (usedToday >= dailyBudget) {
-    return {
-      ok: false,
-      data: null,
-      model,
-      latencyMs: 0,
-      error: `Presupuesto diario de llamadas IA alcanzado (${usedToday}/${dailyBudget}).`,
-      skippedReason: "budget_exceeded",
-    };
-  }
-
+): Promise<{ ok: boolean; data: T | null; status: number; error: string | null }> {
   const controller = new AbortController();
-  const timeoutMs = Math.max(4000, Math.min(45000, Number(opts.timeoutMs || 22000)));
+  const timeoutMs = Math.max(4000, Math.min(45000, Number(opts.timeoutMs || 24000)));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -102,7 +101,7 @@ export async function callGeminiJson<T>(
         ],
         generationConfig: {
           temperature: opts.temperature ?? 0.2,
-          maxOutputTokens: opts.maxOutputTokens ?? 1400,
+          maxOutputTokens: opts.maxOutputTokens ?? 2048,
           responseMimeType: "application/json",
         },
       }),
@@ -113,47 +112,103 @@ export async function callGeminiJson<T>(
       return {
         ok: false,
         data: null,
-        model,
-        latencyMs: Date.now() - started,
-        error: `Gemini HTTP ${res.status}: ${rawText.slice(0, 260)}`,
+        status: res.status,
+        error: `Gemini HTTP ${res.status} (${model}): ${rawText.slice(0, 240)}`,
       };
     }
 
     const parsedOuter = JSON.parse(rawText);
-    const candidateText = parsedOuter?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    if (!candidateText) {
+    const cleanedJson = extractGeminiJsonText(parsedOuter);
+    if (!cleanedJson) {
       return {
         ok: false,
         data: null,
-        model,
-        latencyMs: Date.now() - started,
-        error: "Gemini devolvió una respuesta vacía.",
+        status: 200,
+        error: `Gemini (${model}) devolvió una respuesta vacía.`,
       };
     }
 
-    const cleanedJson = String(candidateText)
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/, "");
-
     const parsedInner = JSON.parse(cleanedJson) as T;
-    return {
-      ok: true,
-      data: parsedInner,
-      model,
-      latencyMs: Date.now() - started,
-      error: null,
-    };
+    return { ok: true, data: parsedInner, status: 200, error: null };
   } catch (err: any) {
     return {
       ok: false,
       data: null,
-      model,
-      latencyMs: Date.now() - started,
-      error: err?.name === "AbortError" ? `Timeout llamando a Gemini (${timeoutMs} ms)` : err?.message || "Error conectando con Gemini",
+      status: err?.name === "AbortError" ? 504 : 0,
+      error:
+        err?.name === "AbortError"
+          ? `Timeout llamando a Gemini (${model}, ${timeoutMs} ms)`
+          : err?.message || `Error conectando con Gemini (${model})`,
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Llama a Google Gemini API en modo JSON estricto sin dependencias externas.
+ * Respeta presupuesto diario, timeout y realiza fallback automático si el modelo
+ * primario devuelve 404/429/503 o timeout por pico de demanda.
+ */
+export async function callGeminiJson<T>(
+  engine: PgEngine,
+  dailyBudget: number,
+  opts: GeminiCallOptions,
+): Promise<GeminiJsonResult<T>> {
+  const apiKey = getGeminiApiKey();
+  const primaryModel = String(opts.model || DEFAULT_GEMINI_AUDIT_MODEL).trim();
+  const started = Date.now();
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      data: null,
+      model: primaryModel,
+      latencyMs: 0,
+      error: "GEMINI_API_KEY no configurada en /opt/sadi/sadi-core-api/.env (operando con motor heurístico determinístico).",
+      skippedReason: "missing_api_key",
+    };
+  }
+
+  const usedToday = await getTodayLlmCallCount(engine);
+  if (usedToday >= dailyBudget) {
+    return {
+      ok: false,
+      data: null,
+      model: primaryModel,
+      latencyMs: 0,
+      error: `Presupuesto diario de llamadas IA alcanzado (${usedToday}/${dailyBudget}).`,
+      skippedReason: "budget_exceeded",
+    };
+  }
+
+  // Modelo primario + hasta 1 respaldo verificado en caso de 404/429/503/504
+  const fallback = GEMINI_FALLBACK_CHAIN.find((m) => m !== primaryModel) || DEFAULT_GEMINI_AUDIT_MODEL;
+  const modelsToTry = primaryModel === fallback ? [primaryModel] : [primaryModel, fallback];
+
+  let lastErr = "Error llamando a Gemini";
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const currentModel = modelsToTry[i];
+    const attempt = await invokeSingleGeminiModel<T>(apiKey, currentModel, opts);
+    if (attempt.ok && attempt.data) {
+      return {
+        ok: true,
+        data: attempt.data,
+        model: currentModel,
+        latencyMs: Date.now() - started,
+        error: null,
+      };
+    }
+    lastErr = attempt.error || lastErr;
+    const retryable = [404, 429, 500, 502, 503, 504].includes(attempt.status);
+    if (!retryable) break;
+  }
+
+  return {
+    ok: false,
+    data: null,
+    model: primaryModel,
+    latencyMs: Date.now() - started,
+    error: lastErr,
+  };
 }
