@@ -38,6 +38,7 @@ import {
   generateTraceId,
 } from "../security/securityMiddleware.ts";
 import { invalidateSessionCache } from "../auth/authRouter.ts";
+import { createCoordinatorRouter } from "./coordinator/coordinatorRouter.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -2248,6 +2249,11 @@ export function createOpsRouter(engine: PgEngine): Router {
       return res.status(500).json({ ok: false, error: err?.message || "Error actualizando personal del hospital" });
     }
   });
+
+  // ============================================================================
+  // 10. AGENTE IA COORDINADOR & VIGÍA DE CALIDAD OMNICANAL (POST-EVENTO)
+  // ============================================================================
+  router.use("/coordinator", createCoordinatorRouter(engine));
 
   return router;
 }

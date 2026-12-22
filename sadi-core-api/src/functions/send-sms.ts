@@ -7,6 +7,7 @@ import {
   isValidColombianPhoneE164,
   parseVerifiedClaimsHeader,
 } from "../security/securityMiddleware.ts";
+import { enqueuePostEventQaJob } from "../ops/coordinator/coordinatorWorker.ts";
 
 type Json =
   | string
@@ -337,6 +338,20 @@ export const handleSendSms = async (req: Request) => {
         }
       }
 
+      enqueuePostEventQaJob({
+        jobType: "sms_qa",
+        channel: "sms",
+        dedupeKey: `sms_direct:${campaignIdRaw || Date.now()}`,
+        payload: {
+          refId: `direct-${campaignIdRaw || Date.now()}`,
+          hospitalId: caller.hospitalId || null,
+          isFallback: false,
+          messageText: String((reqBody as any)?.message || (reqBody as any)?.texto || ""),
+          sent: enviados,
+          failed: fallidos,
+        },
+      });
+
       return jsonResponse(req, 200, {
         success: enviados > 0 || (fallidos === 0 && targetList.length === 0),
         mode: "direct",
@@ -614,6 +629,20 @@ export const handleSendSms = async (req: Request) => {
       await Promise.resolve(
         supabaseAdmin.rpc("recompute_campaign_counts", { p_campaign_id: campaignRow.id }),
       ).catch(() => null);
+
+      enqueuePostEventQaJob({
+        jobType: "sms_qa",
+        channel: "sms",
+        dedupeKey: `sms_camp:${campaignRow.id}:${Date.now()}`,
+        payload: {
+          refId: `camp-${campaignRow.id}-${Date.now()}`,
+          hospitalId: campaignRow.hospital_id || effectiveHospitalId || null,
+          isFallback: false,
+          messageText: String((template as any)?.mensaje || ""),
+          sent: enviados,
+          failed: fallidos,
+        },
+      });
 
       return { enviados, entregados, fallidos };
     };

@@ -230,6 +230,34 @@ export const opsNocService = {
       method: 'PATCH',
       body: payload,
     }),
+
+  // Agente IA Coordinador & Vigía de Calidad Omnicanal (100% Post-Evento)
+  getCoordinatorOverview: () => opsFetch('/coordinator/overview'),
+  getCoordinatorConfig: () => opsFetch('/coordinator/config'),
+  updateCoordinatorConfig: (payload) =>
+    opsFetch('/coordinator/config', { method: 'PATCH', body: payload }),
+  getCoordinatorEvaluations: ({ channel = 'all', severity = 'all', limit = 60 } = {}) => {
+    const q = new URLSearchParams({ channel, severity, limit: String(limit) });
+    return opsFetch(`/coordinator/evaluations?${q.toString()}`);
+  },
+  backfillCoordinatorEvaluations: (limit = 15) =>
+    opsFetch('/coordinator/evaluations/backfill', { method: 'POST', body: { limit } }),
+  getCoordinatorPrompts: (scope = 'all') =>
+    opsFetch(`/coordinator/prompts?scope=${encodeURIComponent(scope)}`),
+  optimizeCoordinatorPrompt: (scope) =>
+    opsFetch('/coordinator/prompts/optimize', { method: 'POST', body: { scope } }),
+  createManualCoordinatorPrompt: (payload) =>
+    opsFetch('/coordinator/prompts/manual', { method: 'POST', body: payload }),
+  validateCoordinatorPrompt: (scope, content) =>
+    opsFetch('/coordinator/prompts/validate', { method: 'POST', body: { scope, content } }),
+  approveCoordinatorPrompt: (id) =>
+    opsFetch(`/coordinator/prompts/${encodeURIComponent(id)}/approve`, { method: 'POST', body: {} }),
+  rejectCoordinatorPrompt: (id, reason = '') =>
+    opsFetch(`/coordinator/prompts/${encodeURIComponent(id)}/reject`, { method: 'POST', body: { reason } }),
+  rollbackCoordinatorPrompt: (id, reason = '') =>
+    opsFetch(`/coordinator/prompts/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: { reason } }),
+  getCoordinatorRuns: (limit = 40) => opsFetch(`/coordinator/runs?limit=${encodeURIComponent(String(limit))}`),
+  runCoordinatorWatchdog: () => opsFetch('/coordinator/watchdog/run', { method: 'POST', body: {} }),
 };
 
 export function formatBytes(bytes) {

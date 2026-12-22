@@ -24,6 +24,8 @@ import {
   isAllowedVapiControlUrl,
   timingSafeEqualString,
 } from "../security/securityMiddleware.ts";
+import { enqueuePostEventQaJob } from "../ops/coordinator/coordinatorWorker.ts";
+import { getActivePromptVersion } from "../ops/coordinator/promptRegistry.ts";
 
 async function terminateVapiCallImmediately(controlUrl: string) {
   // TEL-001: Protección SSRF estricta — solo dominios oficiales https://*.vapi.ai
@@ -61,7 +63,12 @@ async function sendOpenVoxFallbackSms(params: {
 
   if (pat?.sms_opt_in === false) return false;
   const firstName = String(pat?.name || "Paciente").split(" ")[0];
-  const body = `Hola ${firstName}, intentamos comunicarnos desde tu IPS SADI para tu cita de ${params.motivo || "Resolución 3280"}. Comunícate con nuestra sede para confirmar.`;
+  const activeSmsTpl = await getActivePromptVersion("sms_res3280_fallback").catch(() => null);
+  const rawTpl = activeSmsTpl?.content || "Hola {nombre}, intentamos comunicarnos desde {hospital} para coordinar tu cita medica de {motivo}. Responde SI para agendar.";
+  const body = rawTpl
+    .replaceAll("{nombre}", firstName)
+    .replaceAll("{hospital}", "tu IPS SADI")
+    .replaceAll("{motivo}", String(params.motivo || "control preventivo"));
 
   const gw = await dispatchOpenVoxSmsWithFailover({
     supabaseAdmin: params.supabaseAdmin,
@@ -70,6 +77,20 @@ async function sendOpenVoxFallbackSms(params: {
     idempotencyKey: `vapi-fallback-${params.callId}-${params.patientId}`,
     patientId: params.patientId,
     hospitalId: params.hospitalId || null,
+  });
+
+  enqueuePostEventQaJob({
+    jobType: "sms_qa",
+    channel: "sms",
+    dedupeKey: `sms_fallback:${params.callId}`,
+    payload: {
+      refId: `fallback-${params.callId}`,
+      hospitalId: params.hospitalId || null,
+      isFallback: true,
+      messageText: body,
+      sent: gw.ok ? 1 : 0,
+      failed: gw.ok ? 0 : 1,
+    },
   });
   return gw.ok;
 }
@@ -631,6 +652,26 @@ export const handler = async (req: Request): Promise<Response> => {
               facturable_ips: Boolean(isSuccessCall),
             } as any),
         ).catch(() => null);
+      }
+
+      // Auditoría post-llamada 100% asíncrona (cero interferencia en vivo)
+      if (callId) {
+        enqueuePostEventQaJob({
+          jobType: "call_qa",
+          channel: "call_ia",
+          dedupeKey: `call_qa:${callId}`,
+          priority: 25,
+          payload: {
+            vapiCallId: callId,
+            hospitalId: metadata?.hospitalId || null,
+            patientId: metadata?.patientId || null,
+            motivoLlamada: String(metadata?.motivoLlamada || ""),
+            estado: String(updateFields.estado_llamada || "completada"),
+            durationSeconds: rawDuration,
+            endedReason: String(updateFields.motivo_corte || endedReason || ""),
+            transcript,
+          },
+        });
       }
 
       // Escalamiento automático al Panel de Doctores / Enfermería EXCLUSIVO para

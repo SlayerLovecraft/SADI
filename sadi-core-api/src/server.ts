@@ -8,6 +8,8 @@ import { registerRuntimeDbClient } from "./lib/runtimeCompat.ts";
 import { createAuthRouter, verifyAccessTokenAsync } from "./auth/authRouter.ts";
 import { createFunctionsRouter } from "./functionsRouter.ts";
 import { createOpsRouter } from "./ops/opsRouter.ts";
+import { registerCoordinatorEngine } from "./ops/coordinator/promptRegistry.ts";
+import { startCoordinatorWorker } from "./ops/coordinator/coordinatorWorker.ts";
 import { requireOpsAuth, requireOpsRole } from "./ops/opsSecurity.ts";
 import {
   consumeRealtimeTicket,
@@ -23,6 +25,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const engine = new PgEngine();
 const localDb = createLocalDbClient(engine);
 registerRuntimeDbClient(localDb);
+registerCoordinatorEngine(engine);
 
 const app = express();
 app.set("trust proxy", true);
@@ -183,6 +186,7 @@ async function start() {
   getRequiredJwtSecret();
 
   await engine.loadCatalog();
+  startCoordinatorWorker(engine);
   const summary = engine.getCatalogSummary();
   app.listen(PORT, HOST, () => {
     console.log(

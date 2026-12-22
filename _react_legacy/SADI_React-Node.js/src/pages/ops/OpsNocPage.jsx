@@ -10,6 +10,7 @@ import { Helmet } from 'react-helmet';
 import {
   Activity,
   AlertCircle,
+  Bot,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -34,6 +35,7 @@ import {
   readStoredOpsSession,
 } from '@/services/opsNocService';
 import OpsOverviewPanel from './panels/OpsOverviewPanel';
+import OpsCoordinatorPanel from './panels/OpsCoordinatorPanel';
 import OpsHospitalsPanel from './panels/OpsHospitalsPanel';
 import OpsTelephonyPanel from './panels/OpsTelephonyPanel';
 import OpsLogsPanel from './panels/OpsLogsPanel';
@@ -45,6 +47,7 @@ import OpsSecurityPanel from './panels/OpsSecurityPanel';
 
 const NAV_TABS = [
   { id: 'overview', label: 'Resumen & 360°', icon: Activity },
+  { id: 'coordinator', label: 'IA Coordinadora', icon: Bot },
   { id: 'hospitals', label: 'Hospitales / Clientes', icon: Building2 },
   { id: 'telephony', label: 'Puertos SIM & PBX', icon: Radio },
   { id: 'logs', label: 'Logs en Vivo', icon: Terminal },
@@ -289,7 +292,7 @@ export default function OpsNocPage() {
   );
 
   useEffect(() => {
-    if (operator && activeTab !== 'logs') {
+    if (operator && activeTab !== 'logs' && activeTab !== 'coordinator') {
       loadTabData(activeTab, operator);
     }
   }, [operator, activeTab, loadTabData]);
@@ -508,6 +511,10 @@ export default function OpsNocPage() {
               onRunDiagnostics={handleRunDiagnostics}
               onNavigateTab={setActiveTab}
             />
+          )}
+
+          {activeTab === 'coordinator' && (
+            <OpsCoordinatorPanel canOperate={canOperate} notify={notify} />
           )}
 
           {activeTab === 'hospitals' && (

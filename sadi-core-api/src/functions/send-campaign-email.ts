@@ -4,6 +4,7 @@ import {
   generateTraceId,
   parseVerifiedClaimsHeader,
 } from "../security/securityMiddleware.ts";
+import { enqueuePostEventQaJob } from "../ops/coordinator/coordinatorWorker.ts";
 
 type Json =
   | string
@@ -391,6 +392,21 @@ export const handler = async (req: Request): Promise<Response> => {
         });
       }
     }
+
+    enqueuePostEventQaJob({
+      jobType: "email_qa",
+      channel: "email",
+      dedupeKey: `email_batch:${String(body.campaignId || Date.now())}:${Date.now()}`,
+      payload: {
+        refId: `email-${String(body.campaignId || Date.now())}-${Date.now()}`,
+        hospitalId: hospitalId || null,
+        subject: String(body.subject || body.emailSubject || campaignName || ""),
+        bodyText: String(body.body || body.message || body.emailBody || ""),
+        sent: enviados,
+        failed: fallidos,
+        missingConfig,
+      },
+    });
 
     return jsonResponse(req, 200, {
       success: enviados > 0 || (fallidos === 0 && !missingConfig),

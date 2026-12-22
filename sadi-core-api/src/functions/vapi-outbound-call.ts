@@ -17,6 +17,8 @@ import {
   isValidColombianPhoneE164,
   parseVerifiedClaimsHeader,
 } from "../security/securityMiddleware.ts";
+import { clampHardMaxCallDuration } from "../ops/coordinator/guardrails.ts";
+import { getActivePromptVersion, getCoordinatorConfig } from "../ops/coordinator/promptRegistry.ts";
 
 interface AntiVoicemailOptions {
   antiVoicemail?: boolean;
@@ -1103,9 +1105,33 @@ export const handler = async (req: Request): Promise<Response> => {
       };
     }
 
+    const coordinatorCfg = await getCoordinatorConfig().catch(() => null);
+    const hardMaxDurationSec = clampHardMaxCallDuration(coordinatorCfg?.hard_max_call_duration_sec ?? 180);
+    const activeVoicePrompt = await getActivePromptVersion(hasCampaignDialogue ? "voice_campaign" : "voice_res3280").catch(() => null);
+
+    // Inyectar directrices versionadas del Agente IA Coordinador sin alterar nunca la estructura clínica ni herramientas
+    if (dynamicModelOverride && activeVoicePrompt?.content && Array.isArray((dynamicModelOverride as any).messages)) {
+      const sysMsg = (dynamicModelOverride as any).messages.find((m: any) => m?.role === "system");
+      if (sysMsg && typeof sysMsg.content === "string") {
+        sysMsg.content = [
+          sysMsg.content,
+          "",
+          "==============================================================================",
+          `# DIRECTRICES ACTIVAS DE BREVEDAD Y CALIDAD (v${activeVoicePrompt.version_number} · MÁXIMO ABSOLUTO ${hardMaxDurationSec}s)`,
+          "==============================================================================",
+          activeVoicePrompt.content,
+        ].join("\n");
+      }
+    }
+
     const effectiveMotivo = hasCampaignDialogue
       ? `Campaña: ${campNombre || body.motivoLlamada || "Demanda Inducida Res. 3280"}`
       : (body.motivoLlamada || (res3280Plan ? `Res. 3280 · ${res3280Plan.cursoLabel}` : "Demanda Inducida Res. 3280"));
+
+    const requestedMaxDur = Number((baseOverrides as any)?.maxDurationSeconds);
+    const enforcedMaxDurationSeconds = Number.isFinite(requestedMaxDur) && requestedMaxDur > 0
+      ? Math.min(hardMaxDurationSec, Math.round(requestedMaxDur))
+      : hardMaxDurationSec;
 
     const vapiPayload = {
       assistantId,
@@ -1116,6 +1142,7 @@ export const handler = async (req: Request): Promise<Response> => {
       },
       assistantOverrides: {
         ...baseOverrides,
+        maxDurationSeconds: enforcedMaxDurationSeconds,
         ...(dynamicModelOverride ? { model: dynamicModelOverride, endCallFunctionEnabled: true } : {}),
         ...(resolvedFirstMessage ? { firstMessage: resolvedFirstMessage } : {}),
         voice: {
@@ -1157,6 +1184,9 @@ export const handler = async (req: Request): Promise<Response> => {
         campaignId: campaignCtx?.campaignId || null,
         campaignName: campNombre || null,
         motivoLlamada: effectiveMotivo,
+        promptVersionId: activeVoicePrompt?.id || null,
+        promptVersionNumber: activeVoicePrompt?.version_number || null,
+        enforcedMaxDurationSeconds,
       },
     };
 
@@ -1249,6 +1279,9 @@ export const handler = async (req: Request): Promise<Response> => {
             contexto_inyectado: {
               voicemailDetection,
               preAnswerRingTimeoutSec: effectiveCfg.preAnswerRingTimeoutSec,
+              promptVersionId: activeVoicePrompt?.id || null,
+              promptVersionNumber: activeVoicePrompt?.version_number || null,
+              enforcedMaxDurationSeconds,
               ...(hasCampaignDialogue
                 ? {
                   campaignId: campaignCtx?.campaignId || null,
