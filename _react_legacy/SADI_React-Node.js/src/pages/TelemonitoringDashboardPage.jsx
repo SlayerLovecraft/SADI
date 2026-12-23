@@ -169,16 +169,16 @@ const TelemonitoringDashboardPage = () => {
       <div className="space-y-6">
         
         {/* Encabezado Principal */}
-        <div className="bg-white rounded-3xl p-6 border border-gray-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-gray-200/80 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 uppercase tracking-widest">
+            <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
               <Activity className="h-4 w-4" />
               SADI Care Telemonitoreo (RPM) • Resolución 3280 de 2018
             </div>
-            <h1 className="text-2xl font-black text-gray-900 mt-1">
+            <h1 className="text-2xl font-black text-gray-900 dark:text-white mt-1">
               Centro de Telemonitoreo & Alertas Clínicas
             </h1>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
               Captura continua de datos desde tensiómetros y glucómetros caseros. Activación automática del Agente IA y triage clínico de enfermería.
             </p>
           </div>
@@ -188,7 +188,7 @@ const TelemonitoringDashboardPage = () => {
               type="button"
               disabled
               title="La integración directa con equipos IoT caseros físicos aún no está habilitada"
-              className="bg-slate-200 text-slate-500 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-not-allowed opacity-70"
+              className="bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-not-allowed opacity-70"
             >
               <Activity className="h-4 w-4" />
               Equipos IoT Caseros (No disponible aún)
@@ -197,37 +197,37 @@ const TelemonitoringDashboardPage = () => {
               variant="outline"
               size="icon"
               onClick={() => loadData(true)}
-              className="rounded-xl"
+              className="rounded-xl bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700"
               title="Refrescar datos"
             >
-              <RefreshCw className={`h-4 w-4 text-gray-600 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 text-gray-600 dark:text-slate-300 ${loading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
         </div>
 
         {/* Tarjetas de Métricas de Triage Clínico */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Pacientes Monitoreados</span>
-              <div className="text-2xl font-black text-gray-900 mt-1">{totalMonitoredCount.toLocaleString('es-CO')}</div>
-              <span className="text-[11px] font-semibold text-emerald-600 mt-1 block">
+              <span className="text-xs font-bold text-gray-400 dark:text-slate-400 uppercase tracking-wider">Pacientes Monitoreados</span>
+              <div className="text-2xl font-black text-gray-900 dark:text-white mt-1">{totalMonitoredCount.toLocaleString('es-CO')}</div>
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 block">
                 Dispositivos caseros vinculados
               </span>
             </div>
-            <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl">
+            <div className="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl">
               <Activity className="h-6 w-6" />
             </div>
           </div>
 
-          <div className="bg-gradient-to-br from-red-50 to-rose-50/50 rounded-2xl p-5 border border-red-200 shadow-sm flex items-center justify-between">
+          <div className="bg-gradient-to-br from-red-50 to-rose-50/50 dark:from-rose-950/50 dark:to-red-950/30 rounded-2xl p-5 border border-red-200 dark:border-rose-800/60 shadow-sm flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-red-600 uppercase tracking-wider flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-red-600 animate-ping" />
+              <span className="text-xs font-bold text-red-600 dark:text-rose-300 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-red-600 dark:bg-rose-400 animate-ping" />
                 Alertas Críticas (Rojas)
               </span>
-              <div className="text-2xl font-black text-red-900 mt-1">{criticalCount}</div>
-              <span className="text-[11px] text-red-700 mt-1 block font-medium">
+              <div className="text-2xl font-black text-red-900 dark:text-white mt-1">{criticalCount}</div>
+              <span className="text-[11px] text-red-700 dark:text-rose-200 mt-1 block font-medium">
                 Preeclampsia / Crisis HTA / Hipo &lt; 70
               </span>
             </div>
@@ -236,11 +236,11 @@ const TelemonitoringDashboardPage = () => {
             </div>
           </div>
 
-          <div className="bg-gradient-to-br from-orange-50 to-amber-50/50 rounded-2xl p-5 border border-orange-200 shadow-sm flex items-center justify-between">
+          <div className="bg-gradient-to-br from-orange-50 to-amber-50/50 dark:from-amber-950/50 dark:to-orange-950/30 rounded-2xl p-5 border border-orange-200 dark:border-amber-800/60 shadow-sm flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-orange-700 uppercase tracking-wider">Alertas Urgentes (Naranja)</span>
-              <div className="text-2xl font-black text-orange-900 mt-1">{urgentCount}</div>
-              <span className="text-[11px] text-orange-800 mt-1 block font-medium">
+              <span className="text-xs font-bold text-orange-700 dark:text-amber-300 uppercase tracking-wider">Alertas Urgentes (Naranja)</span>
+              <div className="text-2xl font-black text-orange-900 dark:text-white mt-1">{urgentCount}</div>
+              <span className="text-[11px] text-orange-800 dark:text-amber-200 mt-1 block font-medium">
                 Descompensación / Agente IA en marcha
               </span>
             </div>
@@ -249,42 +249,44 @@ const TelemonitoringDashboardPage = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Intervenidas por Enfermería</span>
-              <div className="text-2xl font-black text-emerald-700 mt-1">{intervenedCount}</div>
-              <span className="text-[11px] font-semibold text-gray-500 mt-1 block">
+              <span className="text-xs font-bold text-gray-400 dark:text-slate-400 uppercase tracking-wider">Intervenidas por Enfermería</span>
+              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{intervenedCount}</div>
+              <span className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 mt-1 block">
                 Casos auditados y resueltos
               </span>
             </div>
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl">
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-2xl">
               <Stethoscope className="h-6 w-6" />
             </div>
           </div>
         </div>
 
         {/* Bandeja de Alertas Clínicas en Tiempo Real */}
-        <div className="bg-white rounded-3xl border border-gray-200/80 shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-200/80 dark:border-slate-800 shadow-sm overflow-hidden transition-colors">
           
           {/* Barra de Filtros */}
-          <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+          <div className="p-5 border-b border-gray-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
                 <input
                   type="text"
                   placeholder="Buscar por paciente o alerta..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9 pr-4 py-2 text-xs font-medium border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 w-64 transition-all"
+                  className="pl-9 pr-4 py-2 text-xs font-medium border border-gray-200 dark:border-slate-700 rounded-xl bg-gray-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-indigo-500 w-64 transition-all"
                 />
               </div>
 
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs font-semibold">
+              <div className="flex items-center gap-1 bg-gray-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
                 <button
                   onClick={() => setFilterSeverity('todas')}
                   className={`px-3 py-1 rounded-lg transition-all ${
-                    filterSeverity === 'todas' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
+                    filterSeverity === 'todas'
+                      ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-sm'
+                      : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
                   }`}
                 >
                   Todas ({alerts.length})
@@ -292,7 +294,7 @@ const TelemonitoringDashboardPage = () => {
                 <button
                   onClick={() => setFilterSeverity('critica_roja')}
                   className={`px-3 py-1 rounded-lg transition-all ${
-                    filterSeverity === 'critica_roja' ? 'bg-red-600 text-white shadow-sm' : 'text-gray-500 hover:text-red-600'
+                    filterSeverity === 'critica_roja' ? 'bg-red-600 text-white shadow-sm' : 'text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-rose-400'
                   }`}
                 >
                   Críticas ({alerts.filter(a => a.severidad === 'critica_roja').length})
@@ -300,7 +302,7 @@ const TelemonitoringDashboardPage = () => {
                 <button
                   onClick={() => setFilterSeverity('urgente_naranja')}
                   className={`px-3 py-1 rounded-lg transition-all ${
-                    filterSeverity === 'urgente_naranja' ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-500 hover:text-orange-600'
+                    filterSeverity === 'urgente_naranja' ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-amber-400'
                   }`}
                 >
                   Urgentes ({alerts.filter(a => a.severidad === 'urgente_naranja').length})
@@ -308,7 +310,7 @@ const TelemonitoringDashboardPage = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-gray-400">
+            <div className="flex items-center gap-2 text-xs text-gray-400 dark:text-slate-500">
               <Clock className="h-3.5 w-3.5" />
               Actualización en vivo cada 15 segundos
             </div>
@@ -317,7 +319,7 @@ const TelemonitoringDashboardPage = () => {
           {/* Tabla de Alertas */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-gray-50/80 text-gray-500 font-bold uppercase tracking-wider border-b border-gray-100">
+              <thead className="bg-gray-50/80 dark:bg-slate-950/70 text-gray-500 dark:text-slate-400 font-bold uppercase tracking-wider border-b border-gray-100 dark:border-slate-800">
                 <tr>
                   <th className="py-3.5 px-5">Paciente, Curso de Vida &amp; Grupos de Riesgo</th>
                   <th className="py-3.5 px-4">Alerta Clínica (Res. 3280)</th>
@@ -326,10 +328,10 @@ const TelemonitoringDashboardPage = () => {
                   <th className="py-3.5 px-4 text-right">Acciones Inmediatas</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
                 {filteredAlerts.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-gray-400">
+                    <td colSpan={5} className="py-12 text-center text-gray-400 dark:text-slate-500">
                       No se encontraron alertas para los filtros aplicados.
                     </td>
                   </tr>
@@ -351,26 +353,26 @@ const TelemonitoringDashboardPage = () => {
                     return (
                       <tr 
                         key={alert.id} 
-                        className={`hover:bg-gray-50/70 transition-colors ${
-                          isCritical && !isIntervened ? 'bg-red-50/30' : ''
+                        className={`hover:bg-gray-50/70 dark:hover:bg-slate-800/50 transition-colors ${
+                          isCritical && !isIntervened ? 'bg-red-50/30 dark:bg-rose-950/20' : ''
                         }`}
                       >
                         {/* Paciente */}
                         <td className="py-4 px-5">
                           <div className="flex items-center gap-3">
-                            <div className="h-9 w-9 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-xs">
+                            <div className="h-9 w-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center text-xs">
                               {patient.nombre ? patient.nombre.split(' ').map(n => n[0]).slice(0, 2).join('') : 'P'}
                             </div>
                             <div>
-                              <div className="font-bold text-gray-900 text-sm flex items-center gap-2">
+                              <div className="font-bold text-gray-900 dark:text-white text-sm flex items-center gap-2">
                                 {patient.nombre}
                                 {patient.es_gestante && (
-                                  <span className="text-[10px] bg-pink-100 text-pink-700 font-bold px-1.5 py-0.5 rounded-full">
-                                    🤰 Gestante (Sem {patient.semana_gestacional})
+                                  <span className="text-[10px] bg-pink-100 dark:bg-pink-950/70 text-pink-700 dark:text-pink-300 font-bold px-1.5 py-0.5 rounded-full">
+                                    Gestante (Sem {patient.semana_gestacional})
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11px] text-gray-500">
+                              <div className="text-[11px] text-gray-500 dark:text-slate-400">
                                 {patient.documento} • {patient.telefono}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -383,8 +385,8 @@ const TelemonitoringDashboardPage = () => {
 
                         {/* Alerta */}
                         <td className="py-4 px-4 max-w-xs">
-                          <div className="font-bold text-gray-900">{alert.titulo}</div>
-                          <div className="text-[11px] text-gray-500 line-clamp-2 mt-0.5">{alert.descripcion}</div>
+                          <div className="font-bold text-gray-900 dark:text-white">{alert.titulo}</div>
+                          <div className="text-[11px] text-gray-500 dark:text-slate-400 line-clamp-2 mt-0.5">{alert.descripcion}</div>
                         </td>
 
                         {/* Severidad */}
@@ -477,13 +479,13 @@ const TelemonitoringDashboardPage = () => {
         </div>
 
         {/* Sección de Monitor de Pacientes con Equipos Caseros */}
-        <div className="bg-white rounded-3xl p-6 border border-gray-200/80 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-gray-200/80 dark:border-slate-800 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="font-bold text-gray-900 text-base">Pacientes Registrados con Telemonitoreo Activo</h3>
-              <p className="text-xs text-gray-500">Equipos de medición asignados y conectados a la plataforma SADI.</p>
+              <h3 className="font-bold text-gray-900 dark:text-white text-base">Pacientes Registrados con Telemonitoreo Activo</h3>
+              <p className="text-xs text-gray-500 dark:text-slate-400">Equipos de medición asignados y conectados a la plataforma SADI.</p>
             </div>
-            <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-3 py-1 rounded-full">
+            <span className="text-xs font-semibold text-gray-500 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 px-3 py-1 rounded-full">
               {totalMonitoredCount.toLocaleString('es-CO')} Pacientes en Seguimiento ({patients.length} en vista)
             </span>
           </div>
@@ -495,27 +497,27 @@ const TelemonitoringDashboardPage = () => {
               <div 
                 key={p.patient_id || p.id} 
                 onClick={() => setSelectedPatient360(p)}
-                className="p-4 rounded-2xl border border-gray-200 hover:border-indigo-400 bg-gray-50/50 hover:bg-white hover:shadow-md cursor-pointer transition-all"
+                className="p-4 rounded-2xl border border-gray-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 bg-gray-50/50 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 hover:shadow-md cursor-pointer transition-all"
               >
                 <div className="flex items-center justify-between">
-                  <div className="h-10 w-10 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-sm">
+                  <div className="h-10 w-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center text-sm">
                     {p.nombre ? p.nombre.split(' ').map(n => n[0]).slice(0, 2).join('') : 'P'}
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    hasDevices ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                    hasDevices ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
                   }`}>
                     {hasDevices ? 'Vinculado' : 'Sin equipo IoT'}
                   </span>
                 </div>
 
-                <div className="font-bold text-gray-900 text-sm mt-3 truncate">{p.nombre}</div>
-                <div className="text-xs text-gray-500 mt-0.5">
+                <div className="font-bold text-gray-900 dark:text-white text-sm mt-3 truncate">{p.nombre}</div>
+                <div className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
                   {p.es_gestante ? `Gestante Sem ${p.semana_gestacional}` : p.es_diabetico ? 'Diabético' : 'Seguimiento 3280'}
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-gray-200/80 text-[11px] text-gray-600 flex items-center justify-between">
+                <div className="mt-3 pt-3 border-t border-gray-200/80 dark:border-slate-700 text-[11px] text-gray-600 dark:text-slate-400 flex items-center justify-between">
                   <span>Equipos:</span>
-                  <span className={`font-semibold truncate max-w-[130px] ${hasDevices ? 'text-indigo-600' : 'text-slate-400'}`}>
+                  <span className={`font-semibold truncate max-w-[130px] ${hasDevices ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'}`}>
                     {hasDevices ? p.dispositivos_caseros[0] : 'Sin equipo asignado'}
                   </span>
                 </div>

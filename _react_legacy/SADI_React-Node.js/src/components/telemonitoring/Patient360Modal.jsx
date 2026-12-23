@@ -47,7 +47,7 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden my-6">
+      <div className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-800 overflow-hidden my-6">
         
         {/* Banner Superior del Paciente */}
         <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-6">
@@ -101,53 +101,53 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
               onClick={() => setActiveTab('curvas')}
               className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-t-xl transition-all flex items-center gap-2 ${
                 activeTab === 'curvas' 
-                  ? 'bg-white text-gray-900 border-t-2 border-indigo-600' 
+                  ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-t-2 border-indigo-600' 
                   : 'text-gray-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              <TrendingUp className="h-4 w-4 text-indigo-600" />
+              <TrendingUp className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               Curvas de Evolución (Telemonitoreo)
             </button>
             <button
               onClick={() => setActiveTab('rias')}
               className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-t-xl transition-all flex items-center gap-2 ${
                 activeTab === 'rias' 
-                  ? 'bg-white text-gray-900 border-t-2 border-indigo-600' 
+                  ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-t-2 border-indigo-600' 
                   : 'text-gray-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               Ruta Res. 3280 & Tamizajes
             </button>
             <button
               onClick={() => setActiveTab('historial')}
               className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-t-xl transition-all flex items-center gap-2 ${
                 activeTab === 'historial' 
-                  ? 'bg-white text-gray-900 border-t-2 border-indigo-600' 
+                  ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white border-t-2 border-indigo-600' 
                   : 'text-gray-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              <Clock className="h-4 w-4 text-blue-600" />
+              <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               Historial de Mediciones ({timeline.length})
             </button>
           </div>
         </div>
 
         {/* Contenido de la Pestaña Activa */}
-        <div className="p-6 max-h-[500px] overflow-y-auto">
+        <div className="p-6 max-h-[500px] overflow-y-auto bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
           {activeTab === 'curvas' && (
             <div className="space-y-6">
               
               {/* Curva de Tensiometría */}
-              <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
+              <div className="bg-gray-50 dark:bg-slate-800/70 border border-gray-200 dark:border-slate-700 rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-red-100 text-red-700 rounded-lg">
+                    <div className="p-2 bg-red-100 dark:bg-rose-950/70 text-red-700 dark:text-rose-300 rounded-lg">
                       <Heart className="h-5 w-5" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 text-sm">Curva de Presión Arterial (Sistólica / Diastólica / PAM)</h4>
-                      <p className="text-xs text-gray-500">Banda verde de seguridad: 90-120 mmHg Sistólica / 60-80 Diastólica</p>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Curva de Presión Arterial (Sistólica / Diastólica / PAM)</h4>
+                      <p className="text-xs text-gray-500 dark:text-slate-400">Banda verde de seguridad: 90-120 mmHg Sistólica / 60-80 Diastólica</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 text-xs">
@@ -239,18 +239,18 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
               </div>
 
               {/* Curva de Glucometría */}
-              <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
+              <div className="bg-gray-50 dark:bg-slate-800/70 border border-gray-200 dark:border-slate-700 rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-cyan-100 text-cyan-700 rounded-lg">
+                    <div className="p-2 bg-cyan-100 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-300 rounded-lg">
                       <Droplet className="h-5 w-5" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 text-sm">Curva de Glucometría (mg/dL)</h4>
-                      <p className="text-xs text-gray-500">Umbral de hipoglucemia: &lt; 70 mg/dL | Meta en ayunas: 70 - 130 mg/dL</p>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Curva de Glucometría (mg/dL)</h4>
+                      <p className="text-xs text-gray-500 dark:text-slate-400">Umbral de hipoglucemia: &lt; 70 mg/dL | Meta en ayunas: 70 - 130 mg/dL</p>
                     </div>
                   </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded bg-cyan-100 text-cyan-800">
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded bg-cyan-100 dark:bg-cyan-950/70 text-cyan-800 dark:text-cyan-300">
                     Glucosa Capilar
                   </span>
                 </div>
@@ -321,34 +321,34 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
 
           {activeTab === 'rias' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+              <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800">
+                <h4 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">
                   Atenciones y Tamizajes Obligatorios (Resolución 3280 de 2018)
                 </h4>
-                <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg">
                   {riasAppointments.length} Intervenciones Aplicables
                 </span>
               </div>
 
               <div className="grid gap-3">
                 {riasAppointments.map((item, idx) => (
-                  <div key={idx} className="p-4 rounded-xl border border-gray-200 hover:border-indigo-300 bg-white hover:bg-indigo-50/20 transition-all flex items-start justify-between">
+                  <div key={idx} className="p-4 rounded-xl border border-gray-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 bg-white dark:bg-slate-800/60 hover:bg-indigo-50/20 dark:hover:bg-slate-800 transition-all flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-gray-100 text-gray-700 font-bold">
+                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-slate-200 font-bold">
                           {item.protocol_id}
                         </span>
-                        <h5 className="font-bold text-gray-900 text-sm">{item.nombre}</h5>
+                        <h5 className="font-bold text-gray-900 dark:text-white text-sm">{item.nombre}</h5>
                       </div>
-                      <p className="text-xs text-gray-600 mt-1">{item.accion}</p>
-                      <div className="flex items-center gap-4 text-xs text-gray-400 mt-2">
-                        <span>Frecuencia: <b className="text-gray-700">{item.frecuencia}</b></span>
-                        <span>Talento: <b className="text-gray-700">{item.profesional}</b></span>
-                        <span>Pág. Res: <b className="text-indigo-600">{item.pagina}</b></span>
+                      <p className="text-xs text-gray-600 dark:text-slate-300 mt-1">{item.accion}</p>
+                      <div className="flex items-center gap-4 text-xs text-gray-400 dark:text-slate-500 mt-2">
+                        <span>Frecuencia: <b className="text-gray-700 dark:text-slate-200">{item.frecuencia}</b></span>
+                        <span>Talento: <b className="text-gray-700 dark:text-slate-200">{item.profesional}</b></span>
+                        <span>Pág. Res: <b className="text-indigo-600 dark:text-indigo-400">{item.pagina}</b></span>
                       </div>
                     </div>
 
-                    <Button size="sm" variant="outline" className="text-xs">
+                    <Button size="sm" variant="outline" className="text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                       Inducir Demanda (SMS/IA)
                     </Button>
                   </div>
@@ -359,23 +359,23 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
 
           {activeTab === 'historial' && (
             <div className="space-y-3">
-              <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+              <h4 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">
                 Bitácora de Mediciones Reportadas desde Casa
               </h4>
-              <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden">
+              <div className="divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 {timeline.map((m, idx) => (
-                  <div key={idx} className="p-3.5 flex items-center justify-between text-xs hover:bg-gray-50">
+                  <div key={idx} className="p-3.5 flex items-center justify-between text-xs hover:bg-gray-50 dark:hover:bg-slate-800/50">
                     <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg ${m.alerta_generada ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'}`}>
+                      <div className={`p-2 rounded-lg ${m.alerta_generada ? 'bg-red-100 dark:bg-rose-950/70 text-red-700 dark:text-rose-300' : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300'}`}>
                         {m.tipo_medicion === 'presion_arterial' ? <Heart className="h-4 w-4" /> : <Droplet className="h-4 w-4" />}
                       </div>
                       <div>
-                        <div className="font-bold text-gray-900">
+                        <div className="font-bold text-gray-900 dark:text-white">
                           {m.tipo_medicion === 'presion_arterial'
                             ? `PA: ${m.presion_sistolica}/${m.presion_diastolica} mmHg (PAM: ${m.pam_calculada || '-'})`
                             : `Glucosa: ${m.glucosa_mgdl} mg/dL (${m.momento_glucometria || 'ayunas'})`}
                         </div>
-                        <div className="text-gray-400 text-[11px]">
+                        <div className="text-gray-400 dark:text-slate-400 text-[11px]">
                           Dispositivo: {m.dispositivo_modelo} • {new Date(m.medido_at).toLocaleString()}
                         </div>
                       </div>
@@ -383,11 +383,11 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
 
                     <div>
                       {m.alerta_generada ? (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-200">
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 dark:bg-rose-950/70 text-red-800 dark:text-rose-300 border border-red-200 dark:border-rose-800/60">
                           Alerta Activada ({m.nivel_alerta})
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
                           Normal
                         </span>
                       )}
@@ -400,8 +400,8 @@ export const Patient360Modal = ({ patient, onClose, onTriggerAICall }) => {
         </div>
 
         {/* Pie */}
-        <div className="bg-gray-50 p-4 border-t border-gray-200 flex justify-end">
-          <Button variant="outline" onClick={onClose}>
+        <div className="bg-gray-50 dark:bg-slate-950 p-4 border-t border-gray-200 dark:border-slate-800 flex justify-end">
+          <Button variant="outline" onClick={onClose} className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
             Cerrar Vista 360
           </Button>
         </div>

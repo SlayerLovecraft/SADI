@@ -155,10 +155,35 @@ export default function PatientTelemetryTable({
                           <div className="font-bold text-gray-900 dark:text-white text-xs truncate" title={patient.nombre}>
                             {patient.nombre || 'Sin nombre'}
                           </div>
+                          {patient.family_label && (
+                            <div className="mt-0.5 flex items-center gap-1 flex-wrap">
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                                  patient.family_member_role === 'acudiente_principal'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                                    : patient.family_member_role === 'menor_a_cargo'
+                                      ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60'
+                                      : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60'
+                                }`}
+                                title={
+                                  patient.family_guardian_name
+                                    ? `${patient.family_label} (${patient.family_member_count || 2} int.) · Acudiente: ${patient.family_guardian_name}`
+                                    : `${patient.family_label} (${patient.family_member_count || 2} int.)`
+                                }
+                              >
+                                {patient.family_label}
+                                {patient.family_member_role === 'acudiente_principal'
+                                  ? ' · Acudiente'
+                                  : patient.family_member_role === 'menor_a_cargo'
+                                    ? ' · Menor'
+                                    : ''}
+                              </span>
+                            </div>
+                          )}
                           {patient.doctor_nombre && (
                             <div
                               className="text-[10px] text-slate-500 dark:text-slate-400 truncate"
-                              title={`Profesional asignado: ${patient.doctor_nombre}`}
+                              title={`Responsable asignado: ${patient.doctor_nombre}`}
                             >
                               {patient.doctor_nombre}
                             </div>

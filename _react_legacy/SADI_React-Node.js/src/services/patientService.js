@@ -108,6 +108,7 @@ function mapSupabaseToFrontend(patient) {
       return '';
     })(),
     ciudad: patient.city || patient.ciudad || '',
+    departamento: patient.department_name || patient.departamento || '',
     programa: patient.program || cursoVida,
     program: patient.program || cursoVida,
     direccion: patient.address || patient.direccion || '',
@@ -128,6 +129,12 @@ function mapSupabaseToFrontend(patient) {
     doctor_nombre: patient.doctor_name || patient.doctor_nombre || null,
     doctor_email: patient.doctor_email || null,
     doctor_specialty: patient.doctor_specialty || null,
+    family_id: patient.family_id || null,
+    family_label: patient.family_label || null,
+    family_member_role: patient.family_member_role || null,
+    family_member_count: patient.family_member_count != null ? Number(patient.family_member_count) : null,
+    family_guardian_name: patient.family_guardian_name || null,
+    family_guardian_status: patient.family_guardian_status || null,
     tipo_usuario: patient.tipo_usuario || 'Activo',
     dispositivos: dispositivos,
     dispositivos_caseros: dispositivos,
@@ -187,6 +194,82 @@ function getCurrentHospitalId() {
 }
 
 export const patientService = {
+  /**
+   * Obtener pacientes paginados con filtros agrupados multi-faceta (territorio, riesgo, familia, demografía)
+   */
+  async getFilteredPaginated({
+    page = 1,
+    pageSize = 50,
+    search = '',
+    cursoVida = 'todos',
+    doctorId = null,
+    department = '',
+    city = '',
+    zona = '',
+    comuna = '',
+    barrio = '',
+    corregimiento = '',
+    grupoRiesgo = '',
+    familyFilter = 'todos',
+    familyId = null,
+    sex = '',
+    ageGroup = 'todos',
+    eps = '',
+    telemetry = 'todos',
+    contactChannel = 'todos',
+    hospitalId: overrideHospitalId = null,
+  } = {}) {
+    try {
+      const hospitalId = overrideHospitalId ? sanitizeHospitalUuid(overrideHospitalId) : getCurrentHospitalId();
+      if (!hospitalId) {
+        return { success: false, error: 'No se pudo identificar el hospital del usuario', data: [], totalCount: 0 };
+      }
+
+      const safePage = Math.max(1, Number(page) || 1);
+      const safeSize = Math.max(1, Math.min(500, Number(pageSize) || 50));
+
+      const { data: rpcData, error: rpcError } = await runWithSupabaseAuthRecovery(
+        supabase,
+        () =>
+          supabase.rpc('get_patients_filtered_paginated', {
+            p_hospital_id: hospitalId,
+            p_search: search?.trim() || null,
+            p_curso_vida: cursoVida || 'todos',
+            p_doctor_id: doctorId || null,
+            p_department: department?.trim() || null,
+            p_city: city?.trim() || null,
+            p_zona: zona?.trim() || null,
+            p_comuna: comuna?.trim() || null,
+            p_barrio: barrio?.trim() || null,
+            p_corregimiento: corregimiento?.trim() || null,
+            p_grupo_riesgo: grupoRiesgo?.trim() || null,
+            p_family_filter: familyFilter || 'todos',
+            p_family_id: familyId || null,
+            p_sex: sex?.trim() || null,
+            p_age_group: ageGroup || 'todos',
+            p_eps: eps?.trim() || null,
+            p_telemetry: telemetry || 'todos',
+            p_contact_channel: contactChannel || 'todos',
+            p_page: safePage,
+            p_page_size: safeSize,
+          }),
+        20000,
+        'Tiempo de espera agotado al filtrar pacientes'
+      );
+
+      if (!rpcError && Array.isArray(rpcData)) {
+        const totalCount = rpcData.length > 0 ? Number(rpcData[0].total_count || 0) : 0;
+        const mappedData = rpcData.map(mapSupabaseToFrontend);
+        return { success: true, data: mappedData, totalCount, page: safePage, pageSize: safeSize };
+      }
+
+      // Fallback transparente si el RPC avanzado no está disponible aún en algún entorno
+      return this.getPaginated({ page: safePage, pageSize: safeSize, search, cursoVida, doctorId, hospitalId });
+    } catch (error) {
+      return { success: false, error: error?.message || 'Error filtrando pacientes', data: [], totalCount: 0 };
+    }
+  },
+
   /**
    * Obtener pacientes paginados y filtrados en servidor (soporta 142k+ registros sin truncar a 1,000)
    */

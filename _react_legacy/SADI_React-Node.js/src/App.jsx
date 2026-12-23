@@ -43,10 +43,10 @@ const OpsNocPage = lazy(() => import('@/pages/ops/OpsNocPage'));
 
 // Fallback ultraligero mientras se descarga el chunk solicitado
 const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center bg-gray-50/80">
+  <div className="min-h-screen flex items-center justify-center bg-gray-50/80 dark:bg-slate-950">
     <div className="flex flex-col items-center gap-3">
-      <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-blue-600"></div>
-      <p className="text-xs font-semibold text-gray-500">Cargando SADI...</p>
+      <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-blue-600 dark:border-blue-400"></div>
+      <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Cargando SADI...</p>
     </div>
   </div>
 );
@@ -81,7 +81,7 @@ function App() {
           <Helmet>
             <title>SADI - Sistema de Ayuda para Demanda Integrado</title>
           </Helmet>
-          <div className="min-h-screen bg-gray-50">
+          <div className="min-h-screen bg-gray-50 dark:bg-slate-950 transition-colors">
             <LocalSandboxBanner />
             <Suspense fallback={<PageLoader />}>
               <Routes>

@@ -7,12 +7,14 @@ import Layout from '@/components/Layout';
 import CSVUploadDialog from '@/components/CSVUploadDialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Search, Plus, User, Users, Phone, MapPin, Edit, Trash2, Mail, ChevronLeft, ChevronRight, Sparkles, X, Loader2, ShieldCheck, Activity } from 'lucide-react';
+import { Search, Plus, User, Users, Phone, MapPin, Edit, Trash2, Mail, ChevronLeft, ChevronRight, Sparkles, X, Loader2, ShieldCheck, Activity, Filter, Home, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { patientService } from '@/services/patientService';
+import { familyGroupService } from '@/services/familyGroupService';
 import { staffService } from '@/services/staffService';
+import FamilyGroupsPanel from '@/components/FamilyGroupsPanel';
 import { liveCallLifecycleService } from '@/services/liveCallLifecycleService';
 import { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { ivrScheduleService } from '@/services/ivrScheduleService';
@@ -55,6 +57,26 @@ const PatientsPage = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [cursoFilter, setCursoFilter] = useState('todos');
+  const [activeSectionTab, setActiveSectionTab] = useState('list'); // 'list' | 'families'
+  const [showGroupedFilters, setShowGroupedFilters] = useState(false);
+  const [filterFacets, setFilterFacets] = useState(null);
+  const [groupedFilters, setGroupedFilters] = useState({
+    department: '',
+    city: '',
+    zona: '',
+    comuna: '',
+    barrio: '',
+    corregimiento: '',
+    grupoRiesgo: '',
+    familyFilter: 'todos',
+    familyId: null,
+    familyLabel: '',
+    sex: '',
+    ageGroup: 'todos',
+    eps: '',
+    telemetry: 'todos',
+    contactChannel: 'todos',
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedPatient, setSelectedPatient] = useState(null);
@@ -200,23 +222,104 @@ const PatientsPage = () => {
   }, [searchTerm]);
 
   useEffect(() => {
+    const hospId = user?.hospitalId || user?.hospital_id || null;
+    if (!hospId) return;
+    let active = true;
+    familyGroupService.getFilterFacets(hospId).then((res) => {
+      if (active && res.success && res.data) {
+        setFilterFacets(res.data);
+      }
+    });
+    return () => { active = false; };
+  }, [user?.hospitalId, user?.hospital_id]);
+
+  const activeGroupedFiltersCount = useMemo(() => {
+    let cnt = 0;
+    if (groupedFilters.department) cnt++;
+    if (groupedFilters.city) cnt++;
+    if (groupedFilters.zona) cnt++;
+    if (groupedFilters.comuna) cnt++;
+    if (groupedFilters.barrio) cnt++;
+    if (groupedFilters.corregimiento) cnt++;
+    if (groupedFilters.grupoRiesgo) cnt++;
+    if (groupedFilters.familyFilter && groupedFilters.familyFilter !== 'todos') cnt++;
+    if (groupedFilters.familyId) cnt++;
+    if (groupedFilters.sex) cnt++;
+    if (groupedFilters.ageGroup && groupedFilters.ageGroup !== 'todos') cnt++;
+    if (groupedFilters.eps) cnt++;
+    if (groupedFilters.telemetry && groupedFilters.telemetry !== 'todos') cnt++;
+    if (groupedFilters.contactChannel && groupedFilters.contactChannel !== 'todos') cnt++;
+    return cnt;
+  }, [groupedFilters]);
+
+  const facetBarriosForSelectedComuna = useMemo(() => {
+    const all = Array.isArray(filterFacets?.barrios) ? filterFacets.barrios : [];
+    if (!groupedFilters.comuna) return all.slice(0, 200);
+    return all.filter((b) => String(b.comuna || '').toLowerCase() === groupedFilters.comuna.toLowerCase());
+  }, [filterFacets?.barrios, groupedFilters.comuna]);
+
+  const updateGroupedFilter = (patch) => {
+    setGroupedFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+  };
+
+  const resetAllGroupedFilters = () => {
+    setCursoFilter('todos');
+    setSearchTerm('');
+    setDebouncedSearch('');
+    setGroupedFilters({
+      department: '',
+      city: '',
+      zona: '',
+      comuna: '',
+      barrio: '',
+      corregimiento: '',
+      grupoRiesgo: '',
+      familyFilter: 'todos',
+      familyId: null,
+      familyLabel: '',
+      sex: '',
+      ageGroup: 'todos',
+      eps: '',
+      telemetry: 'todos',
+      contactChannel: 'todos',
+    });
+    setPage(1);
+  };
+
+  useEffect(() => {
     loadPatients(!hasLoadedOnceRef.current);
-  }, [user, page, pageSize, cursoFilter, debouncedSearch]);
+  }, [user, page, pageSize, cursoFilter, debouncedSearch, groupedFilters]);
 
   const loadPatients = async (showFullSpinner = false, overrides = {}) => {
     const reqId = ++requestSeqRef.current;
     const effectivePage = overrides.page ?? page;
     const effectiveSearch = overrides.search !== undefined ? overrides.search : debouncedSearch;
     const effectiveCurso = overrides.cursoVida ?? cursoFilter;
+    const gf = overrides.groupedFilters || groupedFilters;
 
     if (showFullSpinner && !hasLoadedOnceRef.current) setLoading(true);
     else setTableLoading(true);
     try {
-      const result = await patientService.getPaginated({
+      const result = await patientService.getFilteredPaginated({
         page: effectivePage,
         pageSize,
         search: effectiveSearch,
         cursoVida: effectiveCurso,
+        department: gf.department,
+        city: gf.city,
+        zona: gf.zona,
+        comuna: gf.comuna,
+        barrio: gf.barrio,
+        corregimiento: gf.corregimiento,
+        grupoRiesgo: gf.grupoRiesgo,
+        familyFilter: gf.familyFilter,
+        familyId: gf.familyId,
+        sex: gf.sex,
+        ageGroup: gf.ageGroup,
+        eps: gf.eps,
+        telemetry: gf.telemetry,
+        contactChannel: gf.contactChannel,
       });
 
       // Descartar respuestas antiguas si el usuario ya lanzó una búsqueda más reciente
@@ -1517,8 +1620,105 @@ const PatientsPage = () => {
           </div>
         </div>
 
-        {/* Contenedor Principal de Pacientes y Telemetría */}
+        {/* Pestañas de Sección: Listado de Pacientes vs Grupos Familiares */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-6 transition-colors">
+          <div className="mb-5 pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="patients-tab-list"
+                onClick={() => setActiveSectionTab('list')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  activeSectionTab === 'list'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Users className="h-4 w-4" />
+                <span>Listado de Pacientes</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeSectionTab === 'list'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                }`}>
+                  {totalPatients.toLocaleString('es-CO')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="patients-tab-families"
+                onClick={() => setActiveSectionTab('families')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  activeSectionTab === 'families'
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Home className="h-4 w-4" />
+                <span>Grupos Familiares</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeSectionTab === 'families'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
+                }`}>
+                  {Number(filterFacets?.family_summary?.total_groups || 0).toLocaleString('es-CO')}
+                </span>
+                {Number(filterFacets?.family_summary?.groups_missing_guardian || 0) > 0 && (
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950"
+                    title="Grupos de menores sin adulto acudiente registrado en el mismo teléfono"
+                  >
+                    {Number(filterFacets.family_summary.groups_missing_guardian).toLocaleString('es-CO')} sin acudiente
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {activeSectionTab === 'list' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="toggle-grouped-filters"
+                onClick={() => setShowGroupedFilters((v) => !v)}
+                className={`h-9 px-3.5 rounded-xl text-xs font-bold gap-2 transition-all ${
+                  showGroupedFilters || activeGroupedFiltersCount > 0
+                    ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 dark:border-blue-700 text-blue-700 dark:text-blue-300'
+                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filtros Agrupados</span>
+                {activeGroupedFiltersCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white">
+                    {activeGroupedFiltersCount}
+                  </span>
+                )}
+              </Button>
+            )}
+          </div>
+
+          {activeSectionTab === 'families' ? (
+            <FamilyGroupsPanel
+              hospitalId={user?.hospitalId || user?.hospital_id || null}
+              facets={filterFacets}
+              onCallPatient={handleCallPatient}
+              callingPatientId={callingPatientId}
+              onSelectFamilyInTable={(grp) => {
+                setGroupedFilters((prev) => ({
+                  ...prev,
+                  familyId: grp.family_id,
+                  familyLabel: grp.family_label,
+                  familyFilter: 'todos',
+                }));
+                setPage(1);
+                setActiveSectionTab('list');
+                setShowGroupedFilters(true);
+              }}
+            />
+          ) : (
+            <>
           <div className="mb-6 space-y-4">
             <div className="flex flex-col md:flex-row gap-3">
               <div className="relative flex-1">
@@ -1526,7 +1726,7 @@ const PatientsPage = () => {
                 <input
                   type="text"
                   data-testid="patients-search-input"
-                  placeholder="Buscar en BD por nombre (con o sin tildes), CC, teléfono o barrio..."
+                  placeholder="Buscar en BD por nombre (con o sin tildes), CC, teléfono, barrio o grupo familiar..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   onKeyDown={(e) => {
@@ -1594,6 +1794,309 @@ const PatientsPage = () => {
               </select>
             </div>
 
+            {/* PANEL DESPLEGABLE DE FILTROS AGRUPADOS (TERRITORIO · CLÍNICO · FAMILIA/DEMOGRAFÍA) */}
+            {showGroupedFilters && (
+              <div
+                data-testid="grouped-filters-panel"
+                className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/50 p-4 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                    <Filter className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Búsqueda Agrupada de Pacientes (Combinable en Tiempo Real)</span>
+                  </div>
+                  {(activeGroupedFiltersCount > 0 || cursoFilter !== 'todos' || searchTerm) && (
+                    <button
+                      type="button"
+                      onClick={resetAllGroupedFilters}
+                      className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Limpiar todos los filtros
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {/* Bloque 1: Territorio */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 p-3.5 space-y-2.5">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5" />
+                      Ubicación Territorial
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Departamento</label>
+                        <select
+                          value={groupedFilters.department}
+                          onChange={(e) => updateGroupedFilter({ department: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="">Todos</option>
+                          {(filterFacets?.departamentos || []).map((d) => (
+                            <option key={d.value} value={d.value}>
+                              {d.value} ({Number(d.count).toLocaleString('es-CO')})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Ciudad / Municipio</label>
+                        <select
+                          value={groupedFilters.city}
+                          onChange={(e) => updateGroupedFilter({ city: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="">Todas</option>
+                          {(filterFacets?.ciudades || []).map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.value} ({Number(c.count).toLocaleString('es-CO')})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Zona</label>
+                        <select
+                          value={groupedFilters.zona}
+                          onChange={(e) => updateGroupedFilter({ zona: e.target.value, comuna: '', barrio: '', corregimiento: '' })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="">Urbana y Rural</option>
+                          {(filterFacets?.zonas || [{ value: 'Urbana' }, { value: 'Rural' }]).map((z) => (
+                            <option key={z.value} value={z.value}>
+                              {z.value}{z.count ? ` (${Number(z.count).toLocaleString('es-CO')})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Comuna</label>
+                        <select
+                          value={groupedFilters.comuna}
+                          onChange={(e) => updateGroupedFilter({ comuna: e.target.value, barrio: '' })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="">Todas las Comunas</option>
+                          {(filterFacets?.comunas || []).map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.value} ({Number(c.count).toLocaleString('es-CO')})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                          {groupedFilters.zona === 'Rural' ? 'Corregimiento' : 'Barrio'}
+                        </label>
+                        {groupedFilters.zona === 'Rural' ? (
+                          <select
+                            value={groupedFilters.corregimiento}
+                            onChange={(e) => updateGroupedFilter({ corregimiento: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="">Todos los Corregimientos</option>
+                            {(filterFacets?.corregimientos || []).map((c) => (
+                              <option key={c.value} value={c.value}>
+                                {c.value} ({Number(c.count).toLocaleString('es-CO')})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <select
+                            value={groupedFilters.barrio}
+                            onChange={(e) => updateGroupedFilter({ barrio: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="">Todos los Barrios</option>
+                            {facetBarriosForSelectedComuna.map((b) => (
+                              <option key={`${b.comuna}-${b.value}`} value={b.value}>
+                                {b.value}{b.comuna ? ` (${b.comuna})` : ''} · {Number(b.count).toLocaleString('es-CO')}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bloque 2: Perfil Clínico, Riesgo y Aseguramiento */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 p-3.5 space-y-2.5">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-1.5">
+                      <Activity className="h-3.5 w-3.5" />
+                      Clínico, Riesgo y EPS
+                    </div>
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Grupo de Riesgo</label>
+                        <select
+                          value={groupedFilters.grupoRiesgo}
+                          onChange={(e) => updateGroupedFilter({ grupoRiesgo: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="">Todos los Grupos de Riesgo</option>
+                          <option value="__con_riesgo__">Con algún Grupo de Riesgo</option>
+                          <option value="__sin_riesgo__">Sin Grupo de Riesgo (Población general)</option>
+                          {(filterFacets?.grupos_riesgo || []).map((rg) => (
+                            <option key={rg.value} value={rg.value}>
+                              {rg.value} ({Number(rg.count).toLocaleString('es-CO')})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">EPS / Asegurador</label>
+                          <select
+                            value={groupedFilters.eps}
+                            onChange={(e) => updateGroupedFilter({ eps: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="">Todas las EPS</option>
+                            {(filterFacets?.eps || []).map((ep) => (
+                              <option key={ep.value} value={ep.value}>
+                                {ep.value} ({Number(ep.count).toLocaleString('es-CO')})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Telemetría en Hogar</label>
+                          <select
+                            value={groupedFilters.telemetry}
+                            onChange={(e) => updateGroupedFilter({ telemetry: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="todos">Todos</option>
+                            <option value="si">Con dispositivo (Sí)</option>
+                            <option value="no">Sin dispositivo (No)</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Disponibilidad de Contacto</label>
+                        <select
+                          value={groupedFilters.contactChannel}
+                          onChange={(e) => updateGroupedFilter({ contactChannel: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="todos">Todos los canales</option>
+                          <option value="con_telefono">Con teléfono válido</option>
+                          <option value="con_email">Con correo electrónico</option>
+                          <option value="sin_email">Sin correo electrónico</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bloque 3: Grupos Familiares y Demografía */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 p-3.5 space-y-2.5">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
+                      <Home className="h-3.5 w-3.5" />
+                      Grupos Familiares y Demografía
+                    </div>
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Agrupación Familiar / Acudiente</label>
+                        <select
+                          value={groupedFilters.familyFilter}
+                          onChange={(e) => updateGroupedFilter({ familyFilter: e.target.value, familyId: null, familyLabel: '' })}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        >
+                          <option value="todos">Todos los pacientes</option>
+                          <option value="en_grupo_familiar">Pertenecen a un Grupo Familiar</option>
+                          <option value="sin_grupo_familiar">Sin Grupo Familiar detectado</option>
+                          <option value="con_acudiente">En grupo de Menor con Acudiente</option>
+                          <option value="menor_sin_acudiente">Menores sin Acudiente adulto</option>
+                          <option value="acudientes">Solo Acudientes Principales</option>
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Rango de Edad</label>
+                          <select
+                            value={groupedFilters.ageGroup}
+                            onChange={(e) => updateGroupedFilter({ ageGroup: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="todos">Todas las edades</option>
+                            <option value="menores">Menores (&lt; 18 años)</option>
+                            <option value="adultos">Adultos (18–59 años)</option>
+                            <option value="adulto_mayor">Adultos Mayores (60+)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">Sexo</label>
+                          <select
+                            value={groupedFilters.sex}
+                            onChange={(e) => updateGroupedFilter({ sex: e.target.value })}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          >
+                            <option value="">Todos</option>
+                            <option value="F">Femenino</option>
+                            <option value="M">Masculino</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Chips de Filtros Agrupados Activos */}
+            {activeGroupedFiltersCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {groupedFilters.familyId && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-800">
+                    Grupo: {groupedFilters.familyLabel || 'Familia seleccionada'}
+                    <button type="button" onClick={() => updateGroupedFilter({ familyId: null, familyLabel: '' })}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                {[
+                  { key: 'department', label: 'Depto' },
+                  { key: 'city', label: 'Ciudad' },
+                  { key: 'zona', label: 'Zona' },
+                  { key: 'comuna', label: 'Comuna' },
+                  { key: 'barrio', label: 'Barrio' },
+                  { key: 'corregimiento', label: 'Corregimiento' },
+                  { key: 'grupoRiesgo', label: 'Riesgo', format: (v) => (v === '__con_riesgo__' ? 'Con riesgo' : v === '__sin_riesgo__' ? 'Sin riesgo' : v) },
+                  { key: 'eps', label: 'EPS' },
+                  { key: 'familyFilter', label: 'Familia', ignore: 'todos' },
+                  { key: 'ageGroup', label: 'Edad', ignore: 'todos' },
+                  { key: 'sex', label: 'Sexo', format: (v) => (v === 'F' ? 'Femenino' : 'Masculino') },
+                  { key: 'telemetry', label: 'Telemetría', ignore: 'todos', format: (v) => (v === 'si' ? 'Sí' : 'No') },
+                  { key: 'contactChannel', label: 'Canal', ignore: 'todos' },
+                ].map((f) => {
+                  const val = groupedFilters[f.key];
+                  if (!val || (f.ignore && val === f.ignore)) return null;
+                  return (
+                    <span
+                      key={f.key}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800"
+                    >
+                      {f.label}: {f.format ? f.format(val) : val}
+                      <button
+                        type="button"
+                        onClick={() => updateGroupedFilter({ [f.key]: f.ignore || '' })}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={resetAllGroupedFilters}
+                  className="text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 underline ml-1"
+                >
+                  Limpiar todo
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
               <div className="flex items-center gap-3">
                 <input
@@ -1629,7 +2132,7 @@ const PatientsPage = () => {
                   disabled={selectedCount === 0 || bulkProcessing}
                   className="text-xs bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium"
                 >
-                  Asignar doctor
+                  Asignar responsable
                 </Button>
                 <Button
                   size="sm"
@@ -1699,6 +2202,8 @@ const PatientsPage = () => {
               </Button>
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
 

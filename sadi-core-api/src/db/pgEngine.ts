@@ -19,6 +19,8 @@ const BLOCKED_CLIENT_RPCS = new Set([
   "patient_login",
   "reset_patient_password",
   "create_patient_with_auth",
+  "rebuild_all_patient_family_groups",
+  "recompute_family_group_for_phone",
 ]);
 
 const STAFF_ADMIN_ONLY_FIELDS = new Set([

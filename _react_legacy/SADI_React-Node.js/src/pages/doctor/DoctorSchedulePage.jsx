@@ -125,32 +125,32 @@ const DoctorSchedulePage = () => {
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Mi Cronograma</h1>
-            <p className="text-gray-500 mt-1">Citas médicas por mes</p>
+            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Mi Cronograma</h1>
+            <p className="text-gray-500 dark:text-slate-400 mt-1">Citas programadas por mes</p>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-700">
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Confirmada
             </span>
-            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-700">
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200">
               <span className="h-2 w-2 rounded-full bg-amber-500" />
               Pendiente
             </span>
-            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-700">
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200">
               <span className="h-2 w-2 rounded-full bg-rose-500" />
               Cancelada
             </span>
           </div>
         </div>
 
-        {error ? <div className="p-4 rounded-xl bg-rose-50 border border-rose-100 text-rose-700 text-sm">{error}</div> : null}
+        {error ? <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-100 dark:border-rose-800/60 text-rose-700 dark:text-rose-200 text-sm">{error}</div> : null}
 
         {loading ? (
           <div className="flex items-center justify-center h-72">
             <div className="flex flex-col items-center gap-4">
-              <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
-              <p className="text-gray-600">Cargando cronograma...</p>
+              <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 dark:border-blue-400"></div>
+              <p className="text-gray-600 dark:text-slate-300">Cargando cronograma...</p>
             </div>
           </div>
         ) : (
@@ -174,7 +174,7 @@ const DoctorSchedulePage = () => {
             </DialogHeader>
 
             {!dayAppointments.length ? (
-              <div className="text-sm text-gray-600">No hay citas registradas para este día.</div>
+              <div className="text-sm text-gray-600 dark:text-slate-400">No hay citas registradas para este día.</div>
             ) : (
               <div className="space-y-3">
                 {dayAppointments.map((a) => (

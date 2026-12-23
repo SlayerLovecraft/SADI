@@ -200,11 +200,11 @@ const DoctorDashboardPage = () => {
 
         {/* Notificación informativa si el doctor está Sin Asignación */}
         {isSinAsignacion && (
-          <div className="bg-slate-50 border border-slate-300 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
-            <AlertTriangle className="h-5 w-5 text-slate-600 shrink-0 mt-0.5" />
+          <div className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
+            <AlertTriangle className="h-5 w-5 text-slate-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-slate-900 text-sm">Estado Actual: Sin Curso de Vida Asignado</h4>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <h4 className="font-bold text-slate-900 dark:text-white text-sm">Estado Actual: Sin Curso de Vida Asignado</h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Actualmente tu usuario no tiene asignado ningún Curso de Vida en la plataforma (0 pacientes).
                 Una vez la administración asigne tu Curso de Vida en el módulo de personal, este panel adoptará automáticamente su color oficial y se habilitará el acceso a tu población asignada.
               </p>
@@ -212,13 +212,13 @@ const DoctorDashboardPage = () => {
           </div>
         )}
 
-        {/* Tarjetas KPI Médicas */}
+        {/* Tarjetas KPI de Enfermería */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Mis Pacientes</p>
-              <p className="text-2xl font-black text-gray-900 mt-1">{assignedTotalCount.toLocaleString('es-CO')}</p>
-              <p className="text-[11px] text-emerald-600 font-semibold mt-0.5">
+              <p className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Mis Pacientes</p>
+              <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">{assignedTotalCount.toLocaleString('es-CO')}</p>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
                 {assignedTotalCount === 0
                   ? '0 bajo custodia'
                   : directAssignedCount > 0
@@ -226,40 +226,40 @@ const DoctorDashboardPage = () => {
                   : 'Bajo su custodia'}
               </p>
             </div>
-            <div className="h-12 w-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+            <div className="h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
               <Users className="h-6 w-6" />
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Telemonitoreo</p>
-              <p className="text-2xl font-black text-indigo-600 mt-1">{deviceCount}</p>
-              <p className="text-[11px] text-gray-500 font-medium mt-0.5">Con equipos caseros</p>
+              <p className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Telemonitoreo</p>
+              <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">{deviceCount}</p>
+              <p className="text-[11px] text-gray-500 dark:text-slate-400 font-medium mt-0.5">Con equipos caseros</p>
             </div>
-            <div className="h-12 w-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+            <div className="h-12 w-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold">
               <Activity className="h-6 w-6" />
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Alertas Clínicas</p>
-              <p className="text-2xl font-black text-rose-600 mt-1">{alertsCount}</p>
-              <p className="text-[11px] text-rose-600 font-medium mt-0.5">En su población asignada</p>
+              <p className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Alertas Clínicas</p>
+              <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">{alertsCount}</p>
+              <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium mt-0.5">En su población asignada</p>
             </div>
-            <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
+            <div className="h-12 w-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center font-bold">
               <HeartPulse className="h-6 w-6" />
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between transition-colors">
             <div>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Rescate Res. 3280</p>
-              <p className="text-2xl font-black text-emerald-600 mt-1">{unansweredRes3280Count.toLocaleString('es-CO')}</p>
-              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Pendientes de citación</p>
+              <p className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Rescate Res. 3280</p>
+              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{unansweredRes3280Count.toLocaleString('es-CO')}</p>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">Pendientes de citación</p>
             </div>
-            <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+            <div className="h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
               <CalendarCheck className="h-6 w-6" />
             </div>
           </div>
@@ -300,112 +300,112 @@ const DoctorDashboardPage = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Link
             to="/doctor/patients"
-            className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-blue-300 hover:shadow-md transition-all flex items-center justify-between"
+            className="group bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm hover:border-blue-300 dark:hover:border-blue-700 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold group-hover:bg-blue-600 group-hover:text-white transition-colors">
+              <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold group-hover:bg-blue-600 group-hover:text-white transition-colors">
                 <Users className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Mis Pacientes</h3>
-                <p className="text-xs text-gray-500">{assignedTotalCount.toLocaleString('es-CO')} pacientes</p>
+                <h3 className="font-bold text-gray-900 dark:text-white text-sm">Mis Pacientes</h3>
+                <p className="text-xs text-gray-500 dark:text-slate-400">{assignedTotalCount.toLocaleString('es-CO')} pacientes</p>
               </div>
             </div>
-            <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-blue-600 transition-colors" />
+            <ChevronRight className="h-5 w-5 text-gray-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
           </Link>
 
           <Link
             to="/cronograma"
-            className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-amber-300 hover:shadow-md transition-all flex items-center justify-between"
+            className="group bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm hover:border-amber-300 dark:hover:border-amber-700 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold group-hover:bg-amber-600 group-hover:text-white transition-colors">
+              <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center font-bold group-hover:bg-amber-600 group-hover:text-white transition-colors">
                 <CalendarDays className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Cronograma 3280</h3>
-                <p className="text-xs text-gray-500">Roadmap de llamadas y agenda</p>
+                <h3 className="font-bold text-gray-900 dark:text-white text-sm">Cronograma 3280</h3>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Roadmap de llamadas y agenda</p>
               </div>
             </div>
-            <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-amber-600 transition-colors" />
+            <ChevronRight className="h-5 w-5 text-gray-400 dark:text-slate-500 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors" />
           </Link>
 
           <Link
             to="/doctor/telemonitoring"
-            className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-indigo-300 hover:shadow-md transition-all flex items-center justify-between"
+            className="group bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+              <div className="h-10 w-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold group-hover:bg-indigo-600 group-hover:text-white transition-colors">
                 <Activity className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Telemonitoreo</h3>
-                <p className="text-xs text-gray-500">Signos y equipos caseros</p>
+                <h3 className="font-bold text-gray-900 dark:text-white text-sm">Telemonitoreo</h3>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Signos y equipos caseros</p>
               </div>
             </div>
-            <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-indigo-600 transition-colors" />
+            <ChevronRight className="h-5 w-5 text-gray-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors" />
           </Link>
 
           <Link
             to="/doctor/schedule"
-            className="group bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm hover:border-emerald-300 hover:shadow-md transition-all flex items-center justify-between"
+            className="group bg-white dark:bg-slate-900 rounded-2xl p-5 border border-gray-200/80 dark:border-slate-800 shadow-sm hover:border-emerald-300 dark:hover:border-emerald-700 hover:shadow-md transition-all flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+              <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold group-hover:bg-emerald-600 group-hover:text-white transition-colors">
                 <CalendarCheck className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Agenda de Citas</h3>
-                <p className="text-xs text-gray-500">Actualización de citas</p>
+                <h3 className="font-bold text-gray-900 dark:text-white text-sm">Agenda de Citas</h3>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Actualización de citas</p>
               </div>
             </div>
-            <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-emerald-600 transition-colors" />
+            <ChevronRight className="h-5 w-5 text-gray-400 dark:text-slate-500 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors" />
           </Link>
         </div>
 
         {/* Tabla / Lista de Pacientes Asignados Recientes */}
-        <div className="bg-white rounded-3xl p-6 border border-gray-200/80 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-gray-200/80 dark:border-slate-800 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-black text-gray-900 flex items-center gap-2">
-                <Users className="h-5 w-5 text-blue-600" />
+              <h2 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
+                <Users className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                 Población Asignada a {doctorProfile?.name || 'su perfil'}
               </h2>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-500 dark:text-slate-400">
                 Gestión de citación y llamadas preventivas (datos clínicos del ERP protegidos y privados)
               </p>
             </div>
             <Link
               to="/doctor/patients"
-              className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1"
             >
               Ver todos ({assignedTotalCount.toLocaleString('es-CO')}) <ChevronRight className="h-4 w-4" />
             </Link>
           </div>
 
           {assignedPatients.length === 0 ? (
-            <div className="py-12 text-center text-slate-400">
-              <Users className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-slate-700">No hay pacientes asignados bajo su custodia</p>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            <div className="py-12 text-center text-slate-400 dark:text-slate-500">
+              <Users className="h-10 w-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No hay pacientes asignados bajo su custodia</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
                 {isSinAsignacion 
                   ? 'Su cuenta se encuentra actualmente en estado "Sin Asignación". Espere a que la coordinación le asigne un Curso de Vida.'
                   : 'No se encontraron pacientes para su Curso de Vida asignado en este momento.'}
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100">
+            <div className="divide-y divide-gray-100 dark:divide-slate-800">
               {assignedPatients.slice(0, 6).map((patient) => (
                 <div key={patient.id || patient.patient_id} className="py-3.5 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-700 font-bold flex items-center justify-center shrink-0">
+                    <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold flex items-center justify-center shrink-0">
                       {(patient.nombre || patient.name || 'P')[0]}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-bold text-gray-900 text-sm truncate">
+                      <p className="font-bold text-gray-900 dark:text-white text-sm truncate">
                         {patient.nombre || patient.name}
                       </p>
-                      <p className="text-xs text-gray-500 truncate">
+                      <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
                         {patient.tipo_documento || 'CC'}: {patient.documento || patient.document} • {patient.telefono || 'Sin teléfono'}
                       </p>
                     </div>
@@ -417,7 +417,7 @@ const DoctorDashboardPage = () => {
                       className={`px-3 py-1.5 font-semibold text-xs rounded-lg transition-colors inline-flex items-center gap-1 ${
                         patient.telefono || patient.phone
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-slate-200 text-slate-400 pointer-events-none'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 pointer-events-none'
                       }`}
                       title="Llamar desde el micrófono de tu computador"
                     >

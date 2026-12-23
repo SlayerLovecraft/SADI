@@ -241,21 +241,21 @@ const DoctorPatientsPage = () => {
 
       <div className="space-y-6">
         {/* Cabecera Principal */}
-        <div className="bg-white rounded-3xl p-6 border border-gray-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-gray-200/80 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-600 uppercase tracking-widest">
+            <div className="flex items-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-widest">
               <Stethoscope className="h-4 w-4" />
               Portal de Enfermería • Control y Seguimiento Preventivo
             </div>
-            <h1 className="text-2xl font-black text-gray-900 mt-1">
+            <h1 className="text-2xl font-black text-gray-900 dark:text-white mt-1">
               Mis Pacientes Asignados (Res. 3280)
             </h1>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
               Acceso exclusivo restringido a pacientes bajo el cuidado de {doctorProfile?.name || user?.nombre}.
             </p>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex items-center gap-3">
+          <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex items-center gap-3">
             <div 
               className="h-10 w-10 rounded-xl text-white flex items-center justify-center font-bold shadow-sm"
               style={{ backgroundColor: theme.colorHex || '#2563EB' }}
@@ -263,11 +263,11 @@ const DoctorPatientsPage = () => {
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Curso de Vida Asignado:</p>
-              <p className="font-extrabold text-slate-900 text-xs">
+              <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Curso de Vida Asignado:</p>
+              <p className="font-extrabold text-slate-900 dark:text-white text-xs">
                 {isSinAsignacion ? 'Sin Asignación' : cursosLabel}
               </p>
-              <p className="text-[10px] text-slate-500">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
                 {scopeTotalCount.toLocaleString('es-CO')} en curso(s) · {directTotalCount.toLocaleString('es-CO')} asignados 1:1
               </p>
             </div>
@@ -275,15 +275,15 @@ const DoctorPatientsPage = () => {
         </div>
 
         {/* Buscador y Filtros */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-200/80 p-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-200/80 dark:border-slate-800 p-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center transition-colors">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+            <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400 dark:text-slate-500" />
             <input
               type="text"
               placeholder="Buscar por nombre (con o sin tildes), documento, teléfono o curso de vida..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-10 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+              className="w-full pl-11 pr-10 py-3 border border-gray-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
             />
             {searchTerm && (
               <button
@@ -293,25 +293,25 @@ const DoctorPatientsPage = () => {
                   setPage(1);
                   setDebouncedSearch('');
                 }}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200"
                 title="Limpiar búsqueda"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
-          <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold shrink-0">
+          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold shrink-0 border border-transparent dark:border-slate-700">
             <button
               type="button"
               onClick={() => { setViewMode('scope'); setPage(1); }}
-              className={`px-3 py-2 rounded-lg transition-all ${viewMode === 'scope' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600'}`}
+              className={`px-3 py-2 rounded-lg transition-all ${viewMode === 'scope' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`}
             >
               Por Curso ({scopeTotalCount.toLocaleString('es-CO')})
             </button>
             <button
               type="button"
               onClick={() => { setViewMode('direct'); setPage(1); }}
-              className={`px-3 py-2 rounded-lg transition-all ${viewMode === 'direct' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'}`}
+              className={`px-3 py-2 rounded-lg transition-all ${viewMode === 'direct' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`}
             >
               Asignados 1:1 ({directTotalCount.toLocaleString('es-CO')})
             </button>
@@ -320,20 +320,20 @@ const DoctorPatientsPage = () => {
 
         {/* Lista de Tarjetas de Pacientes */}
         {loading ? (
-          <div className="bg-white rounded-3xl p-16 text-center border border-gray-100">
-            <Loader2 className="h-10 w-10 animate-spin text-blue-600 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-gray-600">Cargando pacientes asignados...</p>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-16 text-center border border-gray-100 dark:border-slate-800">
+            <Loader2 className="h-10 w-10 animate-spin text-blue-600 dark:text-blue-400 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-gray-600 dark:text-slate-300">Cargando pacientes asignados...</p>
           </div>
         ) : error ? (
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-red-700 flex items-center gap-3">
+          <div className="bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800/60 rounded-2xl p-6 text-red-700 dark:text-rose-200 flex items-center gap-3">
             <AlertTriangle className="h-6 w-6 shrink-0" />
             <p className="text-sm font-medium">{error}</p>
           </div>
         ) : filteredPatients.length === 0 ? (
-          <div className="bg-white rounded-3xl p-12 text-center border border-gray-100">
-            <User className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-            <p className="text-base font-bold text-gray-800">No se encontraron pacientes asignados</p>
-            <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-gray-100 dark:border-slate-800">
+            <User className="h-12 w-12 text-gray-300 dark:text-slate-600 mx-auto mb-3" />
+            <p className="text-base font-bold text-gray-800 dark:text-white">No se encontraron pacientes asignados</p>
+            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
               {isSinAsignacion 
                 ? 'Su usuario se encuentra en estado "Sin Asignación". No cuenta con pacientes bajo su cargo hasta que la administración le asigne un Curso de Vida.'
                 : 'No se encontraron pacientes registrados para su Curso de Vida o término de búsqueda.'}
@@ -376,8 +376,8 @@ const DoctorPatientsPage = () => {
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
                           hasTelemetry
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/70'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                         }`}
                         title="Dispositivo de telemetría en hogar"
                       >
@@ -421,7 +421,7 @@ const DoctorPatientsPage = () => {
                       className={`h-9 px-2 text-center font-bold text-[11px] xl:text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1 whitespace-nowrap ${
                         hasPhone
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-slate-200 text-slate-400 pointer-events-none'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 pointer-events-none'
                       }`}
                       title="Llamar desde el micrófono de tu computador"
                     >
@@ -448,18 +448,18 @@ const DoctorPatientsPage = () => {
         )}
 
         {totalCount > 0 && (
-          <div className="bg-white rounded-2xl border border-gray-200/80 p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-600">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200/80 dark:border-slate-800 p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-600 dark:text-slate-400 transition-colors">
             <div>
               Mostrando{' '}
-              <span className="font-bold text-gray-900">
+              <span className="font-bold text-gray-900 dark:text-white">
                 {((page - 1) * pageSize + 1).toLocaleString('es-CO')}
               </span>
               {' – '}
-              <span className="font-bold text-gray-900">
+              <span className="font-bold text-gray-900 dark:text-white">
                 {Math.min(page * pageSize, totalCount).toLocaleString('es-CO')}
               </span>
               {' de '}
-              <span className="font-bold text-blue-600">
+              <span className="font-bold text-blue-600 dark:text-blue-400">
                 {totalCount.toLocaleString('es-CO')}
               </span>
               {' pacientes asignados'}
@@ -470,11 +470,12 @@ const DoctorPatientsPage = () => {
                 size="sm"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page <= 1 || loading}
+                className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
               >
                 <ChevronLeft className="h-4 w-4 mr-1" />
                 Anterior
               </Button>
-              <span className="font-bold text-gray-800 px-2">
+              <span className="font-bold text-gray-800 dark:text-slate-200 px-2">
                 Pág. {page.toLocaleString('es-CO')} / {totalPages.toLocaleString('es-CO')}
               </span>
               <Button
@@ -482,6 +483,7 @@ const DoctorPatientsPage = () => {
                 size="sm"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={page >= totalPages || loading}
+                className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
               >
                 Siguiente
                 <ChevronRight className="h-4 w-4 ml-1" />

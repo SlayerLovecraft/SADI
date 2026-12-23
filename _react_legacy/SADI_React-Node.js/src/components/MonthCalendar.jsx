@@ -57,7 +57,7 @@ const MonthCalendar = ({
       : 'bg-gradient-to-r from-blue-700 via-blue-600 to-blue-500';
 
   return (
-    <div className="rounded-2xl overflow-hidden border border-gray-200 bg-white shadow-sm">
+    <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm transition-colors">
       <div className={`${headerClass} px-5 py-4`}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -76,9 +76,9 @@ const MonthCalendar = ({
       </div>
 
       <div className="px-4 py-4">
-        <div className="grid grid-cols-7 gap-2 text-xs text-gray-500 mb-2">
-          {weekdayLabels.map((l) => (
-            <div key={l} className="text-center font-medium">
+        <div className="grid grid-cols-7 gap-2 text-xs text-gray-500 dark:text-slate-400 mb-2">
+          {weekdayLabels.map((l, idx) => (
+            <div key={`${l}-${idx}`} className="text-center font-medium">
               {l}
             </div>
           ))}
@@ -91,13 +91,21 @@ const MonthCalendar = ({
             const disabled = !inMonth || (typeof isDayDisabled === 'function' ? isDayDisabled(day) : false);
 
             const base =
-              'group rounded-xl border transition-all duration-150 min-h-[82px] px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-offset-2';
+              'group rounded-xl border transition-all duration-150 min-h-[82px] px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-slate-900';
             const selectable = disabled ? 'cursor-not-allowed' : 'cursor-pointer';
-            const border = isSelected ? 'border-gray-900' : 'border-gray-200 hover:border-gray-300';
-            const bg = disabled ? 'bg-gray-50 text-gray-400' : 'bg-white hover:bg-gray-50';
+            const border = isSelected
+              ? 'border-gray-900 dark:border-blue-400'
+              : 'border-gray-200 dark:border-slate-800 hover:border-gray-300 dark:hover:border-slate-600';
+            const bg = disabled
+              ? 'bg-gray-50 dark:bg-slate-950/60 text-gray-400 dark:text-slate-600'
+              : 'bg-white dark:bg-slate-800/70 hover:bg-gray-50 dark:hover:bg-slate-800';
             const ring = accent === 'teal' ? 'focus:ring-teal-500' : 'focus:ring-blue-500';
 
-            const dayNumberClass = isSelected ? 'text-gray-900 font-semibold' : inMonth ? 'text-gray-700' : 'text-gray-400';
+            const dayNumberClass = isSelected
+              ? 'text-gray-900 dark:text-white font-semibold'
+              : inMonth
+                ? 'text-gray-700 dark:text-slate-200'
+                : 'text-gray-400 dark:text-slate-600';
 
             return (
               <button
@@ -110,7 +118,7 @@ const MonthCalendar = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className={dayNumberClass}>{day.getDate()}</div>
                   {meta?.badge ? (
-                    <div className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200">
+                    <div className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-blue-950/70 text-gray-700 dark:text-blue-200 border border-gray-200 dark:border-blue-800/60">
                       {meta.badge}
                     </div>
                   ) : null}
@@ -119,11 +127,11 @@ const MonthCalendar = ({
                 {meta?.lines?.length ? (
                   <div className="mt-2 space-y-1">
                     {meta.lines.slice(0, 3).map((line) => (
-                      <div key={line} className="text-[11px] text-gray-600 truncate">
+                      <div key={line} className="text-[11px] text-gray-600 dark:text-slate-300 truncate">
                         {line}
                       </div>
                     ))}
-                    {meta.lines.length > 3 ? <div className="text-[11px] text-gray-500">+{meta.lines.length - 3} más</div> : null}
+                    {meta.lines.length > 3 ? <div className="text-[11px] text-gray-500 dark:text-slate-400">+{meta.lines.length - 3} más</div> : null}
                   </div>
                 ) : meta?.dots ? (
                   <div className="mt-3 flex items-center gap-1">
@@ -133,7 +141,7 @@ const MonthCalendar = ({
                     {meta.dots.disponible ? <span className="h-2 w-2 rounded-full bg-sky-500" /> : null}
                   </div>
                 ) : (
-                  <div className="mt-3 text-[11px] text-gray-400"> </div>
+                  <div className="mt-3 text-[11px] text-gray-400 dark:text-slate-600"> </div>
                 )}
               </button>
             );
