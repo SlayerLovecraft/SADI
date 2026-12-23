@@ -105,47 +105,66 @@ const updateSnapshotAndActiveDoctor = (updatedStaff) => {
   }
 };
 
-const normalizeRol = (rol, specialty = '', name = '', email = '') => {
-  const r = (rol || '').trim();
-  const n = (name || '').toLowerCase();
-  const s = (specialty || '').toLowerCase();
-  const e = (email || '').toLowerCase();
+const MALE_FIRST_NAMES = new Set([
+  'alejandro', 'andres', 'carlos', 'daniel', 'david', 'diego', 'eduardo',
+  'felipe', 'fernando', 'francisco', 'gabriel', 'german', 'gustavo', 'hector',
+  'hernan', 'ivan', 'jaime', 'javier', 'jesus', 'jhon', 'jhonatan', 'jimmy',
+  'jorge', 'jose', 'juan', 'julian', 'luis', 'manuel', 'mario', 'martin',
+  'mateo', 'mauricio', 'miguel', 'nelson', 'nicolas', 'oscar', 'pablo',
+  'pedro', 'rafael', 'raul', 'ricardo', 'roberto', 'rodrigo', 'ruben',
+  'samuel', 'santiago', 'sebastian', 'sergio', 'victor', 'william', 'wilson',
+]);
 
-  if (r === 'Enfermera Jefe') {
-    if (e === 'claudia.morales@sadi.med.co') return 'Enfermera';
-    return 'Enfermera Jefe';
-  }
-  if (n.includes('jefe sandra') || (s.includes('jefe') && n.includes('sandra'))) {
-    return 'Enfermera Jefe';
-  }
-  if (r === 'Enfermera' || r === 'Enfermera Asistencial' || n.includes('enf.') || s.includes('enferm')) {
-    return 'Enfermera';
-  }
-  if (r === 'Especialista' || r === 'Médico Especialista' || s.includes('especial') || s.includes('pediatr') || s.includes('interna') || s.includes('oncolog')) {
-    return 'Especialista';
-  }
-  return 'Médico General';
+export const stripStaffTitlePrefix = (rawName = '') => {
+  const clean = String(rawName || '')
+    .trim()
+    .replace(/^(?:(?:dr|dra|doctor|doctora|enf|enfermero|enfermera|jefe|lic)\.?\s+)+/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return clean;
 };
 
-const mapSupabaseToFrontend = (doctor) => ({
-  id: doctor.doctor_id,
-  doctor_id: doctor.doctor_id,
-  nombre: doctor.doctor_name || '',
-  email: doctor.doctor_email || '',
-  especialidad: doctor.doctor_specialty || '',
-  rol: normalizeRol(doctor.rol, doctor.doctor_specialty, doctor.doctor_name, doctor.doctor_email),
-  cursos_vida_asignados: normalizeCursosArray(doctor.cursos_vida_asignados),
-  grupos_riesgo_asignados: Array.isArray(doctor.grupos_riesgo_asignados) ? doctor.grupos_riesgo_asignados : [],
-  solo_lectura: doctor.solo_lectura !== undefined ? Boolean(doctor.solo_lectura) : true,
-  puede_lanzar_llamadas: Boolean(doctor.puede_lanzar_llamadas),
-  puede_enviar_mensajes: Boolean(doctor.puede_enviar_mensajes),
-  puede_crear_campanas: Boolean(doctor.puede_crear_campanas),
-  puede_editar_pacientes: Boolean(doctor.puede_editar_pacientes),
-  hospitalId: doctor.hospital_id || null,
-  is_active: doctor.is_active,
-  created_at: doctor.created_at,
-  updated_at: doctor.updated_at,
-});
+export const normalizeStaffRole = (rol, name = '') => {
+  const r = String(rol || '').trim().toLowerCase();
+  if (r === 'enfermero' || r.startsWith('enfermero ')) return 'Enfermero';
+
+  const cleanFirst = stripStaffTitlePrefix(name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/\s+/)[0];
+
+  if (r === 'enfermera' || r === 'enfermera asistencial') {
+    if (cleanFirst && MALE_FIRST_NAMES.has(cleanFirst)) return 'Enfermero';
+    return 'Enfermera';
+  }
+  if (cleanFirst && MALE_FIRST_NAMES.has(cleanFirst)) return 'Enfermero';
+  if (/^dr\.\s/i.test(String(name || '').trim())) return 'Enfermero';
+  return 'Enfermera';
+};
+
+const mapSupabaseToFrontend = (doctor) => {
+  const cleanName = stripStaffTitlePrefix(doctor.doctor_name || '');
+  return {
+    id: doctor.doctor_id,
+    doctor_id: doctor.doctor_id,
+    nombre: cleanName,
+    email: doctor.doctor_email || '',
+    especialidad: doctor.doctor_specialty || '',
+    rol: normalizeStaffRole(doctor.rol, cleanName || doctor.doctor_name),
+    cursos_vida_asignados: normalizeCursosArray(doctor.cursos_vida_asignados),
+    grupos_riesgo_asignados: Array.isArray(doctor.grupos_riesgo_asignados) ? doctor.grupos_riesgo_asignados : [],
+    solo_lectura: doctor.solo_lectura !== undefined ? Boolean(doctor.solo_lectura) : true,
+    puede_lanzar_llamadas: Boolean(doctor.puede_lanzar_llamadas),
+    puede_enviar_mensajes: Boolean(doctor.puede_enviar_mensajes),
+    puede_crear_campanas: Boolean(doctor.puede_crear_campanas),
+    puede_editar_pacientes: Boolean(doctor.puede_editar_pacientes),
+    hospitalId: doctor.hospital_id || null,
+    is_active: doctor.is_active,
+    created_at: doctor.created_at,
+    updated_at: doctor.updated_at,
+  };
+};
 
 const getCurrentUserContext = () => {
   try {
@@ -242,14 +261,18 @@ export const staffService = {
 
       const batchSize = options.batchSize || 50;
 
-      const supabaseDoctors = (doctors || []).map((d) => ({
-        doctor_name: d?.nombre ? String(d.nombre) : null,
-        doctor_email: String(d?.email || '').trim().toLowerCase(),
-        doctor_password: String(d?.password || ''),
-        doctor_specialty: String(d?.especialidad || '').trim().toLowerCase(),
-        hospital_id: role === 'super_admin' ? (d?.hospitalId || null) : insertHospitalId,
-        is_active: d?.is_active ?? true,
-      }));
+      const supabaseDoctors = (doctors || []).map((d) => {
+        const cleanName = d?.nombre ? stripStaffTitlePrefix(d.nombre) : null;
+        return {
+          doctor_name: cleanName,
+          doctor_email: String(d?.email || '').trim().toLowerCase(),
+          doctor_password: String(d?.password || ''),
+          doctor_specialty: String(d?.especialidad || '').trim().toLowerCase(),
+          rol: normalizeStaffRole(d?.rol, cleanName || ''),
+          hospital_id: role === 'super_admin' ? (d?.hospitalId || null) : insertHospitalId,
+          is_active: d?.is_active ?? true,
+        };
+      });
 
       const results = {
         success: true,
@@ -346,12 +369,13 @@ export const staffService = {
         return { success: false, error: 'No se pudo identificar el hospital. Inicie sesión nuevamente.' };
       }
 
+      const cleanName = doctor?.nombre ? stripStaffTitlePrefix(doctor.nombre) : null;
       const payload = {
-        doctor_name: doctor?.nombre ? String(doctor.nombre) : null,
+        doctor_name: cleanName,
         doctor_email: String(doctor?.email || '').trim().toLowerCase(),
         doctor_password: String(doctor?.password || ''),
         doctor_specialty: String(doctor?.especialidad || '').trim().toLowerCase(),
-        rol: String(doctor?.rol || 'Enfermera'),
+        rol: normalizeStaffRole(doctor?.rol, cleanName || ''),
         cursos_vida_asignados: normalizeCursosArray(doctor?.cursos_vida_asignados),
         grupos_riesgo_asignados: Array.isArray(doctor?.grupos_riesgo_asignados) ? doctor.grupos_riesgo_asignados : [],
         solo_lectura: doctor?.solo_lectura !== undefined ? Boolean(doctor.solo_lectura) : true,
@@ -399,12 +423,13 @@ export const staffService = {
       if (!id) return { success: false, error: 'ID de doctor inválido' };
 
       const payload = {};
-      if (changes?.nombre !== undefined) payload.doctor_name = changes.nombre ? String(changes.nombre) : null;
+      const cleanName = changes?.nombre !== undefined ? (changes.nombre ? stripStaffTitlePrefix(changes.nombre) : null) : undefined;
+      if (cleanName !== undefined) payload.doctor_name = cleanName;
       if (changes?.email) payload.doctor_email = String(changes.email).trim().toLowerCase();
       if (changes?.especialidad) payload.doctor_specialty = String(changes.especialidad).trim().toLowerCase();
       if (changes?.password) payload.doctor_password = String(changes.password);
       if (changes?.is_active !== undefined) payload.is_active = Boolean(changes.is_active);
-      if (changes?.rol) payload.rol = String(changes.rol);
+      if (changes?.rol) payload.rol = normalizeStaffRole(changes.rol, cleanName || '');
       if (changes?.cursos_vida_asignados !== undefined) payload.cursos_vida_asignados = normalizeCursosArray(changes.cursos_vida_asignados);
       if (changes?.grupos_riesgo_asignados !== undefined) payload.grupos_riesgo_asignados = Array.isArray(changes.grupos_riesgo_asignados) ? changes.grupos_riesgo_asignados : [];
       if (changes?.solo_lectura !== undefined) payload.solo_lectura = Boolean(changes.solo_lectura);

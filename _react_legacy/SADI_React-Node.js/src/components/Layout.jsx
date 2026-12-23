@@ -267,10 +267,12 @@ const Layout = ({ children }) => {
             </div>
             <div className="min-w-0">
               <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
-                {user?.nombre || 'Personal Médico'}
+                {user?.nombre || 'Personal de Enfermería'}
               </p>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 capitalize truncate">
-                {user?.role?.replace('_', ' ') || 'Coordinador Clínico'}
+                {user?.role === 'doctor'
+                  ? (user?.rol === 'Enfermero' ? 'Enfermero' : 'Enfermera')
+                  : (user?.role?.replace('_', ' ') || 'Coordinador Clínico')}
               </p>
             </div>
           </div>
@@ -366,10 +368,12 @@ const Layout = ({ children }) => {
 
             <div className="hidden md:flex flex-col text-right">
               <span className="text-xs font-bold text-gray-900 dark:text-gray-100 truncate max-w-[180px]">
-                {user?.nombre || 'Personal Médico'}
+                {user?.nombre || 'Personal de Enfermería'}
               </span>
               <span className="text-[10px] text-gray-500 dark:text-gray-400 capitalize">
-                {user?.role?.replace('_', ' ') || 'Coordinador'}
+                {user?.role === 'doctor'
+                  ? (user?.rol === 'Enfermero' ? 'Enfermero' : 'Enfermera')
+                  : (user?.role?.replace('_', ' ') || 'Coordinador')}
               </span>
             </div>
 

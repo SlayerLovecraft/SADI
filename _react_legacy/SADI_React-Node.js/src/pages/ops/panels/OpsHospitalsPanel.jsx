@@ -67,9 +67,7 @@ const COMPLEXITY_LEVELS = [
 
 const STAFF_ROLES = [
   'Enfermera',
-  'Enfermera Jefe',
-  'Médico General',
-  'Especialista',
+  'Enfermero',
 ];
 
 function generateStrongPassword(len = 14) {
@@ -1500,7 +1498,16 @@ export default function OpsHospitalsPanel({
                                   ) : (
                                     <div>
                                       <div className="font-semibold text-slate-100">{m.doctor_name || 'Sin nombre'}</div>
-                                      <div className="font-mono text-[11px] text-cyan-300/90">{m.doctor_email}</div>
+                                      <div className="mt-0.5 flex items-center gap-2">
+                                        <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                                          m.rol === 'Enfermero'
+                                            ? 'bg-sky-500/20 text-sky-300'
+                                            : 'bg-emerald-500/20 text-emerald-300'
+                                        }`}>
+                                          {m.rol === 'Enfermero' ? 'Enfermero' : 'Enfermera'}
+                                        </span>
+                                        <span className="font-mono text-[11px] text-cyan-300/90">{m.doctor_email}</span>
+                                      </div>
                                     </div>
                                   )}
                                 </td>

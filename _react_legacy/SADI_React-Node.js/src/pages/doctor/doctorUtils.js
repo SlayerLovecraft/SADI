@@ -45,24 +45,27 @@ export const getCursoVidaFromPatient = (patient) => classifyPatientCursoVidaKey(
 export const GENERAL_DOCTORS = [
   {
     id: 'd0100000-0000-0000-0000-000000000001',
-    name: 'Dr. Alejandro Morales Restrepo',
+    name: 'Alejandro Morales Restrepo',
+    rol: 'Enfermero',
     email: 'alejandro.morales@sadi.med.co',
     staff_email: 'doctor9@sadi.com.co',
-    specialty: 'Medicina General (Admisión & Consulta Externa)'
+    specialty: 'Atención Primaria y Seguimiento'
   },
   {
     id: 'd0200000-0000-0000-0000-000000000002',
-    name: 'Dra. Valentina Gómez Salazar',
+    name: 'Valentina Gómez Salazar',
+    rol: 'Enfermera',
     email: 'valentina.gomez@sadi.med.co',
     staff_email: 'doctor10@sadi.com.co',
-    specialty: 'Medicina General (Admisión & Triage Clínico)'
+    specialty: 'Atención Primaria y Triage'
   },
   {
     id: 'd0300000-0000-0000-0000-000000000003',
-    name: 'Dr. Daniel Felipe Vargas Ruiz',
+    name: 'Daniel Felipe Vargas Ruiz',
+    rol: 'Enfermero',
     email: 'daniel.vargas@sadi.med.co',
     staff_email: 'doctor11@sadi.com.co',
-    specialty: 'Medicina General (Admisión & Demanda Inducida)'
+    specialty: 'Atención Primaria y Demanda Inducida'
   }
 ];
 

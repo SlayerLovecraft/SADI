@@ -8,7 +8,7 @@ export const NursingInterventionModal = ({ alert, onClose, onInterventionSaved }
   const { toast } = useToast();
   const [conducta, setConducta] = useState('reagendamiento_prioritario');
   const [observaciones, setObservaciones] = useState('');
-  const [staffNombre, setStaffNombre] = useState('Enf. Jefe Claudia Morales');
+  const [staffNombre, setStaffNombre] = useState('Claudia Liliana Morales');
   const [loading, setLoading] = useState(false);
 
   if (!alert) return null;

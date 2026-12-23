@@ -263,7 +263,7 @@ export default function OpsQueuesPanel({ data, loading, canOperate, onRefresh, n
                 <tr className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
                   <th className="py-2 pr-3">Fecha</th>
                   <th className="py-2 pr-3">SIM</th>
-                  <th className="py-2 pr-3">Auxiliar / Médico</th>
+                  <th className="py-2 pr-3">Responsable de Enfermería</th>
                   <th className="py-2 pr-3">Paciente / Teléfono</th>
                   <th className="py-2 pr-3">Estado</th>
                   <th className="py-2">Resultado</th>

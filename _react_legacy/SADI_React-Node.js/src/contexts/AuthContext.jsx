@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { STORAGE_KEYS, clearTenantLocalCaches } from '@/lib/sadiCore';
 import { runWithSupabaseAuthRecovery } from '@/lib/utils';
 import { normalizeCursosArray } from '@/services/cursoVidaConfig';
+import { stripStaffTitlePrefix, normalizeStaffRole } from '@/services/staffService';
 
 const AuthContext = createContext(null);
 
@@ -163,14 +164,15 @@ export const AuthProvider = ({ children }) => {
         return null;
       }
 
+      const cleanNombre = stripStaffTitlePrefix(staffDoc.doctor_name || doctorUser.nombre || '');
       const synced = {
         ...doctorUser,
         id: staffDoc.doctor_id || doctorUser.id,
         doctor_id: staffDoc.doctor_id || doctorUser.doctor_id,
         email: staffDoc.doctor_email || doctorUser.email,
-        nombre: staffDoc.doctor_name || doctorUser.nombre,
+        nombre: cleanNombre || doctorUser.nombre,
         doctor_specialty: staffDoc.doctor_specialty || doctorUser.doctor_specialty,
-        rol: staffDoc.rol || doctorUser.rol || 'Enfermera',
+        rol: normalizeStaffRole(staffDoc.rol || doctorUser.rol, cleanNombre),
         cursos_vida_asignados: normalizeCursosArray(staffDoc.cursos_vida_asignados),
         solo_lectura: staffDoc.solo_lectura !== undefined ? Boolean(staffDoc.solo_lectura) : true,
         puede_lanzar_llamadas: Boolean(staffDoc.puede_lanzar_llamadas),
@@ -324,13 +326,14 @@ export const AuthProvider = ({ children }) => {
 
   const buildAuthoritativeUser = (serverUser, hospital) => {
     if (serverUser.role === 'doctor') {
+      const cleanNombre = stripStaffTitlePrefix(serverUser.nombre || '');
       return {
         id: serverUser.doctor_id || serverUser.id,
         doctor_id: serverUser.doctor_id || serverUser.id,
         email: serverUser.email,
         role: 'doctor',
-        rol: serverUser.rol || 'Enfermera',
-        nombre: serverUser.nombre || serverUser.email,
+        rol: normalizeStaffRole(serverUser.rol, cleanNombre),
+        nombre: cleanNombre || serverUser.email,
         doctor_specialty: serverUser.doctor_specialty || 'Atención Primaria y Demanda 3280',
         cursos_vida_asignados: normalizeCursosArray(serverUser.cursos_vida_asignados),
         grupos_riesgo_asignados: Array.isArray(serverUser.grupos_riesgo_asignados)

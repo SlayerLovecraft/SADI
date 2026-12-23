@@ -75,9 +75,10 @@ const DoctorPatientsPage = () => {
         ) || {
           id: user?.id || user?.doctor_id,
           doctor_id: user?.doctor_id || user?.id,
-          name: user?.nombre || 'Dr. Médico Especialista',
+          name: user?.nombre || 'Personal de Enfermería',
           email: user?.email,
-          specialty: user?.doctor_specialty || 'Medicina Especializada',
+          rol: user?.rol || 'Enfermera',
+          specialty: user?.doctor_specialty || 'Atención Primaria y Demanda 3280',
           area_3280: user?.doctor_specialty || 'Área Clínica Asignada',
           cursos_vida_asignados: Array.isArray(user?.cursos_vida_asignados) ? user.cursos_vida_asignados : []
         };
@@ -235,7 +236,7 @@ const DoctorPatientsPage = () => {
   return (
     <Layout>
       <Helmet>
-        <title>Mis Pacientes Asignados - SADI Portal Médico</title>
+        <title>Mis Pacientes Asignados - SADI Enfermería</title>
       </Helmet>
 
       <div className="space-y-6">
@@ -244,7 +245,7 @@ const DoctorPatientsPage = () => {
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-blue-600 uppercase tracking-widest">
               <Stethoscope className="h-4 w-4" />
-              Portal Médico • Control y Seguimiento Clínico
+              Portal de Enfermería • Control y Seguimiento Preventivo
             </div>
             <h1 className="text-2xl font-black text-gray-900 mt-1">
               Mis Pacientes Asignados (Res. 3280)

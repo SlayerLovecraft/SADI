@@ -21,8 +21,7 @@ export function ttsSpanishSafe(text: string): string {
     .replace(/\bIPS\b/g, "I P S")
     .replace(/\bSADI\b/g, "Sádi")
     .replace(/\bSadi\b/g, "Sádi")
-    .replace(/\bDra\.\s*/gi, "Doctora ")
-    .replace(/\bDr\.\s*/gi, "Doctor ")
+    .replace(/\b(?:Dra|Dr|Enf)\.\s*/gi, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -281,9 +280,9 @@ export async function resolvePatientAssignedDoctors(
       seen.add(String(doc.doctor_id));
       candidates.push({
         doctor_id: String(doc.doctor_id),
-        doctor_name: String(doc.doctor_name),
-        doctor_specialty: String(doc.doctor_specialty || "Medicina General"),
-        rol: String(doc.rol || "Médico"),
+        doctor_name: String(doc.doctor_name).replace(/^(?:(?:dr|dra|doctor|doctora|enf|enfermero|enfermera|jefe|lic)\.?\s+)+/i, "").trim(),
+        doctor_specialty: String(doc.doctor_specialty || "Atención Primaria"),
+        rol: String(doc.rol || "Enfermera"),
         isPrimaryAssigned: true,
       });
     }
@@ -567,6 +566,7 @@ export async function bookRes3280Appointment(
   });
 
   const spokenDoctor = ttsSpanishSafe(chosenDoc.doctor_name);
+  const spokenRoleArticle = String(chosenDoc.rol || "").toLowerCase() === "enfermero" ? "el enfermero" : "la enfermera";
   const spokenHosp = ttsSpanishSafe(hospName);
   const spokenProcClean = ttsSpanishSafe(spokenProc);
 
@@ -582,7 +582,7 @@ export async function bookRes3280Appointment(
     dateSpoken: spoken.dateSpoken,
     timeSpoken: spoken.timeSpoken,
     hospitalName: hospName,
-    spokenConfirmation: `Su cita de ${spokenProcClean} quedó agendada para el ${spoken.dateSpoken} a ${spoken.timeSpoken}, con ${spokenDoctor}, en ${spokenHosp}.`,
+    spokenConfirmation: `Su cita de ${spokenProcClean} quedó agendada para el ${spoken.dateSpoken} a ${spoken.timeSpoken}, con ${spokenRoleArticle} ${spokenDoctor}, en ${spokenHosp}.`,
   };
 }
 

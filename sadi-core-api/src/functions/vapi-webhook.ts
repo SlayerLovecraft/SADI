@@ -440,7 +440,7 @@ export const handler = async (req: Request): Promise<Response> => {
                 ? `${bookRes.spokenConfirmation}${followupSpokenNote}`
                 : bookRes.spokenConfirmation,
               siguientePuestoFuturo: nextFollowupSummary,
-              instruccion: "Lea en español de Colombia claro y pausado la confirmación de la cita (fecha, hora, Doctora/Doctor y E P S Sádi Salud), repita brevemente el día y la hora, diga 'Muchas gracias por su tiempo, que tenga un excelente día.' y ejecute endCall inmediatamente sin pronunciar ninguna palabra en inglés.",
+              instruccion: "Lea en español de Colombia claro y pausado la confirmación de la cita (fecha, hora, enfermero o enfermera responsable y E P S Sádi Salud), repita brevemente el día y la hora, diga 'Muchas gracias por su tiempo, que tenga un excelente día.' y ejecute endCall inmediatamente sin pronunciar ninguna palabra en inglés.",
             }),
           });
           continue;

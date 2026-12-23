@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-import { staffService } from './staffService';
+import { staffService, stripStaffTitlePrefix, normalizeStaffRole } from './staffService';
 import { telemonitoringService } from './telemonitoringService';
 
 function createMemoryStorage(initialEntries = []) {
@@ -154,8 +154,24 @@ describe('Multi-hospital staff isolation (staffService & telemonitoringService)'
 
     expect(res.success).toBe(true);
     expect(res.data).toHaveLength(1);
-    expect(res.data[0].nombre).toBe('Enf. Propia Hospital B');
+    expect(res.data[0].nombre).toBe('Propia Hospital B');
+    expect(res.data[0].rol).toBe('Enfermera');
     expect(res.data[0].hospitalId).toBe(HOSP_B);
+  });
+
+  it('strips Dr./Dra./Enf./Jefe prefixes and maps staff strictly to Enfermero (male) or Enfermera (female)', () => {
+    expect(stripStaffTitlePrefix('Dr. Alejandro Morales Restrepo')).toBe('Alejandro Morales Restrepo');
+    expect(stripStaffTitlePrefix('Dra. Sandra Milena Castaño Ríos')).toBe('Sandra Milena Castaño Ríos');
+    expect(stripStaffTitlePrefix('Enf. Carlos Andrés Martínez Gómez')).toBe('Carlos Andrés Martínez Gómez');
+    expect(stripStaffTitlePrefix('Jefe Sandra Milena Duque Ríos')).toBe('Sandra Milena Duque Ríos');
+
+    expect(normalizeStaffRole('Médico General', 'Alejandro Morales Restrepo')).toBe('Enfermero');
+    expect(normalizeStaffRole('Especialista', 'Mauricio Villa Cardona')).toBe('Enfermero');
+    expect(normalizeStaffRole('Enfermera', 'Carlos Andrés Martínez Gómez')).toBe('Enfermero');
+    expect(normalizeStaffRole('Especialista', 'Natalia Ocampo Henao')).toBe('Enfermera');
+    expect(normalizeStaffRole('Enfermera Jefe', 'Sandra Milena Duque Ríos')).toBe('Enfermera');
+    expect(normalizeStaffRole('Enfermero', 'Brayan Torres')).toBe('Enfermero');
+    expect(normalizeStaffRole('Enfermera', 'Yurani Pérez')).toBe('Enfermera');
   });
 
   it('telemonitoringService.getDoctors returns [] (never SEED_DOCTORS_3280 or legacy snapshot) when Hospital B has 0 staff', async () => {

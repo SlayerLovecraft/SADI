@@ -58,13 +58,13 @@ const DoctorDashboardPage = () => {
       ) || {
         id: user?.id || user?.doctor_id,
         doctor_id: user?.doctor_id || user?.id,
-        name: user?.nombre || 'Dr. Especialista SADI',
+        name: user?.nombre || 'Personal de Enfermería',
         email: user?.email,
-        specialty: user?.doctor_specialty || 'Medicina Especializada',
+        rol: user?.rol || 'Enfermera',
+        specialty: user?.doctor_specialty || 'Atención Primaria y Demanda 3280',
         area_3280: 'Sin Asignación',
         cursos_vida_asignados: user?.cursos_vida_asignados || [],
-        telefono: '+57 300 000 0000',
-        registro_medico: 'RM-SADI-3280'
+        telefono: '+57 300 000 0000'
       };
       setDoctorProfile(currentDoc);
 
@@ -154,7 +154,7 @@ const DoctorDashboardPage = () => {
   return (
     <Layout>
       <Helmet>
-        <title>Mi Panel Clínico - SADI Portal Médico</title>
+        <title>Mi Panel de Enfermería - SADI</title>
       </Helmet>
 
       <div className="space-y-6">
@@ -164,7 +164,7 @@ const DoctorDashboardPage = () => {
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 backdrop-blur-md rounded-full text-xs font-semibold text-white/90 mb-3 border border-white/20">
                 <ShieldCheck className="h-4 w-4 text-emerald-300" />
-                <span>Portal Médico Especializado • Resolución 3280</span>
+                <span>Portal de Enfermería • Gestión Preventiva</span>
                 <span className="bg-black/25 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold">
                   {isSinAsignacion ? '⚪ Sin Asignación' : `● ${cursosLabel}`}
                 </span>
@@ -172,17 +172,15 @@ const DoctorDashboardPage = () => {
               <h1 className="text-2xl md:text-3xl font-black tracking-tight">
                 {doctorProfile?.name || user?.nombre}
               </h1>
-              <p className="text-white/90 text-sm mt-1 max-w-xl font-medium">
+              <p className="text-white/95 text-sm font-bold mt-0.5">
+                {(doctorProfile?.rol || user?.rol) === 'Enfermero' ? 'Enfermero' : 'Enfermera'}
+              </p>
+              <p className="text-white/85 text-xs mt-1 max-w-xl font-medium">
                 {doctorProfile?.specialty || user?.doctor_specialty || 'Atención Primaria y Demanda 3280'} •{' '}
                 <span className="font-extrabold underline decoration-white/40">
                   {isSinAsignacion ? 'Sin Asignación' : cursosLabel}
                 </span>
               </p>
-              {doctorProfile?.registro_medico && (
-                <p className="text-xs text-white/80 mt-1">
-                  Registro Médico: <span className="font-semibold text-white">{doctorProfile.registro_medico}</span>
-                </p>
-              )}
             </div>
 
             <div className="flex flex-wrap gap-2.5">

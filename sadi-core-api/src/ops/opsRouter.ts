@@ -2179,8 +2179,12 @@ export function createOpsRouter(engine: PgEngine): Router {
       let idx = 1;
 
       if (body.doctor_name !== undefined) {
-        const nm = String(body.doctor_name || "").trim();
-        if (!nm) return res.status(400).json({ ok: false, error: "El nombre del profesional es obligatorio." });
+        const nm = String(body.doctor_name || "")
+          .trim()
+          .replace(/^(?:(?:dr|dra|doctor|doctora|enf|enfermero|enfermera|jefe|lic)\.?\s+)+/i, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        if (!nm) return res.status(400).json({ ok: false, error: "El nombre del responsable es obligatorio." });
         sets.push(`doctor_name = $${idx++}`);
         vals.push(nm);
       }
@@ -2195,8 +2199,10 @@ export function createOpsRouter(engine: PgEngine): Router {
         vals.push(String(body.doctor_specialty || "").trim() || "Atención Primaria");
       }
       if (body.rol !== undefined) {
+        const rawRol = String(body.rol || "Enfermera").trim().toLowerCase();
+        const safeRol = rawRol === "enfermero" || rawRol.startsWith("enfermero ") ? "Enfermero" : "Enfermera";
         sets.push(`rol = $${idx++}`);
-        vals.push(String(body.rol || "Enfermera").trim());
+        vals.push(safeRol);
       }
       if (typeof body.is_active === "boolean") {
         sets.push(`is_active = $${idx++}`);

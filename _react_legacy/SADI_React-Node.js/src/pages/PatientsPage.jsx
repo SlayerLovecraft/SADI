@@ -1744,15 +1744,15 @@ const PatientsPage = () => {
       <Dialog open={showBulkAssignDialog} onOpenChange={setShowBulkAssignDialog}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Asignar doctor</DialogTitle>
+            <DialogTitle>Asignar responsable de enfermería</DialogTitle>
             <p className="text-sm text-gray-500 dark:text-slate-400 mt-2">
-              Se asignará el mismo doctor a {selectedCount} pacientes seleccionados.
+              Se asignará el mismo enfermero o enfermera a {selectedCount} pacientes seleccionados.
             </p>
           </DialogHeader>
 
           <div className="space-y-3">
             <div>
-              <Label htmlFor="bulk-doctor">Doctor</Label>
+              <Label htmlFor="bulk-doctor">Responsable de Enfermería</Label>
               <select
                 id="bulk-doctor"
                 value={bulkDoctorId}
@@ -1760,11 +1760,12 @@ const PatientsPage = () => {
                 className={modalInputClass}
                 disabled={loadingDoctors || bulkProcessing}
               >
-                <option value="">Selecciona un doctor</option>
-                <option value="__none__">Sin doctor (quitar asignación)</option>
+                <option value="">Selecciona un responsable</option>
+                <option value="__none__">Sin asignar (quitar asignación)</option>
                 {(doctors || []).map((d) => {
-                  const label = (d?.nombre || d?.email || 'Doctor').trim();
-                  const extra = [d?.especialidad ? String(d.especialidad).trim() : null, d?.email ? String(d.email).trim() : null]
+                  const label = (d?.nombre || d?.email || 'Personal de Enfermería').trim();
+                  const rolLabel = d?.rol === 'Enfermero' ? 'Enfermero' : 'Enfermera';
+                  const extra = [rolLabel, d?.email ? String(d.email).trim() : null]
                     .filter(Boolean)
                     .join(' · ');
                   return (

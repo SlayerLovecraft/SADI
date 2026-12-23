@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { staffService } from '@/services/staffService';
+import { staffService, stripStaffTitlePrefix, normalizeStaffRole } from '@/services/staffService';
 import { sanitizeUuid } from '@/lib/sadiCore';
 import { patientService } from '@/services/patientService';
 import StaffPatientInteractionsTable from '@/components/StaffPatientInteractionsTable';
@@ -43,10 +43,8 @@ import {
 import { getCursoVidaFromPatient } from './doctor/doctorUtils';
 
 const ROLES_PERSONAL = [
-  { value: 'Enfermera', label: 'Enfermera Asistencial (Demanda Inducida)' },
-  { value: 'Enfermera Jefe', label: 'Enfermera Jefe (Coordinación de Ruta)' },
-  { value: 'Médico General', label: 'Médico General (Consulta & Triage)' },
-  { value: 'Especialista', label: 'Médico Especialista (Pediatría, Gineco, etc.)' }
+  { value: 'Enfermera', label: 'Enfermera' },
+  { value: 'Enfermero', label: 'Enfermero' }
 ];
 
 export default function DoctorsPage() {
@@ -217,12 +215,14 @@ export default function DoctorsPage() {
 
     setSavingAction(true);
     try {
+      const cleanNombre = stripStaffTitlePrefix(newStaff.nombre);
+      const normalizedRol = normalizeStaffRole(newStaff.rol, cleanNombre);
       const res = await staffService.create({
-        nombre: newStaff.nombre,
+        nombre: cleanNombre,
         email: newStaff.email,
         password: newStaff.password || 'sadi2026',
         especialidad: newStaff.especialidad,
-        rol: newStaff.rol,
+        rol: normalizedRol,
         cursos_vida_asignados: newStaff.cursos_vida_asignados || [],
         grupos_riesgo_asignados: [],
         solo_lectura: newStaff.solo_lectura,
@@ -237,7 +237,7 @@ export default function DoctorsPage() {
         if ((newStaff.cursos_vida_asignados || []).length > 0) {
           patientService.autoAssignDoctors(false, activeHospitalId).catch(() => {});
         }
-        toast({ title: "Personal registrado", description: `${newStaff.nombre} fue añadida al equipo asistencial.` });
+        toast({ title: "Personal registrado", description: `${cleanNombre} (${normalizedRol}) fue agregado al equipo de enfermería.` });
         setShowAddDialog(false);
         setNewStaff({
           nombre: '',
@@ -266,10 +266,11 @@ export default function DoctorsPage() {
   // Abrir Modal de Edición Básica
   const openEditModal = (staff) => {
     setSelectedStaff(staff);
+    const cleanNombre = stripStaffTitlePrefix(staff.nombre);
     setEditStaff({
-      nombre: staff.nombre,
+      nombre: cleanNombre,
       email: staff.email,
-      rol: staff.rol || 'Enfermera',
+      rol: normalizeStaffRole(staff.rol, cleanNombre),
       especialidad: staff.especialidad || '',
       password: ''
     });
@@ -282,17 +283,18 @@ export default function DoctorsPage() {
 
     setSavingAction(true);
     try {
+      const cleanNombre = stripStaffTitlePrefix(editStaff.nombre);
       const payload = {
-        nombre: editStaff.nombre,
+        nombre: cleanNombre,
         email: editStaff.email,
-        rol: editStaff.rol,
+        rol: normalizeStaffRole(editStaff.rol, cleanNombre),
         especialidad: editStaff.especialidad
       };
       if (editStaff.password) payload.password = editStaff.password;
 
       const res = await staffService.update(selectedStaff.id, payload);
       if (res.success) {
-        toast({ title: "✅ Información actualizada", description: `Los datos de ${editStaff.nombre} fueron actualizados.` });
+        toast({ title: "✅ Información actualizada", description: `Los datos de ${cleanNombre} fueron actualizados.` });
         setShowEditDialog(false);
         setSelectedStaff(null);
         await loadData(false);
@@ -543,15 +545,19 @@ export default function DoctorsPage() {
     return getStaffDirectCount(viewingPatientsStaff);
   }, [viewingPatientsStaff, assignmentStats]);
 
-  const nurseLeadCount = useMemo(
-    () => staffList.filter((s) => s.rol === 'Enfermera Jefe').length,
+  const maleNurseCount = useMemo(
+    () => staffList.filter((s) => s.rol === 'Enfermero').length,
+    [staffList]
+  );
+  const femaleNurseCount = useMemo(
+    () => staffList.filter((s) => s.rol === 'Enfermera').length,
     [staffList]
   );
 
   return (
     <Layout>
       <Helmet>
-        <title>SADI - Gestión de Personal y Enfermeras</title>
+        <title>SADI - Gestión de Personal de Enfermería</title>
       </Helmet>
 
       <div className="space-y-6">
@@ -565,13 +571,13 @@ export default function DoctorsPage() {
               </div>
               <div>
                 <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                  Gestión de Personal y Enfermeras
+                  Gestión de Personal de Enfermería
                 </h1>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Recurso humano clínico y demanda inducida •{' '}
+                  Equipo responsable de seguimiento y demanda inducida •{' '}
                   <span className="font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800/60">
-                    {staffList.length} {staffList.length === 1 ? 'profesional vinculado' : 'profesionales vinculados'}
-                    {nurseLeadCount > 0 ? ` (${nurseLeadCount} ${nurseLeadCount === 1 ? 'Enfermera Jefe' : 'Enfermeras Jefe'})` : ''}
+                    {staffList.length} {staffList.length === 1 ? 'responsable vinculado' : 'responsables vinculados'}
+                    {staffList.length > 0 ? ` (${maleNurseCount} ${maleNurseCount === 1 ? 'Enfermero' : 'Enfermeros'} · ${femaleNurseCount} ${femaleNurseCount === 1 ? 'Enfermera' : 'Enfermeras'})` : ''}
                   </span>
                 </p>
               </div>
@@ -584,7 +590,7 @@ export default function DoctorsPage() {
               className="bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-md shadow-blue-600/20 flex items-center gap-2"
             >
               <Plus className="h-4 w-4" />
-              <span>Agregar Personal / Enfermera</span>
+              <span>Agregar Personal</span>
             </Button>
           </div>
         </div>
@@ -595,7 +601,7 @@ export default function DoctorsPage() {
             <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-gray-400" />
             <input
               type="text"
-              placeholder="Buscar por nombre, correo, especialidad o rol..."
+              placeholder="Buscar por nombre, correo, área o rol..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
@@ -609,11 +615,9 @@ export default function DoctorsPage() {
               onChange={(e) => setRoleFilter(e.target.value)}
               className="px-3 py-1.5 text-xs font-bold rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500"
             >
-              <option value="todos">Todos los Roles ({staffList.length})</option>
-              <option value="Enfermera">Enfermeras Asistenciales</option>
-              <option value="Enfermera Jefe">Enfermeras Jefes</option>
-              <option value="Médico General">Médicos Generales</option>
-              <option value="Especialista">Médicos Especialistas</option>
+              <option value="todos">Todos ({staffList.length})</option>
+              <option value="Enfermero">Enfermeros ({maleNurseCount})</option>
+              <option value="Enfermera">Enfermeras ({femaleNurseCount})</option>
             </select>
           </div>
         </div>
@@ -652,7 +656,7 @@ export default function DoctorsPage() {
                             Este hospital aún no tiene personal registrado
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Cada institución administra únicamente sus propios médicos y auxiliares de enfermería. Registra el primer profesional para comenzar.
+                            Cada institución administra únicamente su propio personal de enfermería. Registra el primer responsable para comenzar.
                           </p>
                         </div>
                         <Button
@@ -706,15 +710,11 @@ export default function DoctorsPage() {
                               </div>
                               <div className="flex items-center gap-2 mt-0.5">
                                 <span className={`px-2 py-0.5 rounded-full text-[9px] font-black inline-flex items-center gap-1 ${
-                                  staff.rol === 'Enfermera Jefe'
-                                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60'
-                                    : staff.rol === 'Enfermera'
-                                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
-                                    : staff.rol === 'Médico General'
-                                    ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
-                                    : 'bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60'
+                                  staff.rol === 'Enfermero'
+                                    ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
+                                    : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
                                 }`}>
-                                  {staff.rol || 'Enfermera'}
+                                  {staff.rol === 'Enfermero' ? 'Enfermero' : 'Enfermera'}
                                 </span>
                                 <span className="text-[10px] text-gray-400 dark:text-slate-500 font-mono">
                                   {staff.email}
@@ -944,7 +944,7 @@ export default function DoctorsPage() {
                 <input
                   type="text"
                   required
-                  placeholder="Ej. Enf. Luciana Ospina Castro"
+                  placeholder="Ej. Luciana Ospina Castro"
                   value={newStaff.nombre}
                   onChange={(e) => setNewStaff({ ...newStaff, nombre: e.target.value })}
                   className="w-full p-2 text-xs rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 mt-1 font-semibold focus:ring-2 focus:ring-blue-500"
