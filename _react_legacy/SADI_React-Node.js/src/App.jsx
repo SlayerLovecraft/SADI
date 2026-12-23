@@ -240,7 +240,7 @@ function App() {
                 <Route 
                   path="/reports" 
                   element={
-                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'doctor', 'operator']}>
+                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'operator']}>
                       <ReportsPage />
                     </ProtectedRoute>
                   } 
@@ -249,7 +249,7 @@ function App() {
                 <Route 
                   path="/billing" 
                   element={
-                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'doctor', 'operator']}>
+                    <ProtectedRoute roles={['super_admin', 'hospital_admin', 'operator']}>
                       <BillingPage />
                     </ProtectedRoute>
                   } 
@@ -304,9 +304,10 @@ function App() {
                   }
                 />
 
+                {/* Reportes Hospital exclusivos de administración hospitalaria */}
                 <Route
                   path="/doctor/reports"
-                  element={<Navigate to="/reports" replace />}
+                  element={<Navigate to="/doctor/dashboard" replace />}
                 />
 
                 <Route

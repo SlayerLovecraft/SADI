@@ -977,6 +977,13 @@ export class PgEngine {
         if (appRole === "patient" && cleanName !== "change_patient_password") {
           return { data: null, error: { message: "No tienes permisos para ejecutar esta operación.", code: "42501", status: 403 } };
         }
+        // Reportes ejecutivos del hospital reservados exclusivamente a administración hospitalaria
+        if (appRole === "doctor" && cleanName === "get_reports_demanda_summary") {
+          return {
+            data: null,
+            error: { message: "Esta sección está reservada exclusivamente para la administración del hospital.", code: "42501", status: 403 },
+          };
+        }
       }
 
       const overloads = this.rpcs.get(cleanName);

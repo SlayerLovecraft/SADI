@@ -12,10 +12,10 @@ const ProtectedRoute = ({ children, roles }) => {
   // ⏳ Mostrar spinner mientras está cargando
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-950">
         <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-          <p className="text-gray-600">Verificando acceso...</p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 dark:border-blue-400"></div>
+          <p className="text-gray-600 dark:text-slate-300">Verificando acceso...</p>
         </div>
       </div>
     );
@@ -39,7 +39,12 @@ const ProtectedRoute = ({ children, roles }) => {
   // ✅ Verificar roles si están especificados
   if (roles && roles.length > 0) {
     const rawRole = String(user.role || '').trim().toLowerCase();
-    const userRole = rawRole === 'admin' || rawRole === 'hospital' ? 'hospital_admin' : rawRole;
+    const userRole =
+      rawRole === 'admin' || rawRole === 'hospital'
+        ? 'hospital_admin'
+        : rawRole === 'nurse' || rawRole === 'enfermero' || rawRole === 'enfermera'
+          ? 'doctor'
+          : rawRole;
     const isDoctorOnlyRoute = roles.length === 1 && roles[0] === 'doctor';
 
     if (isDoctorOnlyRoute) {

@@ -52,18 +52,18 @@ class PageErrorBoundary extends React.Component {
     if (this.state.hasError) {
       return (
         <div className="min-h-[50vh] flex items-center justify-center p-6">
-          <div className="bg-white rounded-3xl border border-red-200 shadow-lg p-8 max-w-lg text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-red-200 dark:border-red-900/60 shadow-lg p-8 max-w-lg text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <Shield className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Se detectó una discrepancia en la visualización
             </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               El sistema protegió la interfaz para evitar visualizaciones incompletas. Puedes recargar la sección de forma segura.
             </p>
             {this.state.error?.message && (
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[10px] font-mono text-slate-600 text-left overflow-x-auto max-h-24">
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-600 dark:text-slate-300 text-left overflow-x-auto max-h-24">
                 {this.state.error.message}
               </div>
             )}
@@ -118,7 +118,12 @@ const Layout = ({ children }) => {
     }
   }, [darkMode]);
 
-  const isStaffRole = user?.role === 'doctor';
+  const normalizedRole = String(user?.role || '').trim().toLowerCase();
+  const isStaffRole =
+    normalizedRole === 'doctor' ||
+    normalizedRole === 'nurse' ||
+    normalizedRole === 'enfermero' ||
+    normalizedRole === 'enfermera';
 
   const allNavigation = [
     { name: isStaffRole ? 'Dashboard Clínico' : 'Dashboard Hospital', path: isStaffRole ? '/doctor/dashboard' : '/dashboard', icon: LayoutDashboard },
@@ -130,8 +135,8 @@ const Layout = ({ children }) => {
     { name: 'Personal', path: '/staff', icon: UserCheck, hospitalOnly: true },
     { name: 'Campañas', path: '/campaigns', icon: Send },
     { name: 'Mapa de Campañas', path: '/mapa-campanas', icon: MapPin },
-    { name: 'Facturación y RIPS', path: '/billing', icon: Receipt },
-    { name: 'Reportes Hospital', path: '/reports', icon: BarChart3 }
+    { name: 'Facturación y RIPS', path: '/billing', icon: Receipt, hospitalOnly: true },
+    { name: 'Reportes Hospital', path: '/reports', icon: BarChart3, hospitalOnly: true }
   ];
 
   const navigation = isStaffRole 

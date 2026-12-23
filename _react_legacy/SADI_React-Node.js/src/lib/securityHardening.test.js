@@ -58,4 +58,21 @@ describe('SADI Frontend Security Hardening (INJ-002, INJ-003, AUTH-001)', () => 
     expect(src).not.toContain('DocSADI2026!');
     expect(src).not.toContain('passwordstaff01');
   });
+
+  it('[BAC-005] Facturación y RIPS (/billing) y Reportes Hospital (/reports) están ocultos y bloqueados para enfermeros/enfermeras', () => {
+    const layoutSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Layout.jsx'), 'utf8');
+    expect(layoutSrc).toMatch(/path:\s*['"]\/billing['"][^}]*hospitalOnly:\s*true/);
+    expect(layoutSrc).toMatch(/path:\s*['"]\/reports['"][^}]*hospitalOnly:\s*true/);
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
+    const reportsBlock = appSrc.match(/path=["']\/reports["'][\s\S]*?<ReportsPage\s*\/>/)?.[0] || '';
+    const billingBlock = appSrc.match(/path=["']\/billing["'][\s\S]*?<BillingPage\s*\/>/)?.[0] || '';
+    expect(reportsBlock).toContain('ProtectedRoute');
+    expect(reportsBlock).not.toMatch(/['"]doctor['"]/);
+    expect(billingBlock).toContain('ProtectedRoute');
+    expect(billingBlock).not.toMatch(/['"]doctor['"]/);
+
+    const docReportsBlock = appSrc.match(/path=["']\/doctor\/reports["'][\s\S]*?\/>/)?.[0] || '';
+    expect(docReportsBlock).not.toContain('to="/reports"');
+  });
 });
