@@ -524,14 +524,15 @@ const BillingPage = () => {
                     onChange={(e) => setSelectedCursoVida(e.target.value)}
                     className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-200 font-medium"
                   >
-                    <option value="todos">Todos los Cursos de Vida (A - G)</option>
+                    <option value="todos">Todos los Cursos de Vida (A - H)</option>
                     <option value="A">A. Primera Infancia</option>
                     <option value="B">B. Infancia</option>
                     <option value="C">C. Adolescencia</option>
                     <option value="D">D. Juventud</option>
                     <option value="E">E. Adultez</option>
                     <option value="F">F. Vejez</option>
-                    <option value="G">G. Preventivo de la Mujer / Materno-Perinatal</option>
+                    <option value="G">G. Preventivo de la Mujer / Materno-Perinatal (RIAMP)</option>
+                    <option value="H">H. Vacunaciones (PAI · SMS y Correo)</option>
                   </select>
                 </div>
               </div>

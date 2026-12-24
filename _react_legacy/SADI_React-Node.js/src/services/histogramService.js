@@ -133,6 +133,7 @@ export const HISTOGRAM_CURSOS = Object.freeze(
     'adultez',
     'vejez',
     'preventivo_mujer',
+    'vacunaciones',
   ]
     .map((key) => CURSO_VIDA_CONFIG[key])
     .filter(Boolean)

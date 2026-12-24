@@ -184,9 +184,9 @@ export function getCursoVidaIcon(idOrKey) {
   if (norm === 'd' || norm.includes('juven')) return JuventudIcon;
   if (norm === 'e' || norm.includes('adult')) return AdultezIcon;
   if (norm === 'f' || norm.includes('vejez')) return VejezIcon;
-  if (norm === 'g' || norm.includes('mujer') || norm.includes('preventivo')) return PreventivoMujerIcon;
-  if (norm === 'h' || norm.includes('planificac')) return PlanificacionFamiliarIcon;
-  if (norm === 'i' || norm.includes('vacun')) return VacunacionIcon;
+  if (norm === 'g' || norm.includes('mujer') || norm.includes('preventivo') || norm.includes('materno') || norm.includes('riamp')) return PreventivoMujerIcon;
+  if (norm === 'h' || norm.includes('vacun') || norm === 'pai') return VacunacionIcon;
+  if (norm === 'i' || norm.includes('planificac')) return PlanificacionFamiliarIcon;
   if (norm === 'j' || norm.includes('oral') || norm.includes('odonto')) return SaludOralIcon;
   return PrimeraInfanciaIcon;
 }

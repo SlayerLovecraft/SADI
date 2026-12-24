@@ -235,6 +235,40 @@ export const PROGRAMAS_3280 = [
       { mes: 11, label: 'Rescate de Mamografías Pendientes', hito: 'Llamada Asertiva a Mujeres Sin Tamizaje', edadTarget: '50 a 69 años (F)', cups: '876801' },
       { mes: 12, label: 'Consolidación Coberturas Cáncer', hito: 'Cumplimiento Indicadores Ruta Materno y Oncológica', edadTarget: '14 a 69 años (F)', cups: '890201' }
     ]
+  },
+  {
+    id: 'H',
+    key: 'vacunaciones',
+    nombre: 'Vacunaciones',
+    rango: 'Todos los cursos (0 a 100+ años) · SMS y Correo',
+    edadMin: 0,
+    edadMax: 120,
+    genero: 'ambos',
+    isTransversal: true,
+    soloRecordatorioSmsEmail: true,
+    canalesPermitidos: ['sms', 'email'],
+    color: 'bg-teal-600',
+    borderColor: 'border-teal-300',
+    lightBg: 'bg-teal-50/70',
+    textColor: 'text-teal-900',
+    badgeColor: 'bg-teal-100 text-teal-800 border-teal-300',
+    totalCenso: 125454,
+    descripcion: 'Programa Ampliado de Inmunizaciones (PAI) transversal para TODOS los pacientes desde Primera Infancia hasta Vejez. Recordatorios exclusivos por SMS y Correo Electrónico.',
+    scheduledPattern: [10450, 10450, 10450, 10450, 10450, 10450, 10450, 10450, 10450, 10450, 10450, 10504],
+    milestones: [
+      { mes: 1, label: 'PAI Recién Nacido / 2m', hito: 'Recordatorio SMS/Correo BCG, HepB y Pentavalente 1', edadTarget: 'Primera Infancia', cups: '993120' },
+      { mes: 2, label: 'PAI 4 y 6 Meses', hito: 'Recordatorio Pentavalente, Polio, Rotavirus y Neumococo', edadTarget: 'Primera Infancia', cups: '993120' },
+      { mes: 3, label: 'PAI 1 Año y 18m', hito: 'Recordatorio Triple Viral (SRP), Varicela y Hepatitis A', edadTarget: 'Primera Infancia', cups: '993125' },
+      { mes: 4, label: 'Jornada Nacional PAI', hito: 'Recordatorio Masivo Puesta al Día Carné Vacunal', edadTarget: 'Todos los cursos', cups: '993120' },
+      { mes: 5, label: 'PAI Escolar y VPH (9a+)', hito: 'Recordatorio Vacuna VPH Niños y Niñas + Refuerzo 5a', edadTarget: 'Infancia / Adolesc.', cups: '993122' },
+      { mes: 6, label: 'PAI Influenza Pico 1', hito: 'Recordatorio Influenza Pediátrica, Gestantes y 60+', edadTarget: 'Todos los cursos', cups: '993130' },
+      { mes: 7, label: 'PAI Gestantes Tdap', hito: 'Recordatorio Tdap Acelular (Sem 26+) e Influenza', edadTarget: 'RIAMP / Gestantes', cups: '993128' },
+      { mes: 8, label: 'PAI Adolescencia Td', hito: 'Recordatorio Toxoide Tetánico y Puesta al Día VPH', edadTarget: 'Adolesc. / Juventud', cups: '993125' },
+      { mes: 9, label: 'PAI Fiebre Amarilla', hito: 'Recordatorio Dosis Única Fiebre Amarilla y HepB', edadTarget: 'Juventud / Adultez', cups: '993126' },
+      { mes: 10, label: 'PAI Adulto Mayor', hito: 'Recordatorio Neumococo 23 e Influenza Estacional', edadTarget: 'Vejez (60+)', cups: '993130' },
+      { mes: 11, label: 'PAI Pico Respiratorio', hito: 'Recordatorio Refuerzos Respiratorios e Invierno', edadTarget: 'Todos los cursos', cups: '993130' },
+      { mes: 12, label: 'Consolidación PAI Anual', hito: 'Recordatorio Verificación Esquema Completo PAI', edadTarget: 'Todos los cursos', cups: '993120' }
+    ]
   }
 ];
 

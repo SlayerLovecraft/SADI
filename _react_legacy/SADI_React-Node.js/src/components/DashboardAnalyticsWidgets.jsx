@@ -430,7 +430,7 @@ export function MiniCursosVidaCard({ porCursoVida = [], to = '/reports', onNavig
           size={104}
           thickness={14}
           centerValue={formatCompactNumber(totalCenso)}
-          centerLabel="7 Rutas A–G"
+          centerLabel="8 Rutas A–H"
         />
         <div className="flex-1 min-w-0 space-y-1.5">
           {topVisible.map((c) => {

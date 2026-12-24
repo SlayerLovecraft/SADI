@@ -132,6 +132,11 @@ export const demanda3280Service = {
         : [{ id: 'slot-1', hora: '08:30 AM' }, { id: 'slot-2', hora: '09:00 AM' }];
       const now = new Date();
       const rows = Array.isArray(data.rows) ? data.rows : [];
+      const isVacunacionesOnly =
+        Array.isArray(cursos) &&
+        cursos.length === 1 &&
+        String(cursos[0] || '').toLowerCase() === 'vacunaciones';
+
       const items = rows.map((p, idx) => {
         const globalIdx = ((Math.max(1, Number(page) || 1) - 1) * Number(pageSize || 25)) + idx;
         const milestone = roadmapService.calculatePatientMilestones(
@@ -149,20 +154,20 @@ export const demanda3280Service = {
         }
         return {
           id: `inter-res3280-${p.patient_id}-${globalIdx}`,
-          origen: 'Resolución 3280',
-          origenBadge: 'Res. 3280',
+          origen: isVacunacionesOnly ? 'Vacunaciones PAI' : 'Resolución 3280',
+          origenBadge: isVacunacionesOnly ? 'PAI · SMS/Correo' : 'Res. 3280',
           origenTipo: 'res3280',
           campanaNombre: null,
-          protocoloNombre: milestone.programaPrincipal,
-          hitoClinico: milestone.hitoClinico,
-          codigoCups: milestone.codigoCups,
+          protocoloNombre: isVacunacionesOnly ? 'Recordatorio Vacunación PAI (SMS y Correo Electrónico)' : milestone.programaPrincipal,
+          hitoClinico: isVacunacionesOnly ? 'Actualización Esquema Nacional PAI (Recordatorio SMS y Correo)' : milestone.hitoClinico,
+          codigoCups: isVacunacionesOnly ? '993120' : milestone.codigoCups,
           fechaProgramada: assignedDay.dateStr,
           diaNombre: assignedDay.dayName,
           diaNumero: assignedDay.dayNum,
           horaProgramada: assignedSlot.hora,
           timestampOrden: `${assignedDay.dateStr} ${assignedSlot.hora}`,
-          canal: 'Llamada IA',
-          canalId: 'call_ia',
+          canal: isVacunacionesOnly ? 'SMS y Correo Electrónico' : 'Llamada IA',
+          canalId: isVacunacionesOnly ? 'sms' : 'call_ia',
           estado,
           intentos: estado === 'Confirmada' ? 1 : estado === 'Reagendada' ? 2 : 0,
           pacienteId: p.patient_id,

@@ -120,18 +120,18 @@ export default function MultichannelReportHeader({ matrixData, loading = false }
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-500/40">
                 <Layers className="w-3 h-3" />
-                Cursos de Vida (A - G)
+                Cursos de Vida (A - H)
               </span>
               <h3 className="text-sm font-black text-slate-900 dark:text-white">
                 Reporte de Emisiones Multicanal por Curso de Vida
               </h3>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-300 mt-1">
-              Desglose exacto en BD SADI ({(matrixData?.realPatientsCount ?? 0).toLocaleString('es-CO')} pacientes) por los 7 Cursos de Vida oficiales. Cada paciente pertenece únicamente a 1 Curso de Vida, por lo que los totales cuadran al 100% con el volumen real del hospital.
+              Desglose exacto en BD SADI ({(matrixData?.realPatientsCount ?? 0).toLocaleString('es-CO')} pacientes) por los 6 Cursos cronológicos (A-F) más los 2 Cursos transversales: G. Preventivo de la Mujer (RIAMP) y H. Vacunaciones (PAI · SMS y Correo).
             </p>
           </div>
           <span className="shrink-0 inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60">
-            1 Curso único por paciente
+            A-F por edad · G y H transversales
           </span>
         </div>
 

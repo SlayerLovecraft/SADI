@@ -505,7 +505,7 @@ export default function HistogramPage() {
             rows={consolidatedRows}
             weeks={weeks}
             loading={loading}
-            accentBadge="Consolidado · 7 Cursos de Vida"
+            accentBadge="Consolidado · 8 Cursos de Vida"
             emptyMessage="Sin cursos de vida disponibles para este usuario."
             onCellEnter={handleCellEnter}
             onCellMove={handleCellMove}

@@ -88,9 +88,10 @@ const DoctorDashboardPage = () => {
 
       let scopeTotal = Number(pageRes?.totalCount || 0);
       if (statsRes?.success) {
+        const totalPop = Number(statsRes.totalPatients || 0);
         if (docCursos.length === 0) scopeTotal = 0;
-        else if (docCursos.includes('todos')) scopeTotal = Number(statsRes.totalPatients || 0);
-        else {
+        else if (docCursos.includes('todos') || docCursos.includes('vacunaciones')) scopeTotal = totalPop;
+        else if (scopeTotal === 0) {
           const seen = new Set();
           let sum = 0;
           docCursos.forEach((rk) => {
@@ -100,7 +101,7 @@ const DoctorDashboardPage = () => {
               sum += Number(statsRes.byCurso?.[ck] || 0);
             }
           });
-          scopeTotal = sum;
+          scopeTotal = totalPop > 0 ? Math.min(sum, totalPop) : sum;
         }
         setDirectAssignedCount(Number(statsRes.byDoctorDirect?.[String(docId)] || 0));
       } else {

@@ -49,9 +49,20 @@ export const CURSOS_DE_VIDA_3280 = [
   {
     id: 'materno_perinatal',
     nombre: 'Ruta Materno Perinatal (RIAMP)',
-    rango: 'Gestación, Parto y Puerperio (0 a 40 sem + 42 días)',
+    rango: 'Gestación, Parto y Puerperio · Transversal (+ Curso por edad)',
     color: 'rose',
-    descripcion: 'Atención prenatal integral, ecografías genéticas/detalle, tamizaje preeclampsia, diabetes gestacional, EGB y parto humanizado.'
+    isTransversal: true,
+    descripcion: 'Atención prenatal integral, ecografías, tamizaje preeclampsia, diabetes gestacional y EGB. Las mujeres en RIAMP permanecen simultáneamente en su Curso de Vida según edad.'
+  },
+  {
+    id: 'vacunaciones',
+    nombre: 'Vacunaciones',
+    rango: 'Todos los pacientes (Primera Infancia a Vejez) · SMS y Correo',
+    color: 'teal',
+    isTransversal: true,
+    solo_recordatorio_sms_email: true,
+    canales_permitidos: ['sms', 'email'],
+    descripcion: 'Esquema Nacional PAI transversal para TODOS los pacientes desde Primera Infancia hasta Vejez. Recordatorios exclusivos por SMS y Correo Electrónico a cargo de 1 profesional de enfermería.'
   }
 ];
 
@@ -205,19 +216,6 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Toma de presión arterial con manguito adecuado al brazo del menor y percentilación según edad, sexo y talla (tabla AAP).',
     canal_recomendado: 'call_ia',
     guion_ia_base: 'Hola, te habla el Agente de Salud SADI. El tamizaje de presión arterial en {paciente} nos ayuda a detectar sobrepeso y cuidar su salud a tiempo.'
-  },
-  {
-    id: '3280-INF-VACUNACION-VPH',
-    curso_vida: 'infancia',
-    nombre: 'Vacunación contra el Virus del Papiloma Humano (VPH)',
-    categoria: 'Protección Específica',
-    codigo_procedimiento: '993122',
-    frecuencia: 'A partir de los 9 años (esquema nacional PAI)',
-    profesional: 'Enfermería PAI',
-    pagina_resolucion: 136,
-    descripcion: 'Inmunización contra los genotipos oncogénicos 16 y 18 del VPH para erradicar el riesgo futuro de cáncer de cuello uterino.',
-    canal_recomendado: 'whatsapp',
-    guion_ia_base: 'Vacunación SADI: {paciente} ha alcanzado la edad para recibir su dosis de vacuna contra el VPH. Protege su futuro hoy.'
   },
 
   // --------------------------------------------------------------------------
@@ -469,19 +467,6 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     canal_recomendado: 'call_ia',
     guion_ia_base: 'Hola {paciente}, tu tranquilidad y alegría cotidiana son esenciales para nosotros. El equipo de salud mental de SADI está para escucharte y apoyarte.'
   },
-  {
-    id: '3280-VEJ-VACUNACION',
-    curso_vida: 'vejez',
-    nombre: 'Vacunación del Adulto Mayor (Influenza Estacional y Neumococo)',
-    categoria: 'Protección Específica',
-    codigo_procedimiento: '993130',
-    frecuencia: 'Influenza anual y Neumococo según esquema',
-    profesional: 'Enfermería PAI',
-    pagina_resolucion: 195,
-    descripcion: 'Inmunización respiratoria para prevenir neumonías graves y hospitalizaciones en época de picos respiratorios.',
-    canal_recomendado: 'whatsapp',
-    guion_ia_base: 'SADI Vacunas: La vacuna antigripal para la temporada actual ya está disponible para ti sin costo ni fila. Te esperamos en tu IPS.'
-  },
 
   // --------------------------------------------------------------------------
   // 7. RUTA MATERNO PERINATAL (RIAMP)
@@ -576,6 +561,95 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Control de placa bacteriana y gingivitis gravídica, evitando la translocación bacteriana vinculada a parto prematuro y bajo peso al nacer.',
     canal_recomendado: 'sms',
     guion_ia_base: 'Salud Oral Gestante: Protege tu encías y a tu bebé. Reclama tu turno odontológico de la Res. 3280 sin costo en tu centro médico.'
+  },
+
+  // --------------------------------------------------------------------------
+  // 8. VACUNACIONES (ESQUEMA PAI 2026 TRANSVERSAL: PRIMERA INFANCIA A VEJEZ · SMS Y CORREO)
+  // Fuente oficial: documents/ESQUEMA PAI 2026 vr2.pdf (Colombia · Distrito Santiago de Cali)
+  // --------------------------------------------------------------------------
+  {
+    id: '3280-VAC-PRIMERA-INFANCIA',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Primera Infancia (RN a 5 años)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993120',
+    frecuencia: 'RN (BCG, HepB 12h), 2-4-6m (Pentavalente, VIP, Rotavirus, Neumococo), 6-7m (Influenza), 12m (SRP, Varicela, HepA, Neumococo, Fiebre Amarilla), 18m y 5 años (DTP, VIP, SRP/Varicela)',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 123,
+    descripcion: 'Recordatorio del Esquema Nacional PAI 2026 para Primera Infancia (0 a 5 años) y puesta al día sin reiniciar esquemas en población sin antecedente vacunal.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 SADI: Verifica y completa el esquema de vacunación infantil de {paciente} (BCG, Pentavalente, VIP, SRP, Varicela, Influenza y Fiebre Amarilla) en el punto PAI de tu IPS sin costo.'
+  },
+  {
+    id: '3280-VAC-INFANCIA-VPH',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Infancia y Adolescencia (VPH 9 a 17 años y Puesta al Día)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993122',
+    frecuencia: 'VPH dosis única (9 a 17 años), SRP hasta 10a 11m, Varicela (cohorte >= jul 2014), HepA (cohorte >= ene 2012) y Fiebre Amarilla',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 136,
+    descripcion: 'Inmunización contra Virus del Papiloma Humano (VPH dosis única de 9 a 17 años) y cierre de brechas escolares sin reiniciar esquemas.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 SADI: {paciente} cuenta con disponibilidad gratuita de su dosis única contra el VPH (9 a 17 años) y refuerzos escolares en tu IPS. Lleva su carné de vacunación.'
+  },
+  {
+    id: '3280-VAC-MEF-TD',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Mujeres en Edad Fértil (MEF 10 a 49 años · Td 5 Dosis)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993125',
+    frecuencia: 'Toxoide Tetánico y Diftérico (Td): 5 dosis (Td1 día 0, Td2 al mes, Td3 a 6m, Td4 al año, Td5 al año) y refuerzo cada 10 años',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 145,
+    descripcion: 'Esquema de 5 dosis de Toxoide Tetánico y Diftérico del adulto (Td) para mujeres de 10 a 49 años (prevención de tétanos accidental y neonatal) + Fiebre Amarilla.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, mantén completo tu esquema gratuito de Toxoide Tetánico y Diftérico (Td) en el punto PAI de tu IPS.'
+  },
+  {
+    id: '3280-VAC-GESTANTES-RIAMP',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Gestantes (Influenza Sem 14+, TdaP Sem 20-36, VSR Sem 28-36 y COVID-19)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993128',
+    frecuencia: 'Influenza anual desde semana 14; TdaP única por embarazo (semanas 20 a 36); VSR Virus Sincitial Respiratorio (semanas 28 a 36); COVID-19',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 267,
+    descripcion: 'Inmunización materna integral PAI 2026: Influenza estacional (sem 14+), TdaP acelular (sem 20-36), VSR Virus Sincitial Respiratorio (sem 28-36) y COVID-19.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 Gestantes SADI: Hola {paciente}, recuerda aplicar tus vacunas gratuitas de embarazo (Influenza desde sem 14, TdaP sem 20-36 y VSR sem 28-36) en tu IPS para protegerte a ti y a tu bebé.'
+  },
+  {
+    id: '3280-VAC-ADULTEZ',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Juventud y Adultez (Fiebre Amarilla, Td y Post-Exposición)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993126',
+    frecuencia: 'Fiebre Amarilla dosis única (emergencia sanitaria / zonas riesgo), Td refuerzo cada 10 años, Influenza grupos de riesgo y Antirrábica post-exposición (días 0, 3, 7, 14)',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 158,
+    descripcion: 'Actualización del esquema de vacunación en jóvenes y adultos (18 a 59 años): Fiebre Amarilla, refuerzo Td decenal, Hepatitis B y esquema antirrábico post-exposición.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, revisa y actualiza tu esquema gratuito de vacunación de adulto (Fiebre Amarilla, refuerzo Td e Influenza) en tu IPS.'
+  },
+  {
+    id: '3280-VAC-VEJEZ',
+    curso_vida: 'vacunaciones',
+    nombre: 'Esquema PAI 2026 · Adulto Mayor 60+ años (Influenza Anual y Fiebre Amarilla en Riesgo)',
+    categoria: 'Vacunación PAI 2026',
+    codigo_procedimiento: '993130',
+    frecuencia: 'Influenza estacional dosis única anual en 60+ años; Fiebre Amarilla si vive o transita por zonas de alto/muy alto riesgo; refuerzo Neumococo',
+    profesional: 'Enfermería PAI',
+    pagina_resolucion: 195,
+    descripcion: 'Inmunización respiratoria prioritaria del adulto mayor (60+ años) con Influenza estacional anual y cobertura de Fiebre Amarilla en zonas de riesgo.',
+    canal_recomendado: 'sms',
+    canales_permitidos: ['sms', 'email'],
+    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, tu vacuna anual contra la Influenza estacional para mayores de 60 años ya está disponible sin costo en el punto PAI de tu IPS.'
   }
 ];
 

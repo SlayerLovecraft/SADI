@@ -388,18 +388,18 @@ const ReportsPage = () => {
               )}
             </div>
 
-            {/* 1. SELECT CURSO DE VIDA (A - G) */}
+            {/* 1. SELECT CURSO DE VIDA (A - H) */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                 <span>1. Curso de Vida:</span>
-                <span className="text-[10px] font-mono text-teal-700 dark:text-teal-400 font-semibold">7 Cursos (A - G)</span>
+                <span className="text-[10px] font-mono text-teal-700 dark:text-teal-400 font-semibold">8 Cursos (A - H)</span>
               </label>
               <select
                 value={selectedCursoVida}
                 onChange={(e) => setSelectedCursoVida(e.target.value)}
                 className={FILTER_SELECT_CLASS}
               >
-                <option value="todos">Todos los Cursos de Vida (A - G)</option>
+                <option value="todos">Todos los Cursos de Vida (A - H)</option>
                 {PROGRAMAS_3280.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.id}. {p.nombre} ({p.rango})

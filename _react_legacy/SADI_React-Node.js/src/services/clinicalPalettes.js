@@ -82,13 +82,25 @@ export const CURSOS_VIDA_PALETTE = {
     id: 'G',
     key: 'preventivo_mujer',
     nombre: 'Preventivo de la Mujer',
-    rango: 'Materno-Perinatal / RIAMP',
+    rango: 'Materno-Perinatal / RIAMP · Transversal',
     colorHex: '#E11D48', // Rose-600
     bgClass: 'bg-rose-600',
     bgSoft: 'bg-rose-50 dark:bg-rose-950/50',
     textClass: 'text-rose-700 dark:text-rose-300',
     borderClass: 'border-rose-300 dark:border-rose-800/60',
     badgeClass: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800',
+  },
+  H: {
+    id: 'H',
+    key: 'vacunaciones',
+    nombre: 'Vacunaciones',
+    rango: 'PAI · Todos los cursos (SMS y Correo)',
+    colorHex: '#0D9488', // Teal-600
+    bgClass: 'bg-teal-600',
+    bgSoft: 'bg-teal-50 dark:bg-teal-950/50',
+    textClass: 'text-teal-700 dark:text-teal-300',
+    borderClass: 'border-teal-300 dark:border-teal-800/60',
+    badgeClass: 'bg-teal-100 text-teal-900 border-teal-300 dark:bg-teal-950/60 dark:text-teal-200 dark:border-teal-800',
   },
 };
 
@@ -232,7 +244,8 @@ export function getCursoVidaPalette(keyOrId) {
   const upper = String(keyOrId).toUpperCase().trim();
   if (CURSOS_VIDA_PALETTE[upper]) return CURSOS_VIDA_PALETTE[upper];
   const low = String(keyOrId).toLowerCase().trim();
-  if (low === 'materno_perinatal') return CURSOS_VIDA_PALETTE.G;
+  if (low === 'materno_perinatal' || low === 'preventivo_mujer') return CURSOS_VIDA_PALETTE.G;
+  if (low === 'vacunaciones' || low === 'vacunacion' || low === 'pai') return CURSOS_VIDA_PALETTE.H;
   for (const k in CURSOS_VIDA_PALETTE) {
     const item = CURSOS_VIDA_PALETTE[k];
     if (item.key === low || item.nombre.toLowerCase() === low) return item;

@@ -93,7 +93,8 @@ const DoctorPatientsPage = () => {
         if (!active || !statsRes?.success) return;
 
         let sTotal = 0;
-        if (docCursos.includes('todos')) sTotal = Number(statsRes.totalPatients || 0);
+        const totalPop = Number(statsRes.totalPatients || 0);
+        if (docCursos.includes('todos') || docCursos.includes('vacunaciones')) sTotal = totalPop;
         else {
           const seen = new Set();
           docCursos.forEach((rk) => {
@@ -103,6 +104,7 @@ const DoctorPatientsPage = () => {
               sTotal += Number(statsRes.byCurso?.[ck] || 0);
             }
           });
+          if (totalPop > 0) sTotal = Math.min(sTotal, totalPop);
         }
         setScopeTotalCount(sTotal);
         setDirectTotalCount(Number(statsRes.byDoctorDirect?.[String(docId)] || 0));

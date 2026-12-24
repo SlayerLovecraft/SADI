@@ -1,8 +1,13 @@
 // ==============================================================================
-// cursoVidaConfig.js - CONFIGURACIÓN CENTRALIZADA DE 7 CURSOS DE VIDA RES. 3280
-// Cursos oficiales A-G (Primera Infancia, Infancia, Adolescencia, Juventud,
-// Adultez, Vejez, Preventivo de la Mujer / Materno-Perinatal).
-// Planificación Familiar, Vacunación PAI y Salud Oral pertenecen a Grupos de Riesgo.
+// cursoVidaConfig.js - CONFIGURACIÓN CENTRALIZADA DE 8 CURSOS DE VIDA RES. 3280
+// - 6 Cursos cronológicos por edad (A-F): Primera Infancia, Infancia, Adolescencia,
+//   Juventud, Adultez, Vejez (NUNCA sobrescritos por gestación o RIAMP).
+// - 2 Cursos transversales multi-membresía (G y H):
+//     G. Preventivo de la Mujer / Ruta Materno Perinatal (RIAMP): toda mujer en
+//        RIAMP permanece simultáneamente en su curso de vida según su edad.
+//     H. Vacunaciones (PAI): TODOS los pacientes desde Primera Infancia hasta
+//        Vejez; siempre recordatorios por SMS y Correo Electrónico, a cargo de
+//        1 solo Enfermero o Enfermera exclusivo por hospital.
 // ==============================================================================
 
 export const CURSO_VIDA_CONFIG = {
@@ -107,24 +112,41 @@ export const CURSO_VIDA_CONFIG = {
     key: 'preventivo_mujer',
     letra: 'G',
     nombre: 'Preventivo de la Mujer',
-    rango: 'Materno-Perinatal / RIAMP',
+    rango: 'Ruta Materno Perinatal (RIAMP) · + Curso por edad',
     colorHex: '#E11D48',
     gradient: 'from-rose-600 via-rose-700 to-pink-900',
     bannerBorder: 'border-rose-400/40',
     badge: 'bg-rose-100 text-rose-950 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800',
     pill: 'bg-white/20 text-rose-100 border-white/30',
+    isTransversal: true,
   },
   materno_perinatal: {
     id: 'materno_perinatal',
     key: 'preventivo_mujer',
     letra: 'G',
     nombre: 'Preventivo de la Mujer',
-    rango: 'Materno-Perinatal / RIAMP',
+    rango: 'Ruta Materno Perinatal (RIAMP) · + Curso por edad',
     colorHex: '#E11D48',
     gradient: 'from-rose-600 via-rose-700 to-pink-900',
     bannerBorder: 'border-rose-400/40',
     badge: 'bg-rose-100 text-rose-950 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800',
     pill: 'bg-white/20 text-rose-100 border-white/30',
+    isTransversal: true,
+  },
+  vacunaciones: {
+    id: 'vacunaciones',
+    key: 'vacunaciones',
+    letra: 'H',
+    nombre: 'Vacunaciones',
+    rango: 'PAI · Todos los cursos (SMS y Correo)',
+    colorHex: '#0D9488',
+    gradient: 'from-teal-600 via-teal-700 to-emerald-900',
+    bannerBorder: 'border-teal-400/40',
+    badge: 'bg-teal-100 text-teal-950 border-teal-300 dark:bg-teal-950 dark:text-teal-200 dark:border-teal-800',
+    pill: 'bg-white/20 text-teal-100 border-white/30',
+    isTransversal: true,
+    channelsOnly: ['sms', 'email'],
+    exclusiveSingleNurse: true,
   },
 };
 
@@ -137,6 +159,7 @@ export const CURSOS_VIDA_LIST = [
   CURSO_VIDA_CONFIG.adultez,
   CURSO_VIDA_CONFIG.vejez,
   CURSO_VIDA_CONFIG.preventivo_mujer,
+  CURSO_VIDA_CONFIG.vacunaciones,
 ];
 
 export const ALL_7_CURSOS_IDS = [
@@ -149,6 +172,14 @@ export const ALL_7_CURSOS_IDS = [
   'preventivo_mujer',
 ];
 
+export const ALL_8_CURSOS_IDS = [
+  ...ALL_7_CURSOS_IDS,
+  'vacunaciones',
+];
+
+export const TRANSVERSAL_CURSOS_IDS = ['preventivo_mujer', 'vacunaciones'];
+export const VACUNACIONES_ALLOWED_CHANNELS = ['sms', 'email'];
+
 export const CURSO_KEY_TO_CODE = {
   primera_infancia: 'A',
   infancia: 'B',
@@ -157,6 +188,7 @@ export const CURSO_KEY_TO_CODE = {
   adultez: 'E',
   vejez: 'F',
   preventivo_mujer: 'G',
+  vacunaciones: 'H',
 };
 
 export const CURSO_CODE_TO_KEY = {
@@ -167,6 +199,7 @@ export const CURSO_CODE_TO_KEY = {
   E: 'adultez',
   F: 'vejez',
   G: 'preventivo_mujer',
+  H: 'vacunaciones',
 };
 
 export function normalizeCursosArray(raw) {
@@ -187,10 +220,15 @@ export function normalizeCursosArray(raw) {
   const seen = new Set();
   const out = [];
   for (const item of list) {
-    const v = String(item || '').trim();
+    const v = String(item || '').trim().toLowerCase();
     if (v && v !== 'sin_asignacion' && !seen.has(v)) {
-      if (v === 'todos' || CURSO_KEY_TO_CODE[v] || v === 'materno_perinatal') {
-        const mapped = v === 'materno_perinatal' ? 'preventivo_mujer' : v;
+      if (v === 'todos' || CURSO_KEY_TO_CODE[v] || v === 'materno_perinatal' || v === 'vacunacion' || v === 'pai') {
+        const mapped =
+          v === 'materno_perinatal'
+            ? 'preventivo_mujer'
+            : v === 'vacunacion' || v === 'pai'
+              ? 'vacunaciones'
+              : v;
         if (!seen.has(mapped)) {
           seen.add(mapped);
           out.push(mapped);
@@ -206,7 +244,8 @@ export function getDoctorLifeCourseTheme(cursosAsignados) {
   if (cursos.length === 0) {
     return CURSO_VIDA_CONFIG.sin_asignacion;
   }
-  if (cursos.includes('todos') || cursos.length >= 7) {
+  const coreCursos = cursos.filter((c) => c !== 'todos' && c !== 'sin_asignacion' && c !== 'vacunaciones');
+  if (cursos.includes('todos') || coreCursos.length >= 7) {
     return CURSO_VIDA_CONFIG.todos;
   }
   const first = cursos.find((c) => c !== 'todos' && c !== 'sin_asignacion') || cursos[0];
@@ -218,8 +257,12 @@ export function formatCursosVidaLabel(cursosAsignados) {
   if (cursos.length === 0) {
     return 'Sin Asignación';
   }
-  if (cursos.includes('todos') || cursos.length >= 7) {
-    return 'Todos los Cursos de Vida (A - G)';
+  const hasVac = cursos.includes('vacunaciones');
+  const coreCursos = cursos.filter((c) => c !== 'todos' && c !== 'sin_asignacion' && c !== 'vacunaciones');
+  if (cursos.includes('todos') || coreCursos.length >= 7) {
+    return hasVac
+      ? 'Todos los Cursos (A - G) + H. Vacunaciones (PAI)'
+      : 'Todos los Cursos de Vida (A - G)';
   }
   return cursos
     .filter((c) => c !== 'todos' && c !== 'sin_asignacion')
@@ -244,7 +287,7 @@ export function canonicalizeCursoKey(raw) {
   const upper = norm.toUpperCase();
   if (CURSO_CODE_TO_KEY[upper]) return CURSO_CODE_TO_KEY[upper];
 
-  const codePrefixMatch = norm.match(/^([a-g])(?:\.| -|:|\s|$)/);
+  const codePrefixMatch = norm.match(/^([a-h])(?:\.| -|:|\s|$)/);
   if (codePrefixMatch) {
     const code = codePrefixMatch[1].toUpperCase();
     if (CURSO_CODE_TO_KEY[code]) return CURSO_CODE_TO_KEY[code];
@@ -253,7 +296,11 @@ export function canonicalizeCursoKey(raw) {
   const snake = norm.replace(/[\s-]+/g, '_');
   if (CURSO_KEY_TO_CODE[snake]) return snake;
   if (snake === 'materno_perinatal') return 'preventivo_mujer';
+  if (snake === 'vacunacion' || snake === 'pai' || snake === 'esquema_pai') return 'vacunaciones';
 
+  if (norm.includes('vacun') || /\bpai\b/.test(norm) || norm.includes('inmuniz')) {
+    return 'vacunaciones';
+  }
   if (
     norm.includes('preventivo') ||
     norm.includes('mujer') ||
@@ -291,7 +338,15 @@ export function getAllowedCursoKeysForUser(user) {
   const allCodes = Object.values(CURSO_KEY_TO_CODE);
 
   if (!user) {
-    return { restricted: true, hasAll: false, keys: [], keySet: new Set(), codeSet: new Set() };
+    return {
+      restricted: true,
+      hasAll: false,
+      hasVacunaciones: false,
+      isVacunacionesOnly: false,
+      keys: [],
+      keySet: new Set(),
+      codeSet: new Set(),
+    };
   }
 
   const role = String(user.role || '').toLowerCase().trim();
@@ -300,6 +355,8 @@ export function getAllowedCursoKeysForUser(user) {
     return {
       restricted: false,
       hasAll: true,
+      hasVacunaciones: true,
+      isVacunacionesOnly: false,
       keys: allKeys,
       keySet: new Set(allKeys),
       codeSet: new Set(allCodes),
@@ -309,13 +366,13 @@ export function getAllowedCursoKeysForUser(user) {
   const rawList = normalizeCursosArray(user.cursos_vida_asignados);
   const canonicalKeys = [];
   const seen = new Set();
-  let hasAll = false;
+  let hasTodosFlag = false;
 
   for (const item of rawList) {
     const canon = canonicalizeCursoKey(item);
     if (canon === 'todos') {
-      hasAll = true;
-      break;
+      hasTodosFlag = true;
+      continue;
     }
     if (canon && CURSO_KEY_TO_CODE[canon] && !seen.has(canon)) {
       seen.add(canon);
@@ -323,20 +380,26 @@ export function getAllowedCursoKeysForUser(user) {
     }
   }
 
-  if (hasAll || canonicalKeys.length >= 7) {
-    return {
-      restricted: false,
-      hasAll: true,
-      keys: allKeys,
-      keySet: new Set(allKeys),
-      codeSet: new Set(allCodes),
-    };
+  if (hasTodosFlag) {
+    // 'todos' habilita los 7 cursos A-G; H (Vacunaciones) es exclusivo de 1 solo enfermero/a si lo tiene asignado
+    for (const k of ALL_7_CURSOS_IDS) {
+      if (!seen.has(k)) {
+        seen.add(k);
+        canonicalKeys.push(k);
+      }
+    }
   }
+
+  const hasVacunaciones = seen.has('vacunaciones');
+  const isVacunacionesOnly = canonicalKeys.length === 1 && canonicalKeys[0] === 'vacunaciones';
+  const hasAll = canonicalKeys.length >= ALL_8_CURSOS_IDS.length;
 
   const codeSet = new Set(canonicalKeys.map((k) => CURSO_KEY_TO_CODE[k]).filter(Boolean));
   return {
-    restricted: true,
-    hasAll: false,
+    restricted: !hasAll,
+    hasAll,
+    hasVacunaciones,
+    isVacunacionesOnly,
     keys: canonicalKeys,
     keySet: new Set(canonicalKeys),
     codeSet,
@@ -416,24 +479,27 @@ function computeAgeFromDate(birthdate) {
 }
 
 /**
- * Clasifica un paciente estrictamente en uno de los 7 Cursos de Vida (A - G).
+ * Determina si el paciente pertenece a la Ruta Materno Perinatal (RIAMP) / G. Preventivo de la Mujer
+ * (transversal: NO reemplaza su Curso de Vida por edad A-F).
  */
-export function classifyPatientCursoVidaKey(patient) {
-  if (!patient) return 'adultez';
+export function isPatientInPreventivoMujer(patient) {
+  if (!patient) return false;
+  if (patient.es_gestante === true || patient.is_riamp === true) return true;
 
   const explicitKey = canonicalizeCursoKey(patient.curso_vida_key || patient.cursoVidaId);
-  if (explicitKey && explicitKey === 'preventivo_mujer') {
-    return 'preventivo_mujer';
-  }
+  if (explicitKey === 'preventivo_mujer') return true;
 
   const rawCurso = patient.curso_vida || patient.cursoVida || patient.ciclo_vida || patient.grupo_vida || '';
   const normCurso = normalizePlainText(rawCurso);
-
-  if (normCurso.includes('mujer') || normCurso.includes('materno') || normCurso.includes('gestan') || normCurso === 'g') {
-    return 'preventivo_mujer';
+  if (
+    normCurso.includes('mujer') ||
+    normCurso.includes('materno') ||
+    normCurso.includes('gestan') ||
+    normCurso.includes('riamp') ||
+    normCurso === 'g'
+  ) {
+    return true;
   }
-
-  if (patient.es_gestante === true) return 'preventivo_mujer';
 
   const pProg = normalizePlainText(patient.program || patient.programa || patient.program_raw || '');
   if (
@@ -445,10 +511,41 @@ export function classifyPatientCursoVidaKey(patient) {
       pProg.includes('riamp') ||
       pProg.includes('preventivo de la mujer'))
   ) {
-    return 'preventivo_mujer';
+    return true;
   }
 
-  // Cálculo prioritario por edad cronológica si hay fecha de nacimiento
+  const rawRiesgos = [];
+  if (Array.isArray(patient.grupos_riesgo)) rawRiesgos.push(...patient.grupos_riesgo);
+  if (Array.isArray(patient.gruposRiesgo)) rawRiesgos.push(...patient.gruposRiesgo);
+  if (patient.grupo_riesgo) rawRiesgos.push(patient.grupo_riesgo);
+  if (patient.grupoRiesgo) rawRiesgos.push(patient.grupoRiesgo);
+
+  for (const r of rawRiesgos) {
+    const rn = normalizePlainText(typeof r === 'object' ? (r?.nombre || r?.codigo || '') : r);
+    if (
+      rn &&
+      (rn.includes('materno') ||
+        rn.includes('gestan') ||
+        rn.includes('prenatal') ||
+        rn.includes('riamp') ||
+        rn.includes('preventivo de la mujer'))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Clasifica el Curso de Vida cronológico principal del paciente (A - F) según su edad real.
+ * Las mujeres en G. Preventivo de la Mujer (RIAMP) conservan SIEMPRE su curso de vida por edad
+ * (ej. 25 años -> 'juventud'), y adicionalmente pertenecen a 'preventivo_mujer' y 'vacunaciones'.
+ */
+export function classifyPatientCursoVidaKey(patient) {
+  if (!patient) return 'adultez';
+
+  // 1. Cálculo prioritario por edad cronológica si hay fecha de nacimiento o edad explícita
   let age = computeAgeFromDate(
     patient.birthdate || patient.fecha_nacimiento || patient.birth_date || patient.fechaNacimiento
   );
@@ -465,7 +562,12 @@ export function classifyPatientCursoVidaKey(patient) {
     return 'vejez';
   }
 
+  // 2. Respaldo por texto explícito de curso de vida cronológico si no existe fecha de nacimiento
+  const rawCurso = patient.curso_vida || patient.cursoVida || patient.ciclo_vida || patient.grupo_vida || '';
+  const normCurso = normalizePlainText(rawCurso);
+  const pProg = normalizePlainText(patient.program || patient.programa || patient.program_raw || '');
   const lifeText = normCurso || pProg;
+
   if (lifeText.includes('primera') || lifeText === 'a' || lifeText.includes('0 a 5')) return 'primera_infancia';
   if ((lifeText.includes('infancia') && !lifeText.includes('primera')) || lifeText === 'b' || lifeText.includes('6 a 11')) return 'infancia';
   if (lifeText.includes('adolesc') || lifeText === 'c' || lifeText.includes('12 a 17')) return 'adolescencia';
@@ -473,7 +575,41 @@ export function classifyPatientCursoVidaKey(patient) {
   if (lifeText.includes('adult') || lifeText === 'e' || lifeText.includes('29 a 59')) return 'adultez';
   if (lifeText.includes('vej') || lifeText.includes('mayor') || lifeText.includes('geriatr') || lifeText === 'f' || lifeText.includes('60')) return 'vejez';
 
+  if (isPatientInPreventivoMujer(patient)) return 'preventivo_mujer';
+
   return 'adultez';
+}
+
+/**
+ * Retorna TODOS los Cursos de Vida a los que pertenece el paciente:
+ *  1) Su Curso de Vida cronológico según edad (A - F).
+ *  2) 'preventivo_mujer' (G · RIAMP) si es gestante o está en Preventivo de la Mujer.
+ *  3) 'vacunaciones' (H · PAI) por defecto para TODOS los pacientes (Primera Infancia a Vejez).
+ */
+export function getPatientCursoVidaKeys(patient) {
+  if (!patient) return ['adultez', 'vacunaciones'];
+  const keys = [];
+  const primary = classifyPatientCursoVidaKey(patient);
+  if (primary && !keys.includes(primary)) {
+    keys.push(primary);
+  }
+  if (isPatientInPreventivoMujer(patient) && !keys.includes('preventivo_mujer')) {
+    keys.push('preventivo_mujer');
+  }
+  if (!keys.includes('vacunaciones')) {
+    keys.push('vacunaciones');
+  }
+  return keys;
+}
+
+/**
+ * Verifica si un paciente pertenece a un Curso de Vida dado (soporta A-F, G RIAMP y H Vacunaciones).
+ */
+export function patientBelongsToCurso(patient, cursoIdOrCode) {
+  const canon = canonicalizeCursoKey(cursoIdOrCode);
+  if (!canon) return false;
+  if (canon === 'todos' || canon === 'vacunaciones') return true;
+  return getPatientCursoVidaKeys(patient).includes(canon);
 }
 
 export const MINOR_CURSO_KEYS = new Set(['primera_infancia', 'infancia', 'adolescencia']);

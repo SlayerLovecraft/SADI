@@ -1,6 +1,7 @@
 import {
   normalizeCursosArray,
   classifyPatientCursoVidaKey,
+  getPatientCursoVidaKeys,
   getAllowedCursoKeysForUser,
   canonicalizeCursoKey,
   CURSO_KEY_TO_CODE,
@@ -207,9 +208,10 @@ export const isPatientAssignedToDoctor = (patient, doctorUser) => {
   const access = getAllowedCursoKeysForUser(doctorUser);
   if (!access.restricted) return true;
   if (access.keys.length === 0) return false;
+  if (access.keySet.has('vacunaciones')) return true;
 
-  const canonicalCurso = canonicalizeCursoKey(classifyPatientCursoVidaKey(patient));
-  return Boolean(canonicalCurso && access.keySet.has(canonicalCurso));
+  const patientCursos = getPatientCursoVidaKeys(patient);
+  return patientCursos.some((k) => access.keySet.has(k));
 };
 
 export const isPatientUniquelyAssignedToDoctor = (patient, doctor) => {

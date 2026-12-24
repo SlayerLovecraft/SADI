@@ -9,6 +9,8 @@ import {
   isMinorCursoVidaABC,
   getTimeOfDayGreeting,
   buildMinorAcudienteOpening,
+  patientBelongsToCurso,
+  VACUNACIONES_ALLOWED_CHANNELS,
 } from '@/services/cursoVidaConfig';
 import { isPatientAssignedToDoctor } from '@/pages/doctor/doctorUtils';
 import { 
@@ -105,11 +107,11 @@ export default function Rias3280ManagementPage() {
       }
       const statsRes = await statsPromise;
       if (statsRes?.success) {
-        if (!doctorAccess.restricted) {
+        if (!doctorAccess.restricted || doctorAccess.keys.includes('vacunaciones')) {
           setRealCohortTotal(Number(statsRes.totalPatients || list.length));
         } else {
           const sum = doctorAccess.keys.reduce((acc, k) => acc + Number(statsRes.byCurso?.[k] || 0), 0);
-          setRealCohortTotal(sum);
+          setRealCohortTotal(Math.min(sum, Number(statsRes.totalPatients || sum)));
         }
       } else {
         setRealCohortTotal(list.length);
@@ -138,11 +140,27 @@ export default function Rias3280ManagementPage() {
     }
   };
 
-  // Cambiar canal sugerido al cambiar de programa
+  const isVacunacionesProgram = useMemo(() => {
+    if (!selectedProgram) return false;
+    return (
+      canonicalizeCursoKey(selectedProgram.curso_vida) === 'vacunaciones' ||
+      (Array.isArray(selectedProgram.canales_permitidos) &&
+        selectedProgram.canales_permitidos.every((c) => VACUNACIONES_ALLOWED_CHANNELS.includes(c)))
+    );
+  }, [selectedProgram]);
+
+  // Cambiar canal sugerido al cambiar de programa (Vacunaciones SIEMPRE SMS o Correo Electrónico)
   useEffect(() => {
-    if (selectedProgram) {
-      setSelectedChannel(selectedProgram.canal_recomendado || 'call_ia');
+    if (!selectedProgram) return;
+    const isVac =
+      canonicalizeCursoKey(selectedProgram.curso_vida) === 'vacunaciones' ||
+      (Array.isArray(selectedProgram.canales_permitidos) && !selectedProgram.canales_permitidos.includes('call_ia'));
+    if (isVac) {
+      setSelectedChannel((prev) => (prev === 'email' ? 'email' : 'sms'));
+      return;
     }
+    const rec = selectedProgram.canal_recomendado || 'call_ia';
+    setSelectedChannel(rec === 'whatsapp' && !CHANNEL_AVAILABILITY.whatsapp ? 'call_ia' : rec);
   }, [selectedProgram]);
 
   // Población, Cursos, Programas y LOGs restringidos por Cursos de Vida asignados al doctor
@@ -199,10 +217,14 @@ export default function Rias3280ManagementPage() {
     }
   }, [doctorAccess.restricted, visibleAllPrograms, visiblePatients, selectedProgram, selectedPatient]);
 
-  // Si cambia el programa y hay pacientes, sugerir uno del curso de vida del programa
+  // Si cambia el programa y hay pacientes, sugerir uno del curso de vida del programa (soporta multi-curso RIAMP y Vacunaciones)
   useEffect(() => {
     if (!selectedProgram || visiblePatients.length === 0) return;
-    const match = visiblePatients.find(p => canonicalizeCursoKey(p.curso_vida) === canonicalizeCursoKey(selectedProgram.curso_vida));
+    if (canonicalizeCursoKey(selectedProgram.curso_vida) === 'vacunaciones') {
+      if (!selectedPatient) setSelectedPatient(visiblePatients[0]);
+      return;
+    }
+    const match = visiblePatients.find((p) => patientBelongsToCurso(p, selectedProgram.curso_vida));
     if (match) {
       setSelectedPatient(match);
     }
@@ -284,6 +306,17 @@ export default function Rias3280ManagementPage() {
       birthdate: selectedPatient.fecha_nacimiento || selectedPatient.birthdate || null,
       direccion: selectedPatient.direccion || 'Santiago de Cali, Valle del Cauca'
     };
+
+    // Vacunaciones (PAI): siempre recordatorio por SMS o Correo Electrónico (nunca llamada)
+    if (isVacunacionesProgram && selectedChannel === 'call_ia') {
+      toast({
+        title: 'Canal exclusivo de Vacunaciones (PAI)',
+        description: 'Las atenciones de Vacunaciones se envían siempre por SMS o Correo Electrónico como recordatorio.',
+        variant: 'destructive',
+      });
+      setSelectedChannel('sms');
+      return;
+    }
 
     // Llamada real por voz (Puerto 13) con máquina de estados completa y descuento exacto en cupo de 500/día
     if (selectedChannel === 'call_ia') {
@@ -714,9 +747,22 @@ export default function Rias3280ManagementPage() {
                       <label className="block text-xs font-bold text-gray-700 dark:text-slate-300 mb-1">
                         Canal Automatizado:
                       </label>
+                      {isVacunacionesProgram && (
+                        <div className="mb-2 px-3 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 text-[11px] font-semibold text-teal-900 dark:text-teal-200 flex items-center gap-2">
+                          <Send className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span>
+                            <strong>Vacunaciones (PAI):</strong> aplica a todos los cursos (Primera Infancia a Vejez) exclusivamente por <strong>SMS y Correo Electrónico</strong> como recordatorio.
+                          </span>
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'call_ia', label: 'Llamada IA', icon: PhoneCall, available: CHANNEL_AVAILABILITY.call },
+                          {
+                            id: 'call_ia',
+                            label: isVacunacionesProgram ? 'Llamada IA (Solo SMS/Correo)' : 'Llamada IA',
+                            icon: PhoneCall,
+                            available: CHANNEL_AVAILABILITY.call && !isVacunacionesProgram,
+                          },
                           { id: 'sms', label: 'SMS', icon: Send, available: CHANNEL_AVAILABILITY.sms },
                           { id: 'email', label: 'Correo E-mail', icon: Mail, available: CHANNEL_AVAILABILITY.email },
                           { id: 'whatsapp', label: 'WhatsApp (N/D)', icon: MessageSquare, available: CHANNEL_AVAILABILITY.whatsapp },
@@ -728,7 +774,13 @@ export default function Rias3280ManagementPage() {
                               key={ch.id}
                               type="button"
                               disabled={!ch.available}
-                              title={!ch.available ? 'Canal aún no disponible en esta versión de SADI' : ch.label}
+                              title={
+                                ch.id === 'call_ia' && isVacunacionesProgram
+                                  ? 'Vacunaciones (PAI) opera exclusivamente por SMS y Correo Electrónico como recordatorio'
+                                  : !ch.available
+                                    ? 'Canal aún no disponible en esta versión de SADI'
+                                    : ch.label
+                              }
                               onClick={() => ch.available && setSelectedChannel(ch.id)}
                               className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                                 !ch.available

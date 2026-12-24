@@ -36,6 +36,7 @@ import {
   CURSO_VIDA_CONFIG, 
   CURSOS_VIDA_LIST, 
   ALL_7_CURSOS_IDS,
+  ALL_8_CURSOS_IDS,
   getDoctorLifeCourseTheme, 
   formatCursosVidaLabel,
   canonicalizeCursoKey
@@ -312,10 +313,12 @@ export default function DoctorsPage() {
   const openPermissionsModal = (staff) => {
     setSelectedStaff(staff);
     const raw = staff.cursos_vida_asignados;
-    let cursos = Array.isArray(raw) ? raw.filter((id) => id === 'todos' || ALL_7_CURSOS_IDS.includes(id)) : [];
-    // Si contiene 'todos' o los 7, expandir explícitamente a los 7 cursos oficiales (A - G)
-    if (cursos.includes('todos') || cursos.length >= ALL_7_CURSOS_IDS.length) {
-      cursos = ['todos', ...ALL_7_CURSOS_IDS];
+    let cursos = Array.isArray(raw) ? raw.filter((id) => id === 'todos' || ALL_8_CURSOS_IDS.includes(id)) : [];
+    const hasVac = cursos.includes('vacunaciones');
+    const coreCursos = cursos.filter((id) => id !== 'vacunaciones' && id !== 'todos');
+    // Si contiene 'todos' o los 7 cursos A-G, expandir explícitamente A-G preservando 'vacunaciones' solo si ya la tenía
+    if (cursos.includes('todos') || coreCursos.length >= ALL_7_CURSOS_IDS.length) {
+      cursos = hasVac ? ['todos', ...ALL_7_CURSOS_IDS, 'vacunaciones'] : ['todos', ...ALL_7_CURSOS_IDS];
     }
     setPermissionsForm({
       cursos_vida_asignados: cursos,
@@ -332,11 +335,23 @@ export default function DoctorsPage() {
     if (!selectedStaff) return;
     setSavingAction(true);
     try {
-      let toSave = [...permissionsForm.cursos_vida_asignados].filter((id) => id === 'todos' || ALL_7_CURSOS_IDS.includes(id));
-      const hasAll = toSave.includes('todos') || (toSave.length >= ALL_7_CURSOS_IDS.length && ALL_7_CURSOS_IDS.every(id => toSave.includes(id)));
-      if (hasAll) {
-        toSave = ['todos', ...ALL_7_CURSOS_IDS];
+      let toSave = [...permissionsForm.cursos_vida_asignados].filter((id) => id === 'todos' || ALL_8_CURSOS_IDS.includes(id));
+      const hasVac = toSave.includes('vacunaciones');
+      const coreOnly = toSave.filter((id) => id !== 'todos' && id !== 'vacunaciones');
+      const hasAllCore = toSave.includes('todos') || (coreOnly.length >= ALL_7_CURSOS_IDS.length && ALL_7_CURSOS_IDS.every(id => coreOnly.includes(id)));
+      if (hasAllCore) {
+        toSave = hasVac ? ['todos', ...ALL_7_CURSOS_IDS, 'vacunaciones'] : ['todos', ...ALL_7_CURSOS_IDS];
       }
+
+      const previousVacOwner = hasVac
+        ? staffList.find(
+            (s) =>
+              s.id !== selectedStaff.id &&
+              s.doctor_id !== selectedStaff.id &&
+              Array.isArray(s.cursos_vida_asignados) &&
+              s.cursos_vida_asignados.includes('vacunaciones')
+          )
+        : null;
 
       const payload = {
         cursos_vida_asignados: toSave,
@@ -351,17 +366,32 @@ export default function DoctorsPage() {
       const res = await staffService.update(selectedStaff.id, payload);
 
       if (res.success) {
-        // Actualizar de inmediato en el estado local React para retroalimentación instantánea
+        // Actualizar de inmediato en el estado local React (reflejando exclusividad 1:1 de Vacunaciones)
         const updatedStaff = res.data || {
           ...selectedStaff,
           ...payload
         };
 
-        setStaffList(prev => prev.map(s => (s.id === selectedStaff.id || s.doctor_id === selectedStaff.id) ? { ...s, ...updatedStaff } : s));
+        setStaffList(prev =>
+          prev.map(s => {
+            if (s.id === selectedStaff.id || s.doctor_id === selectedStaff.id) {
+              return { ...s, ...updatedStaff };
+            }
+            if (hasVac && Array.isArray(s.cursos_vida_asignados) && s.cursos_vida_asignados.includes('vacunaciones')) {
+              return {
+                ...s,
+                cursos_vida_asignados: s.cursos_vida_asignados.filter((c) => c !== 'vacunaciones'),
+              };
+            }
+            return s;
+          })
+        );
 
         toast({
           title: "🛡️ Permisos y Asignaciones actualizados",
-          description: `Se han configurado las restricciones de Cursos de Vida para ${selectedStaff.nombre}.`
+          description: previousVacOwner
+            ? `Permisos actualizados para ${selectedStaff.nombre}. Vacunaciones (PAI) fue transferido en exclusiva desde ${previousVacOwner.nombre}.`
+            : `Se han configurado las restricciones de Cursos de Vida para ${selectedStaff.nombre}.`
         });
         setShowPermissionsDialog(false);
         setSelectedStaff(null);
@@ -395,38 +425,52 @@ export default function DoctorsPage() {
     }
   };
 
-  // Toggle de Cursos de Vida en el formulario de Permisos (7 Cursos oficiales A - G)
+  // Toggle de Cursos de Vida en el formulario de Permisos (A-G + H Vacunaciones exclusivo de 1 enfermero/a)
   const toggleCursoVida = (cursoId) => {
     setPermissionsForm(prev => {
       const current = Array.isArray(prev.cursos_vida_asignados) ? [...prev.cursos_vida_asignados] : [];
-      const hasAll = current.includes('todos') || (current.length >= ALL_7_CURSOS_IDS.length && ALL_7_CURSOS_IDS.every(id => current.includes(id)));
+      const hasVac = current.includes('vacunaciones');
+      const coreCurrent = current.filter((id) => id !== 'todos' && id !== 'vacunaciones');
+      const hasAllCore = current.includes('todos') || (coreCurrent.length >= ALL_7_CURSOS_IDS.length && ALL_7_CURSOS_IDS.every(id => coreCurrent.includes(id)));
+
+      if (cursoId === 'vacunaciones') {
+        const nextList = hasVac
+          ? current.filter((id) => id !== 'vacunaciones')
+          : [...current, 'vacunaciones'];
+        return { ...prev, cursos_vida_asignados: nextList };
+      }
 
       if (cursoId === 'todos') {
+        const nextBase = hasAllCore ? [] : ['todos', ...ALL_7_CURSOS_IDS];
         return {
           ...prev,
-          cursos_vida_asignados: hasAll ? [] : ['todos', ...ALL_7_CURSOS_IDS]
+          cursos_vida_asignados: hasVac ? [...nextBase, 'vacunaciones'] : nextBase
         };
       }
 
-      if (hasAll) {
-        // Si tenía todos, desmarcar el seleccionado y dejar los otros 6
+      if (hasAllCore) {
+        const nextCore = ALL_7_CURSOS_IDS.filter(id => id !== cursoId);
         return {
           ...prev,
-          cursos_vida_asignados: ALL_7_CURSOS_IDS.filter(id => id !== cursoId)
+          cursos_vida_asignados: hasVac ? [...nextCore, 'vacunaciones'] : nextCore
         };
       }
 
-      if (current.includes(cursoId)) {
+      if (coreCurrent.includes(cursoId)) {
+        const nextCore = coreCurrent.filter(id => id !== cursoId);
         return {
           ...prev,
-          cursos_vida_asignados: current.filter(id => id !== cursoId && id !== 'todos')
+          cursos_vida_asignados: hasVac ? [...nextCore, 'vacunaciones'] : nextCore
         };
       } else {
-        const next = [...current.filter(id => id !== 'todos'), cursoId];
-        if (ALL_7_CURSOS_IDS.every(id => next.includes(id))) {
-          return { ...prev, cursos_vida_asignados: ['todos', ...ALL_7_CURSOS_IDS] };
+        const nextCore = [...coreCurrent, cursoId];
+        if (ALL_7_CURSOS_IDS.every(id => nextCore.includes(id))) {
+          return {
+            ...prev,
+            cursos_vida_asignados: hasVac ? ['todos', ...ALL_7_CURSOS_IDS, 'vacunaciones'] : ['todos', ...ALL_7_CURSOS_IDS]
+          };
         }
-        return { ...prev, cursos_vida_asignados: next };
+        return { ...prev, cursos_vida_asignados: hasVac ? [...nextCore, 'vacunaciones'] : nextCore };
       }
     });
   };
@@ -436,7 +480,10 @@ export default function DoctorsPage() {
   };
 
   const setAllCursosVida = () => {
-    setPermissionsForm(prev => ({ ...prev, cursos_vida_asignados: ['todos', ...ALL_7_CURSOS_IDS] }));
+    setPermissionsForm(prev => {
+      const hasVac = Array.isArray(prev.cursos_vida_asignados) && prev.cursos_vida_asignados.includes('vacunaciones');
+      return { ...prev, cursos_vida_asignados: hasVac ? ['todos', ...ALL_7_CURSOS_IDS, 'vacunaciones'] : ['todos', ...ALL_7_CURSOS_IDS] };
+    });
   };
 
   // Acciones y Toggles de Privilegios Asistenciales
@@ -512,13 +559,22 @@ export default function DoctorsPage() {
     });
   }, [staffList, searchTerm, roleFilter]);
 
-  // Cálculo exacto por SQL (142k+ pacientes) del alcance clínico y asignación 1:1 directa
+  const currentVacunacionesOwner = useMemo(
+    () =>
+      staffList.find(
+        (s) => Array.isArray(s.cursos_vida_asignados) && s.cursos_vida_asignados.includes('vacunaciones')
+      ) || null,
+    [staffList]
+  );
+
+  // Cálculo exacto por SQL (125k+ pacientes) del alcance clínico y asignación 1:1 directa
   // REGLA CLÍNICA SADI: Si no tiene Cursos de Vida asignados ([]), tiene CERO pacientes (0).
   const getStaffScopeCount = (staff) => {
     if (!staff) return 0;
     const cursos = Array.isArray(staff.cursos_vida_asignados) ? staff.cursos_vida_asignados : [];
     if (cursos.length === 0) return 0;
-    if (cursos.includes('todos')) return Number(assignmentStats.totalPatients || 0);
+    const totalPop = Number(assignmentStats.totalPatients || 0);
+    if (cursos.includes('todos') || cursos.includes('vacunaciones')) return totalPop;
     const seenKeys = new Set();
     let total = 0;
     cursos.forEach((rawKey) => {
@@ -528,7 +584,7 @@ export default function DoctorsPage() {
         total += Number(assignmentStats.byCurso?.[ck] || 0);
       }
     });
-    return total;
+    return totalPop > 0 ? Math.min(total, totalPop) : total;
   };
 
   const getStaffDirectCount = (staff) => {
@@ -1219,15 +1275,26 @@ export default function DoctorsPage() {
                 })()}
 
                 {CURSOS_VIDA_LIST.filter(c => c.id !== 'todos' && c.id !== 'sin_asignacion').map(c => {
-                  const isChecked = permissionsForm.cursos_vida_asignados.includes('todos') || permissionsForm.cursos_vida_asignados.includes(c.id);
+                  const isVac = c.id === 'vacunaciones';
+                  const isChecked = isVac
+                    ? permissionsForm.cursos_vida_asignados.includes('vacunaciones')
+                    : permissionsForm.cursos_vida_asignados.includes('todos') || permissionsForm.cursos_vida_asignados.includes(c.id);
+                  const otherVacOwner =
+                    isVac && currentVacunacionesOwner && currentVacunacionesOwner.id !== selectedStaff?.id
+                      ? currentVacunacionesOwner
+                      : null;
                   return (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => toggleCursoVida(c.id)}
                       className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all text-left select-none ${
+                        isVac ? 'sm:col-span-2 ' : ''
+                      }${
                         isChecked 
-                          ? 'bg-blue-50/70 dark:bg-blue-950/60 shadow-xs ring-2 ring-blue-500 border-transparent font-bold' 
+                          ? isVac
+                            ? 'bg-teal-50/90 dark:bg-teal-950/60 shadow-xs ring-2 ring-teal-600 border-transparent font-bold'
+                            : 'bg-blue-50/70 dark:bg-blue-950/60 shadow-xs ring-2 ring-blue-500 border-transparent font-bold'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
@@ -1239,13 +1306,24 @@ export default function DoctorsPage() {
                           {c.letra}
                         </span>
                         <div className="min-w-0">
-                          <span className="font-bold block text-xs text-slate-900 dark:text-white truncate">{c.nombre}</span>
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block truncate">{c.rango}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white truncate">{c.nombre}</span>
+                            {isVac && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/70 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700">
+                                Exclusivo 1 Enfermero/a · SMS y Correo
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block truncate">
+                            {otherVacOwner
+                              ? `Actualmente a cargo de ${otherVacOwner.nombre} (al guardar se transferirá)`
+                              : c.rango}
+                          </span>
                         </div>
                       </div>
 
                       <div className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors shrink-0 ml-2 ${
-                        isChecked ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                        isChecked ? (isVac ? 'bg-teal-600 border-teal-600 text-white' : 'bg-blue-600 border-blue-600 text-white') : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
                       }`}>
                         {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </div>

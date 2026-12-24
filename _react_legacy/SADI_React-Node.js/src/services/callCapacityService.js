@@ -17,6 +17,8 @@ import {
 import { GRUPOS_RIESGO_CATALOG } from './gruposRiesgoCatalog';
 import {
   classifyPatientCursoVidaKey,
+  getPatientCursoVidaKeys,
+  isPatientInPreventivoMujer,
   CURSO_KEY_TO_CODE,
   isMinorCursoVidaABC,
   getTimeOfDayGreeting,
@@ -123,7 +125,8 @@ export function getPriorityMeta(prioNum) {
 }
 
 /**
- * Clasifica el Curso de Vida real del paciente (7 Cursos oficiales A-G).
+ * Clasifica el Curso de Vida cronológico principal del paciente (A - F),
+ * preservando en paralelo su pertenencia transversal a G (RIAMP) y H (Vacunaciones PAI).
  */
 export function getPatientCursoVida(patient) {
   const cursoKey = classifyPatientCursoVidaKey(patient);
@@ -137,7 +140,32 @@ export function getPatientCursoVida(patient) {
     colorHex: pal.colorHex,
     bgClass: pal.bgClass,
     badgeClass: pal.badgeClass,
+    isRiamp: isPatientInPreventivoMujer(patient),
+    allCursoKeys: getPatientCursoVidaKeys(patient),
   };
+}
+
+/**
+ * Retorna la lista completa de Cursos de Vida del paciente:
+ * [Curso cronológico por edad (A-F), G. Preventivo de la Mujer si aplica, H. Vacunaciones (PAI)].
+ */
+export function getPatientCursosVida(patient, { includeVacunaciones = true } = {}) {
+  const keys = getPatientCursoVidaKeys(patient);
+  const filtered = includeVacunaciones ? keys : keys.filter((k) => k !== 'vacunaciones');
+  return filtered.map((k) => {
+    const code = CURSO_KEY_TO_CODE[k] || 'E';
+    const pal = CURSOS_VIDA_PALETTE[code] || CURSOS_VIDA_PALETTE.E;
+    return {
+      id: pal.id,
+      key: pal.key,
+      nombre: pal.nombre,
+      rango: pal.rango,
+      colorHex: pal.colorHex,
+      bgClass: pal.bgClass,
+      badgeClass: pal.badgeClass,
+      isTransversal: k === 'preventivo_mujer' || k === 'vacunaciones',
+    };
+  });
 }
 
 /**
@@ -227,7 +255,7 @@ export function getPatientCallPriority(patient) {
   const cv = getPatientCursoVida(patient);
   const risks = getPatientGruposRiesgo(patient);
   const rids = new Set(risks.map((r) => r.id));
-  if (cv.id === 'G' || rids.has(1)) return 1;
+  if (cv.id === 'G' || cv.isRiamp || isPatientInPreventivoMujer(patient) || rids.has(1)) return 1;
   if (rids.has(3)) return 2;
   if (cv.id === 'A' && rids.size > 0) return 3;
   if (rids.size > 0) return 4;

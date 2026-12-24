@@ -1232,6 +1232,16 @@ function ResolutionAnnualMatrix({
               </div>
               <div className="text-[9px] text-slate-500 dark:text-slate-400 font-semibold truncate mt-0.5 flex items-center gap-1">
                 <span>Censo BD: {censoReal.toLocaleString('es-CO')}</span>
+                {isCurso && item.id === 'H' && (
+                  <span className="text-[8px] font-black px-1 rounded bg-teal-600 text-white shrink-0">
+                    SMS · Correo
+                  </span>
+                )}
+                {isCurso && item.id === 'G' && (
+                  <span className="text-[8px] font-black px-1 rounded bg-rose-600 text-white shrink-0">
+                    + Edad
+                  </span>
+                )}
                 {prioBadge && (
                   <span
                     className="text-[8px] font-black px-1 rounded text-white shrink-0"
