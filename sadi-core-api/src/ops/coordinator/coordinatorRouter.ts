@@ -214,12 +214,12 @@ export function createCoordinatorRouter(engine: PgEngine): Router {
         }
       }
       if (body.hard_max_call_duration_sec !== undefined) {
-        // Límite duro infranqueable: máximo 180s
+        // Límite duro infranqueable: máximo 240s
         sets.push(`hard_max_call_duration_sec = $${idx++}`);
         vals.push(clampHardMaxCallDuration(Number(body.hard_max_call_duration_sec)));
       }
       if (body.target_res3280_duration_sec !== undefined) {
-        const v = Math.max(25, Math.min(170, Math.round(Number(body.target_res3280_duration_sec))));
+        const v = Math.max(25, Math.min(220, Math.round(Number(body.target_res3280_duration_sec))));
         sets.push(`target_res3280_duration_sec = $${idx++}`);
         vals.push(v);
       }

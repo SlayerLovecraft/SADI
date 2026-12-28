@@ -9,11 +9,12 @@ import {
 } from "./guardrails.ts";
 import { extractGeminiJsonText } from "./llmClient.ts";
 
-test("[COORD-001] clampHardMaxCallDuration impone tope duro infranqueable de 180 segundos", () => {
+test("[COORD-001] clampHardMaxCallDuration impone tope duro infranqueable de 240 segundos", () => {
+  assert.equal(clampHardMaxCallDuration(240), 240);
+  assert.equal(clampHardMaxCallDuration(300), 240);
+  assert.equal(clampHardMaxCallDuration(9999), 240);
+  assert.equal(clampHardMaxCallDuration(null), 240);
   assert.equal(clampHardMaxCallDuration(180), 180);
-  assert.equal(clampHardMaxCallDuration(240), 180);
-  assert.equal(clampHardMaxCallDuration(9999), 180);
-  assert.equal(clampHardMaxCallDuration(null), 180);
   assert.equal(clampHardMaxCallDuration(120), 120);
   assert.equal(clampHardMaxCallDuration(10), 60);
 });
@@ -31,7 +32,7 @@ test("[COORD-002] validateScriptGuardrails rechaza idioma extranjero, Resolució
   const goodVoice = validateScriptGuardrails({
     scope: "voice_res3280",
     content:
-      "- Sé breve y directo en español de Colombia. Meta <= 65 segundos y máximo absoluto 180 segundos.\n- PROHIBIDO decir 'Hold on' o 'Resolución 3280'.\n- Despídete cordialmente y ejecuta endCall de inmediato.",
+      "- Sé breve y directo en español de Colombia. Meta <= 65 segundos y máximo absoluto 240 segundos.\n- PROHIBIDO decir 'Hold on' o 'Resolución 3280'.\n- Despídete cordialmente y ejecuta endCall de inmediato.",
   });
   assert.equal(goodVoice.ok, true, `Errores inesperados: ${goodVoice.errors.join("; ")}`);
 });

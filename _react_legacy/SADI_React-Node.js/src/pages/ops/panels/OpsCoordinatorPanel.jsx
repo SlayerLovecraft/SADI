@@ -265,7 +265,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
         mode_sms: configDraft.mode_sms,
         mode_email: configDraft.mode_email,
         mode_whatsapp: configDraft.mode_whatsapp,
-        hard_max_call_duration_sec: Math.min(180, Number(configDraft.hard_max_call_duration_sec || 180)),
+        hard_max_call_duration_sec: Math.min(240, Number(configDraft.hard_max_call_duration_sec || 240)),
         target_res3280_duration_sec: Number(configDraft.target_res3280_duration_sec || 65),
         target_campaign_duration_sec: Number(configDraft.target_campaign_duration_sec || 35),
         allow_safe_auto_remediation: Boolean(configDraft.allow_safe_auto_remediation),
@@ -315,7 +315,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
                   <Clock className="h-3 w-3" />
-                  TOPE DURO LLAMADA: {cfg?.hard_max_call_duration_sec ?? 180}s
+                  TOPE DURO LLAMADA: {cfg?.hard_max_call_duration_sec ?? 240}s
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-400">
@@ -381,7 +381,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>
               <strong className="font-bold">GEMINI_API_KEY pendiente en el VPS:</strong> el motor determinístico de
-              calidad, guardrails de 180s y auto-remediaciones de logs ya está activo. Para habilitar el razonamiento
+              calidad, guardrails de 240s y auto-remediaciones de logs ya está activo. Para habilitar el razonamiento
               profundo con <code className="font-mono text-amber-100">{llm.auditModel}</code> y redacción de guiones con{' '}
               <code className="font-mono text-amber-100">{llm.optimizerModel}</code>, añade{' '}
               <code className="font-mono text-amber-100">GEMINI_API_KEY=...</code> en{' '}
@@ -442,13 +442,13 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
                   {kpis.avgCallDurationSec != null ? `${kpis.avgCallDurationSec}s` : '—'}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  meta ≤ {cfg?.target_res3280_duration_sec ?? 65}s · tope {cfg?.hard_max_call_duration_sec ?? 180}s
+                  meta ≤ {cfg?.target_res3280_duration_sec ?? 65}s · tope {cfg?.hard_max_call_duration_sec ?? 240}s
                 </span>
               </div>
               <div className="mt-2 text-[11px] text-emerald-300">
                 {kpis.hardLimitViolations === 0
-                  ? '0 violaciones del tope de 180s'
-                  : `${kpis.hardLimitViolations} llamada(s) > 180s detectadas`}
+                  ? `0 violaciones del tope de ${cfg?.hard_max_call_duration_sec ?? 240}s`
+                  : `${kpis.hardLimitViolations} llamada(s) > ${cfg?.hard_max_call_duration_sec ?? 240}s detectadas`}
               </div>
             </div>
 
@@ -563,9 +563,10 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
                 <div className="mt-4 space-y-2.5">
                   {overview.dailyDurationTrend.map((d) => {
                     const dur = Number(d.avg_duration_sec || 0);
-                    const pct = Math.min(100, Math.round((dur / 180) * 100));
+                    const maxCeiling = cfg?.hard_max_call_duration_sec ?? 240;
+                    const pct = Math.min(100, Math.round((dur / maxCeiling) * 100));
                     const barColor =
-                      dur > 180
+                      dur > maxCeiling
                         ? 'bg-rose-500'
                         : dur > (cfg?.target_res3280_duration_sec ?? 65)
                           ? 'bg-amber-400'
@@ -1116,24 +1117,24 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-rose-500/40 bg-rose-950/15 p-3.5">
               <label className="block font-mono text-[10px] font-bold uppercase text-rose-300">
-                Límite Duro Absoluto de Llamada (máx 180s)
+                Límite Duro Absoluto de Llamada (máx 240s)
               </label>
               <input
                 type="number"
                 min={60}
-                max={180}
+                max={240}
                 disabled={!canOperate}
-                value={configDraft.hard_max_call_duration_sec ?? 180}
+                value={configDraft.hard_max_call_duration_sec ?? 240}
                 onChange={(e) =>
                   setConfigDraft((p) => ({
                     ...p,
-                    hard_max_call_duration_sec: Math.min(180, Math.max(60, Number(e.target.value || 180))),
+                    hard_max_call_duration_sec: Math.min(240, Math.max(60, Number(e.target.value || 240))),
                   }))
                 }
                 className="mt-2 w-full rounded-lg border border-rose-500/40 bg-slate-950 px-3 py-2 font-mono text-sm font-bold text-rose-200"
               />
               <p className="mt-1 text-[10px] text-rose-200/80">
-                Se inyecta directamente en Vapi (<code className="font-mono">maxDurationSeconds</code>). Jamás supera 180s.
+                Se inyecta directamente en Vapi (<code className="font-mono">maxDurationSeconds</code>). Jamás supera 240s.
               </p>
             </div>
 
@@ -1144,7 +1145,7 @@ export default function OpsCoordinatorPanel({ canOperate, notify }) {
               <input
                 type="number"
                 min={25}
-                max={170}
+                max={220}
                 disabled={!canOperate}
                 value={configDraft.target_res3280_duration_sec ?? 65}
                 onChange={(e) => setConfigDraft((p) => ({ ...p, target_res3280_duration_sec: Number(e.target.value) }))}

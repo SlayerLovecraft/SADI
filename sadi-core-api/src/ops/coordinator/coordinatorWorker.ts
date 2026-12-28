@@ -120,7 +120,7 @@ function runDeterministicCallAnalysis(params: {
   let brevityScore = 100;
   let saveable = 0;
 
-  // 1. Tope duro absoluto de 180s
+  // 1. Tope duro absoluto de 240s
   const exceededHardLimit = duration > hardLimit;
   if (exceededHardLimit) {
     qualityScore -= 35;

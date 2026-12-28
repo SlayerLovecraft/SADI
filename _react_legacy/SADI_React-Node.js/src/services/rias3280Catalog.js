@@ -579,7 +579,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Recordatorio del Esquema Nacional PAI 2026 para Primera Infancia (0 a 5 años) y puesta al día sin reiniciar esquemas en población sin antecedente vacunal.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 SADI: Verifica y completa el esquema de vacunación infantil de {paciente} (BCG, Pentavalente, VIP, SRP, Varicela, Influenza y Fiebre Amarilla) en el punto PAI de tu IPS sin costo.'
+    guion_ia_base: 'SADI Salud: A {paciente} le corresponde su dosis gratuita del esquema PAI infantil segun su edad actual. Acuda con el carne al punto de vacunacion PAI de su IPS sin costo.'
   },
   {
     id: '3280-VAC-INFANCIA-VPH',
@@ -593,7 +593,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Inmunización contra Virus del Papiloma Humano (VPH dosis única de 9 a 17 años) y cierre de brechas escolares sin reiniciar esquemas.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 SADI: {paciente} cuenta con disponibilidad gratuita de su dosis única contra el VPH (9 a 17 años) y refuerzos escolares en tu IPS. Lleva su carné de vacunación.'
+    guion_ia_base: 'SADI Salud: A {paciente} le corresponde su dosis unica gratuita contra el VPH (9 a 17 anos). Acuda con su carne al punto de vacunacion PAI de su IPS.'
   },
   {
     id: '3280-VAC-MEF-TD',
@@ -607,7 +607,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Esquema de 5 dosis de Toxoide Tetánico y Diftérico del adulto (Td) para mujeres de 10 a 49 años (prevención de tétanos accidental y neonatal) + Fiebre Amarilla.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, mantén completo tu esquema gratuito de Toxoide Tetánico y Diftérico (Td) en el punto PAI de tu IPS.'
+    guion_ia_base: 'SADI Salud: Hola {paciente}, te corresponde tu vacuna gratuita de Toxoide Tetanico y Difterico (Td). Acude al punto de vacunacion PAI de tu IPS sin costo.'
   },
   {
     id: '3280-VAC-GESTANTES-RIAMP',
@@ -621,7 +621,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Inmunización materna integral PAI 2026: Influenza estacional (sem 14+), TdaP acelular (sem 20-36), VSR Virus Sincitial Respiratorio (sem 28-36) y COVID-19.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 Gestantes SADI: Hola {paciente}, recuerda aplicar tus vacunas gratuitas de embarazo (Influenza desde sem 14, TdaP sem 20-36 y VSR sem 28-36) en tu IPS para protegerte a ti y a tu bebé.'
+    guion_ia_base: 'SADI Salud Gestantes: Hola {paciente}, por tu etapa de embarazo te corresponden tus vacunas gratuitas de Influenza (sem 14+), TdaP (sem 20-36) y VSR (sem 28-36). Acude al punto PAI de tu IPS.'
   },
   {
     id: '3280-VAC-ADULTEZ',
@@ -635,7 +635,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Actualización del esquema de vacunación en jóvenes y adultos (18 a 59 años): Fiebre Amarilla, refuerzo Td decenal, Hepatitis B y esquema antirrábico post-exposición.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, revisa y actualiza tu esquema gratuito de vacunación de adulto (Fiebre Amarilla, refuerzo Td e Influenza) en tu IPS.'
+    guion_ia_base: 'SADI Salud: Hola {paciente}, te corresponde tu vacuna gratuita de adulto (Fiebre Amarilla o refuerzo Td) segun tu etapa actual. Acude al punto PAI de tu IPS sin costo.'
   },
   {
     id: '3280-VAC-VEJEZ',
@@ -649,7 +649,7 @@ export const PROGRAMAS_Y_TAMIZAJES_3280 = [
     descripcion: 'Inmunización respiratoria prioritaria del adulto mayor (60+ años) con Influenza estacional anual y cobertura de Fiebre Amarilla en zonas de riesgo.',
     canal_recomendado: 'sms',
     canales_permitidos: ['sms', 'email'],
-    guion_ia_base: 'Recordatorio PAI 2026 SADI: Hola {paciente}, tu vacuna anual contra la Influenza estacional para mayores de 60 años ya está disponible sin costo en el punto PAI de tu IPS.'
+    guion_ia_base: 'SADI Salud: Hola {paciente}, te corresponde tu vacuna anual gratuita contra la Influenza estacional (60+ anos). Acude al punto de vacunacion PAI de tu IPS sin costo.'
   }
 ];
 

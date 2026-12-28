@@ -2,6 +2,7 @@ import { createClient } from "../lib/runtimeCompat.ts";
 import {
   corsHeaders,
   jsonResponse,
+  matchColombianVoicemailPhrase,
   normalizePhoneE164Co,
 } from "./_shared/voicemailClassifier.ts";
 import { evaluatePatientRes3280Plan } from "./_shared/res3280Catalog.ts";
@@ -173,8 +174,14 @@ function classifyVapiLiveCall(vapiCall: Record<string, unknown>) {
 
   // rawStatus === 'ended'
   const hasUserTurn = /\buser\s*:/i.test(transcript);
+  const userTranscriptLines = transcript
+    .split(/\r?\n/)
+    .filter((l) => /^\s*(user|customer)\s*:/i.test(l))
+    .join("\n");
+  const voicemailPhraseHit = matchColombianVoicemailPhrase(userTranscriptLines || transcript);
   const isSilentNoResponse = endedReason.includes("silence-timed-out") && !hasUserTurn;
   const failedByReason =
+    Boolean(voicemailPhraseHit) ||
     isSilentNoResponse ||
     UNANSWERED_OR_FAILED_REASONS.has(endedReason) ||
     endedReason.includes("error") ||
@@ -191,7 +198,11 @@ function classifyVapiLiveCall(vapiCall: Record<string, unknown>) {
     vapiStatus: rawStatus,
     answered: wasAnswered,
     isSuccess: wasAnswered && !failedByReason,
-    endedReason: isSilentNoResponse ? "silence-timed-out-no-response" : endedReason,
+    endedReason: voicemailPhraseHit
+      ? `voicemail-detected-transcript:${voicemailPhraseHit}`
+      : isSilentNoResponse
+        ? "silence-timed-out-no-response"
+        : endedReason,
     endedMessage,
     durationSeconds: wasAnswered ? Math.max(1, durationSeconds) : 0,
     transcript,
@@ -291,7 +302,7 @@ function buildMinorAcudienteOpening(nombrePaciente: string, tiempoSaludo: string
 
 function buildVoicemailDetectionBlock(cfg: AntiVoicemailOptions) {
   if (cfg.antiVoicemail === false) {
-    return { voicemailDetection: { enabled: false }, voicemailMessage: "" };
+    return { voicemailDetection: "off" as const, voicemailMessage: "" };
   }
   const provider = ["vapi", "google", "openai"].includes(String(cfg.voicemailProvider || "vapi"))
     ? (cfg.voicemailProvider as "vapi" | "google" | "openai")
@@ -301,9 +312,9 @@ function buildVoicemailDetectionBlock(cfg: AntiVoicemailOptions) {
     voicemailDetection: {
       provider,
       backoffPlan: {
-        startAtSeconds: Math.max(0.5, Number(cfg.backoffStartAtSeconds) || 1.5),
+        startAtSeconds: Math.max(0.5, Number(cfg.backoffStartAtSeconds) || 1.2),
         frequencySeconds: Math.max(2.5, Number(cfg.backoffFrequencySeconds) || 2.5),
-        maxRetries: Math.max(1, Math.min(6, Math.round(Number(cfg.backoffMaxRetries) || 3))),
+        maxRetries: Math.max(2, Math.min(6, Math.round(Number(cfg.backoffMaxRetries) || 4))),
       },
       beepMaxAwaitSeconds: cfg.voicemailAction === "drop_message_last_try" ? Math.max(0, Number(cfg.beepMaxAwaitSeconds) || 5) : 0,
     },
@@ -442,7 +453,7 @@ export const handler = async (req: Request): Promise<Response> => {
     const effectiveCfg: AntiVoicemailOptions = {
       antiVoicemail: body.antiVoicemailConfig?.antiVoicemail ?? (dbCfg?.anti_voicemail_enabled as boolean | undefined) ?? true,
       earlyMediaPreAnswer: body.antiVoicemailConfig?.earlyMediaPreAnswer ?? (dbCfg?.early_media_pre_answer as boolean | undefined) ?? false,
-      preAnswerRingTimeoutSec: body.antiVoicemailConfig?.preAnswerRingTimeoutSec ?? (dbCfg?.pre_answer_ring_timeout_sec as number | undefined) ?? 19,
+      preAnswerRingTimeoutSec: body.antiVoicemailConfig?.preAnswerRingTimeoutSec ?? (dbCfg?.pre_answer_ring_timeout_sec as number | undefined) ?? 18,
       sipCancelOn183Voicemail: body.antiVoicemailConfig?.sipCancelOn183Voicemail ?? (dbCfg?.sip_cancel_on_183_voicemail as boolean | undefined) ?? true,
       voicemailProvider: (body.antiVoicemailConfig?.voicemailProvider ?? dbCfg?.voicemail_provider ?? "vapi") as any,
       backoffStartAtSeconds: body.antiVoicemailConfig?.backoffStartAtSeconds ?? Number(dbCfg?.backoff_start_seconds || 1.5),
@@ -594,19 +605,15 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     const firstName = patientFullName.split(/\s+/)[0] || patientFullName;
-    const birthdayPhrase = res3280Plan?.upcomingBirthdayNote
-      ? ` Antes de que cumpla ${res3280Plan.ageDetails.turningAge} años queremos revisar y agendar sus controles médicos pendientes.`
-      : res3280Plan
-        ? ` Le llamo para revisar y agendar sus controles médicos pendientes.`
-        : "";
 
-    // Paso 1 directo, breve, al grano, solo voz Sí o No (sin mencionar Resolución ni burocracia)
+    // Paso 1 ultracorto (~3.5s) y directo: permite detectar buzón de voz de inmediato
+    // sin hablar 11+ segundos encima del saludo del operador celular.
     const resolvedFirstMessage = isMinorABC
       ? existingFirstMsg.startsWith(minorOpening!)
         ? ttsSpanishSafe(existingFirstMsg)
-        : `${minorOpening} Le habla el asistente de Sádi de ${spokenHospitalName}, para revisar y agendar los controles médicos pendientes de ${patientFullName}. ¿Hablo con el acudiente responsable?`
+        : `${minorOpening} Le habla el asistente de Sádi de ${spokenHospitalName}. ¿Hablo con el acudiente responsable?`
       : !hasCampaignDialogue && res3280Plan
-        ? `Hola, ${tiempoSaludo}, ${firstName}. Le habla el asistente de Sádi de ${spokenHospitalName}.${birthdayPhrase} ¿Hablo con ${patientFullName}?`
+        ? `Hola, ${tiempoSaludo}, ${firstName}. Le habla el asistente de Sádi de ${spokenHospitalName}. ¿Hablo con ${patientFullName}?`
         : existingFirstMsg
           ? ttsSpanishSafe(existingFirstMsg)
           : undefined;
@@ -624,7 +631,7 @@ export const handler = async (req: Request): Promise<Response> => {
       saludo_hora: tiempoSaludo,
       saludo_inicial: minorOpening || `Hola! ${tiempoSaludo}, me comunico con ${patientFullName}.`,
       anti_voicemail: effectiveCfg.antiVoicemail ? "true" : "false",
-      ring_timeout_sec: String(effectiveCfg.preAnswerRingTimeoutSec || 19),
+      ring_timeout_sec: String(effectiveCfg.preAnswerRingTimeoutSec || 18),
       ...(hasCampaignDialogue
         ? {
           campana_id: String(campaignCtx?.campaignId || ""),
@@ -812,8 +819,8 @@ export const handler = async (req: Request): Promise<Response> => {
         "Di únicamente una despedida breve y cordial en español: \"Muchas gracias por su tiempo, {{name}}. Su respuesta ha quedado registrada. Que tenga un excelente día.\"",
         "REGLA OBLIGATORIA: Ejecuta la herramienta endCall INMEDIATAMENTE después de despedirte. NO digas nada en inglés ni agregues otra pregunta.",
         "",
-        "# REGLA ANTI-BUZÓN",
-        "Si detectas buzón de voz, contestador automático o mensaje de operadora telefónica, ejecuta endCall de inmediato en silencio.",
+        "# REGLA ANTI-BUZÓN ESTRICTA (PRIORIDAD MÁXIMA)",
+        "Si escuchas o recibes texto de buzón de voz, contestador automático o mensaje de operadora telefónica (ej.: 'buzón', 'correo de voz', 'deje su mensaje', 'después del tono', 'después del pito', 'la numeral', 'marque numeral', 'no está disponible', 'fuera de servicio', 'apagado', 'Claro/Movistar/Tigo/WOM te informa'), NO digas ninguna palabra ni repitas preguntas: ejecuta `endCall` DE INMEDIATO en absoluto silencio.",
       ].filter(Boolean).join("\n");
 
       dynamicModelOverride = {
@@ -948,10 +955,11 @@ export const handler = async (req: Request): Promise<Response> => {
         "- Di: \"Muchas gracias por su tiempo, que tenga un excelente día.\"",
         "- Ejecuta `endCall` INMEDIATAMENTE. NUNCA digas 'Goodbye' ni palabras en inglés.",
         "",
-        "# REGLAS DE SEGURIDAD Y ANTI-BUZÓN",
+        "# REGLAS DE SEGURIDAD Y ANTI-BUZÓN (PRIORIDAD MÁXIMA)",
         "- NO inventes fechas, horas ni nombres de doctores: usa SIEMPRE el resultado real de `agendar_cita_res3280`.",
         "- NO des diagnósticos médicos ni formules medicamentos.",
-        "- Si detectas buzón de voz, contestador o mensaje de operadora telefónica, ejecuta `endCall` de inmediato en silencio.",
+        "- NO preguntes por vacunación ni por el esquema vacunal (las vacunaciones PAI se envían de forma directa por SMS y Correo Electrónico).",
+        "- Si escuchas o recibes texto de buzón de voz, contestador automático o mensaje de operadora telefónica (ej.: 'buzón', 'correo de voz', 'deje su mensaje', 'después del tono', 'después del pito', 'la numeral', 'marque numeral', 'no está disponible', 'fuera de servicio', 'apagado', 'Claro/Movistar/Tigo/WOM te informa'), NO repitas la pregunta ni digas ninguna palabra: ejecuta `endCall` DE INMEDIATO en absoluto silencio.",
       ].join("\n");
 
       const res3280Tools = [
@@ -989,7 +997,7 @@ export const handler = async (req: Request): Promise<Response> => {
                     properties: {
                       procedure_code: {
                         type: "string",
-                        description: "Código exacto del procedimiento indicado en LISTA 1 (ej: juv_medicina_general_24_28, juv_odontologia, juv_profilaxis, juv_vacunacion, juv_tamizaje_rcv)",
+                        description: "Código exacto del procedimiento indicado en LISTA 1 (ej: juv_medicina_general_24_28, juv_odontologia, juv_profilaxis, juv_tamizaje_rcv)",
                       },
                       procedure_name: {
                         type: "string",
@@ -1106,7 +1114,7 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     const coordinatorCfg = await getCoordinatorConfig().catch(() => null);
-    const hardMaxDurationSec = clampHardMaxCallDuration(coordinatorCfg?.hard_max_call_duration_sec ?? 180);
+    const hardMaxDurationSec = clampHardMaxCallDuration(coordinatorCfg?.hard_max_call_duration_sec ?? 240);
     const activeVoicePrompt = await getActivePromptVersion(hasCampaignDialogue ? "voice_campaign" : "voice_res3280").catch(() => null);
 
     // Inyectar directrices versionadas del Agente IA Coordinador sin alterar nunca la estructura clínica ni herramientas
@@ -1143,6 +1151,7 @@ export const handler = async (req: Request): Promise<Response> => {
       assistantOverrides: {
         ...baseOverrides,
         maxDurationSeconds: enforcedMaxDurationSeconds,
+        firstMessageInterruptionsEnabled: true,
         ...(dynamicModelOverride ? { model: dynamicModelOverride, endCallFunctionEnabled: true } : {}),
         ...(resolvedFirstMessage ? { firstMessage: resolvedFirstMessage } : {}),
         voice: {
@@ -1164,9 +1173,9 @@ export const handler = async (req: Request): Promise<Response> => {
           timeoutSeconds: 2.5,
           delimiters: ["#"],
         },
-        silenceTimeoutSeconds: 28,
+        silenceTimeoutSeconds: 15,
         server: serverBlock,
-        serverMessages: ["status-update", "transcript", "tool-calls", "end-of-call-report"],
+        serverMessages: ["status-update", "transcript", "conversation-update", "speech-update", "tool-calls", "end-of-call-report"],
         variableValues: mergedVariableValues,
       },
       metadata: {

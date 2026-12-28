@@ -2,6 +2,8 @@ import { createClient } from "../lib/runtimeCompat.ts";
 import {
   classifyCallVoicemail,
   corsHeaders,
+  extractUserUtterancesFromVapiMessage,
+  isVapiStatusVoicemailEvent,
   jsonResponse,
   matchColombianVoicemailPhrase,
 } from "./_shared/voicemailClassifier.ts";
@@ -480,20 +482,55 @@ export const handler = async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // CASO B: Transcripción en vivo de Vapi (corte preventivo por controlUrl)
+    // CASO B: Detección en vivo de Buzón de Voz (status-update, transcript
+    // parcial/final, conversation-update, speech-update, voicemail-detected)
+    // Corta la llamada de inmediato vía controlUrl y evita cobro/facturación.
     // -------------------------------------------------------------------------
-    if (msgType === "transcript" || msgType === "conversation-update") {
-      const transcriptText = String(msg?.transcript || "");
-      const role = String(msg?.role || "").toLowerCase();
-      const matched = role === "user" ? matchColombianVoicemailPhrase(transcriptText) : null;
+    if (
+      msgType === "transcript" ||
+      msgType === "conversation-update" ||
+      msgType === "status-update" ||
+      msgType === "speech-update" ||
+      msgType.includes("voicemail")
+    ) {
       const controlUrl = msg?.call?.monitor?.controlUrl || rawBody?.call?.monitor?.controlUrl;
+      const liveCallId = msg?.call?.id || rawBody?.call?.id || null;
 
-      if (matched && controlUrl) {
+      let matchedReason: string | null = isVapiStatusVoicemailEvent(msg);
+      if (!matchedReason) {
+        const utterances = extractUserUtterancesFromVapiMessage(msg);
+        for (const text of utterances) {
+          const hit = matchColombianVoicemailPhrase(text);
+          if (hit) {
+            matchedReason = `transcript:${hit}`;
+            break;
+          }
+        }
+      }
+
+      if (matchedReason && controlUrl) {
         const terminated = await terminateVapiCallImmediately(String(controlUrl));
+        if (liveCallId) {
+          await Promise.resolve(
+            supabaseAdmin
+              .from("vapi_agent_sessions")
+              .update({
+                estado_llamada: "buzon_cortado",
+                deteccion_buzon: true,
+                capa_deteccion: "vapi_amd_live_webhook",
+                motivo_corte: matchedReason,
+                facturable_ips: false,
+                costo_sadi_cop: 0,
+                updated_at: new Date().toISOString(),
+              } as any)
+              .eq("vapi_call_id", String(liveCallId)),
+          ).catch(() => null);
+        }
         return jsonResponse(req, 200, {
           ok: true,
           action: "live_voicemail_hangup",
-          matchedPhrase: matched,
+          eventType: msgType,
+          matchedPhrase: matchedReason,
           terminated,
         });
       }

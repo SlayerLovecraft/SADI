@@ -106,4 +106,4 @@ export const SCOPE_TO_CHANNEL: Record<PromptScope, QaChannel> = {
   whatsapp_default: "whatsapp",
 };
 
-export const HARD_CALL_DURATION_CEILING_SEC = 180;
+export const HARD_CALL_DURATION_CEILING_SEC = 240;

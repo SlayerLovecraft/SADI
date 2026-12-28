@@ -50,7 +50,7 @@ export function estimateSmsSegments(text: string): { segments: number; encoding:
 }
 
 /**
- * Aplica siempre el tope duro absoluto de 180 segundos para cualquier llamada IA.
+ * Aplica siempre el tope duro absoluto de 240 segundos para cualquier llamada IA.
  */
 export function clampHardMaxCallDuration(requestedSec?: number | null): number {
   const num = Number(requestedSec);
@@ -132,8 +132,8 @@ export function validateScriptGuardrails(params: {
       errors.push("El guión de voz debe conservar la instrucción explícita de cierre inmediato con `endCall`.");
     }
     checksRun++;
-    if (!/(180\s*s|180\s*segundos|breve|corto|conciso|directo)/i.test(content)) {
-      warnings.push("Conviene reforzar explícitamente la directriz de brevedad y límite máximo de 180 segundos.");
+    if (!/(240\s*s|240\s*segundos|180\s*s|180\s*segundos|breve|corto|conciso|directo)/i.test(content)) {
+      warnings.push("Conviene reforzar explícitamente la directriz de brevedad y límite máximo de 240 segundos.");
     }
   } else if (params.scope === "sms_res3280_fallback" || params.scope === "sms_campaign_default") {
     checksRun++;

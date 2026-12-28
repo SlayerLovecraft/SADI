@@ -18,7 +18,7 @@ import {
   Sparkles, CheckCircle2, Calendar, FileText, ArrowRight, HeartPulse,
   Filter, Search, User, Baby, Activity, BookOpen, Stethoscope,
   Clock, CheckCircle, AlertCircle, Eye, PhoneForwarded, History,
-  FileCheck2, Check, ListOrdered
+  FileCheck2, Check, ListOrdered, Syringe
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
@@ -39,15 +39,19 @@ import { CHANNEL_AVAILABILITY } from '@/lib/sadiCore';
 import LiveCallButton, { useDailyCallQuota, DailyQuotaBadge } from '@/components/LiveCallButton';
 import { roadmapService } from '@/services/roadmapService';
 import MonthlyInteractionsListTable from '@/components/MonthlyInteractionsListTable';
+import PaiVaccinationPanel from '@/components/PaiVaccinationPanel';
 import { CursoVidaBadge, GruposRiesgoBadges } from '@/components/PatientClinicalBadges';
 
 export default function Rias3280ManagementPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const doctorAccess = useMemo(() => getAllowedCursoKeysForUser(user), [user]);
-  
-  // Tab activa en Demanda Res. 3280
-  const [activeTab, setActiveTab] = useState('lista_mensual'); // 'lista_mensual' | 'disparo_individual' | 'logs'
+  const canViewPaiConsole = !doctorAccess.restricted || doctorAccess.hasVacunaciones;
+
+  // Tab activa en Demanda Res. 3280 (si es la enfermera exclusiva PAI, abre directo en Vacunaciones PAI)
+  const [activeTab, setActiveTab] = useState(() =>
+    doctorAccess.isVacunacionesOnly ? 'vacunaciones_pai' : 'lista_mensual'
+  ); // 'lista_mensual' | 'vacunaciones_pai' | 'disparo_individual' | 'logs'
   
   const [patients, setPatients] = useState([]);
   const [patientSearchQuery, setPatientSearchQuery] = useState('');
@@ -514,7 +518,7 @@ export default function Rias3280ManagementPage() {
         </div>
 
         {/* Selector de Pestañas de Demanda Res. 3280 */}
-        <div className="flex items-center gap-2 border-b border-gray-200 dark:border-slate-800 pb-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 dark:border-slate-800 pb-2">
           <button
             onClick={() => setActiveTab('lista_mensual')}
             className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 ${
@@ -529,6 +533,23 @@ export default function Rias3280ManagementPage() {
               En Vivo (60s)
             </span>
           </button>
+
+          {canViewPaiConsole && (
+            <button
+              onClick={() => setActiveTab('vacunaciones_pai')}
+              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 ${
+                activeTab === 'vacunaciones_pai'
+                  ? 'bg-teal-700 text-white shadow-md'
+                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 border border-gray-200 dark:border-slate-700'
+              }`}
+            >
+              <Syringe className="w-4 h-4 text-teal-400" />
+              <span>Vacunaciones PAI</span>
+              <span className="text-[10px] bg-teal-500/20 text-teal-700 dark:text-teal-200 font-extrabold px-2 py-0.5 rounded-full border border-teal-400/40">
+                30 Dosis · SMS/Correo
+              </span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('disparo_individual')}
@@ -566,6 +587,13 @@ export default function Rias3280ManagementPage() {
         {/* ========================================================================= */}
         {activeTab === 'lista_mensual' && (
           <MonthlyInteractionsListTable onExecuteCallSuccess={loadLogs} />
+        )}
+
+        {/* ========================================================================= */}
+        {/* PESTAÑA 1B: CONSOLA ESQUEMA PAI 2026 (30 DOSIS · EDAD EXACTA · PAIWEB)    */}
+        {/* ========================================================================= */}
+        {activeTab === 'vacunaciones_pai' && canViewPaiConsole && (
+          <PaiVaccinationPanel onReminderSent={loadLogs} />
         )}
 
         {/* ========================================================================= */}

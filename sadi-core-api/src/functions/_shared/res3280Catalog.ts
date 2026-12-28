@@ -55,6 +55,12 @@ export interface Res3280ProcedureDef {
   priority: Res3280Priority;
   specialtyHint: Res3280SpecialtyHint;
   questionPrompt: string;
+  /**
+   * Las vacunaciones del Esquema PAI 2026 (30 dosis) se gestionan de forma DIRECTIVA
+   * exclusivamente por SMS y Correo Electrónico (asumiendo hitos previos aplicados),
+   * nunca preguntando "¿tiene vigente su esquema?" durante una llamada de voz.
+   */
+  handledByDirectivePai?: boolean;
 }
 
 export interface PatientRes3280MemoryRow {
@@ -172,6 +178,7 @@ export const RES_3280_CATALOG: Res3280ProcedureDef[] = [
     frequencyLabel: "Según esquema nacional PAI vigente",
     priority: "obligatorio",
     specialtyHint: "enfermeria",
+    handledByDirectivePai: true,
     questionPrompt: "¿El menor tiene al día su esquema de vacunación para su edad?",
   },
   {
@@ -295,6 +302,7 @@ export const RES_3280_CATALOG: Res3280ProcedureDef[] = [
     frequencyLabel: "Según esquema PAI vigente (9 a 11 años)",
     priority: "obligatorio",
     specialtyHint: "enfermeria",
+    handledByDirectivePai: true,
     questionPrompt: "¿El menor ya cuenta con su esquema de vacunación vigente entre los 9 y 11 años?",
   },
 
@@ -418,6 +426,7 @@ export const RES_3280_CATALOG: Res3280ProcedureDef[] = [
     frequencyLabel: "Según esquema vigente",
     priority: "obligatorio",
     specialtyHint: "enfermeria",
+    handledByDirectivePai: true,
     questionPrompt: "¿Tiene al día su esquema de vacunación vigente para la adolescencia?",
   },
   {
@@ -541,6 +550,7 @@ export const RES_3280_CATALOG: Res3280ProcedureDef[] = [
     frequencyLabel: "Según esquema vigente",
     priority: "obligatorio",
     specialtyHint: "enfermeria",
+    handledByDirectivePai: true,
     questionPrompt: "¿Cuenta con su esquema de vacunación vigente al día?",
   },
   {
@@ -1161,6 +1171,7 @@ export const RES_3280_CATALOG: Res3280ProcedureDef[] = [
     frequencyLabel: "Según esquema vigente",
     priority: "obligatorio",
     specialtyHint: "enfermeria",
+    handledByDirectivePai: true,
     questionPrompt: "¿Tiene al día su vacunación anual vigente para adultos mayores?",
   },
 ];
@@ -1340,6 +1351,16 @@ export function evaluatePatientRes3280Plan(params: {
   const omittedBySexOrAge: Array<{ procedure: Res3280ProcedureDef; reason: string }> = [];
 
   for (const proc of courseProcedures) {
+    // 0. Vacunaciones PAI 2026: NUNCA se preguntan por voz ("¿tiene vigente?");
+    // se emiten de forma directiva por SMS y Correo Electrónico desde el motor PAI de 30 dosis.
+    if (proc.handledByDirectivePai) {
+      omittedBySexOrAge.push({
+        procedure: proc,
+        reason: "Gestionado de forma directiva por SMS y Correo en el motor PAI 2026 (30 dosis)",
+      });
+      continue;
+    }
+
     // 1. Filtro estricto por SEXO
     if (proc.sex !== "all" && sexNormalized !== "unknown" && proc.sex !== sexNormalized) {
       omittedBySexOrAge.push({
